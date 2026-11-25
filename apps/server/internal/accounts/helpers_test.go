@@ -53,6 +53,7 @@ func (e *env) handler(t *testing.T) http.Handler {
 	if err := e.app.Save(settings); err != nil {
 		t.Fatal(err)
 	}
+	testutil.DisableCron(e.app)
 	router, err := apis.NewRouter(e.app)
 	if err != nil {
 		t.Fatal(err)

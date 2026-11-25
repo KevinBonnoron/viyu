@@ -35,4 +35,10 @@ updates:
   - package-ecosystem: gradle
     directory: /apps/android
     patterns: ["*"]
+    # Capacitor 8 sets both: its Android Gradle Plugin 8 does not run on Gradle 9.6 and later. They move with Capacitor.
+    ignore:
+      - dependency-name: gradle-wrapper
+        update-types: ["version-update:semver-major"]
+      - dependency-name: com.android.tools.build:gradle
+        update-types: ["version-update:semver-major"]
     multi-ecosystem-group: dependencies

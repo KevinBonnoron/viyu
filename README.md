@@ -276,7 +276,7 @@ OCR for series numbering needs Tesseract and Leptonica and is compiled in with t
 The Docker image builds with it and the devshell provides the libraries. Without the tag the server builds without CGO and
 reports OCR as unavailable.
 
-Stack: Go 1.27, PocketBase 0.41, Wails 3 (`v3.1.0`, GTK4 build), React 19 with TanStack Router/DB, Vite, Bun, VitePress.
+Stack: Go 1.27, PocketBase 0.43, Wails 3 (`v3.1.0`, GTK4 build), React 19 with TanStack Router/DB, Vite, Bun, VitePress.
 
 ## Layout
 

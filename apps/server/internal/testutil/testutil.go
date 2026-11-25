@@ -90,6 +90,12 @@ func NewApp(t testing.TB) core.App {
 	return app
 }
 
+// DisableCron keeps serving from starting PocketBase's cron: Cron.Stop races with the ticker goroutine, which
+// fails under the race detector any test that is running when a minute starts.
+func DisableCron(app core.App) {
+	app.OnServe().Unbind("__pbCronStart__")
+}
+
 // SettleFileDeletes makes the cleanup of a test wait for what PocketBase does in the background after a
 // record with files is deleted: it opens the storage directory, creating it, to delete the record's files.
 // That goroutine is not awaitable, so without this the data directory could get a storage entry while the
