@@ -48,7 +48,11 @@ export function installSessionHandlers(): void {
     }
     return data;
   };
-  pageUser = pb.authStore.isValid ? pb.authStore.record?.id : undefined;
+  // The server refuses an expired token on every route, the ones the login page needs included.
+  if (pb.authStore.token && !pb.authStore.isValid) {
+    pb.authStore.clear();
+  }
+  pageUser = pb.authStore.record?.id;
   // Only other tabs raise `storage`, so what this tab does itself (logout, switching account) never lands here. The
   // auth store has applied the change by the next task.
   window.addEventListener('storage', () => {

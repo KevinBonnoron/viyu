@@ -73,6 +73,7 @@ func newApp(t *testing.T, mutate ...func(*Options)) (*pocketbase.PocketBase, htt
 	}
 	t.Cleanup(func() { Shutdown(app) })
 	testutil.SettleFileDeletes(t, app)
+	testutil.DisableCron(app)
 	router, err := apis.NewRouter(app)
 	if err != nil {
 		t.Fatal(err)

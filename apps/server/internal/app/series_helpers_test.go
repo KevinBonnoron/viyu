@@ -17,6 +17,7 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/testutil"
 )
 
 // serQuickAnalysis makes the analysis worker act on a wake-up at once instead of after its debounce.
@@ -198,6 +199,7 @@ func serStarted(t *testing.T, prepare func(app core.App), mutate ...func(*Option
 		t.Fatal(err)
 	}
 	prepare(app)
+	testutil.DisableCron(app)
 	router, err := apis.NewRouter(app)
 	if err != nil {
 		t.Fatal(err)

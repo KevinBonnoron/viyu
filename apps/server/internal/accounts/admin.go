@@ -212,8 +212,7 @@ func (input UserInput) values(create bool, record *core.Record) (map[string]any,
 // submit saves data into record as a trusted form: only whitelisted fields reach it (see values and
 // AccountUpdate). A refusal by the record's validation comes back as fields, any other failure as err.
 func submit(ctx context.Context, app core.App, record *core.Record, data map[string]any) (fields validation.Errors, err error) {
-	form := forms.NewRecordUpsert(app, record)
-	form.SetContext(ctx)
+	form := forms.NewRecordUpsert(app.WithContext(ctx), record)
 	form.GrantManagerAccess()
 	form.Load(data)
 	err = form.Submit()
