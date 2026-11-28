@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { CircleAlert, FileText, ListVideo, MessageSquare, RotateCcw, SkipForward, Sparkles, VolumeX } from 'lucide-react';
+import { CircleAlert, FileText, ListVideo, MessageSquare, RotateCcw, SkipForward, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageTitle } from '@/components/page-title';
 import { ProfilesError } from '@/components/profiles-error';
@@ -531,11 +531,6 @@ function VideoPlayer({
                 startPlayback();
               }}
               onCanPlay={autoplay.handleCanPlay}
-              onVolumeChange={(event) => {
-                if (!event.currentTarget.muted) {
-                  autoplay.clearMutedFallback();
-                }
-              }}
               onPlaying={() => {
                 if (!checkpoint.progress.current.active) {
                   startPlayback();
@@ -598,12 +593,6 @@ function VideoPlayer({
               <Button type="button" size="sm" onClick={() => skipSponsor(activeSponsorSegment)} className="absolute right-3 top-3 z-10 shadow-lg">
                 <SkipForward aria-hidden="true" className="size-4" />
                 {t('player.sponsor.skip')}
-              </Button>
-            )}
-            {autoplay.mutedFallback && !playerError && (
-              <Button type="button" size="sm" variant="secondary" onClick={autoplay.unmute} className="absolute left-3 top-3 z-10 shadow-lg">
-                <VolumeX aria-hidden="true" className="size-4" />
-                {t('player.controls.unmute')}
               </Button>
             )}
             <SponsorSkipNotice visible={noticeVisible && !playerError && !showEndScreen} fullscreen={fullscreen} />
