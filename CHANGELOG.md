@@ -8,6 +8,7 @@
 
 ### Fixed
 
+* Leave videos paused when the browser blocks autoplay with sound instead of automatically muting them, including when returning to a video.
 * Keep ranked API positions for home-feed videos also returned by connected sources, retaining the connected session on each card and deduplicating paginated source results.
 * Preserve eligible cached subscription videos during public-search outages, and filter hidden subscriptions before the bounded candidate limit while keeping unfiltered discovery seeds and live-history exceptions.
 * Ground discovery topics in source video titles instead of raw tag repetition, so descriptive language tags on unrelated videos do not generate language-learning recommendations; preserve genuine language-learning interests.
