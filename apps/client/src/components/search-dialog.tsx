@@ -273,12 +273,15 @@ export function SearchDialog({
       onClose={close}
       closeOnBackdrop
       aria-labelledby={`${id}-title`}
-      className="max-w-2xl overflow-hidden bg-popover p-0 text-popover-foreground sm:p-0"
+      className={cn(
+        'max-w-2xl overflow-hidden bg-popover p-0 text-popover-foreground sm:p-0',
+        mode === 'search' && 'h-[min(44rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col open:flex',
+      )}
     >
       <h2 id={`${id}-title`} className="sr-only">
         {t(mode === 'commands' ? 'commands.title' : 'search.quick.title')}
       </h2>
-      <fieldset className="flex gap-1 border-b p-2" aria-label={t('commands.mode')}>
+      <fieldset className="flex shrink-0 gap-1 border-b p-2" aria-label={t('commands.mode')}>
         {(['commands', 'search'] as const).map((value) => (
           <button
             key={value}
@@ -301,7 +304,7 @@ export function SearchDialog({
         <CommandMenu inputRef={input} onClose={close} onToggleSidebar={onToggleSidebar} sidebarCollapsed={sidebarCollapsed} />
       ) : (
         <>
-          <div className="flex items-center gap-3 border-b px-4 py-3">
+          <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
             <Search aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
             <Input
               ref={input}
@@ -344,7 +347,7 @@ export function SearchDialog({
             </button>
           </div>
           <SourceModes
-            className="px-4 pt-3"
+            className="shrink-0 px-4 pt-3"
             source={source}
             capability="search"
             localLabel={t('search.allTab')}
@@ -353,12 +356,11 @@ export function SearchDialog({
               setPlatform(selectedPlatform ?? 'all');
             }}
           />
-          {platforms.length > 1 && (
-            <div className="px-4 pt-3">
-              <PlatformFilters platforms={platforms} selected={activePlatform} onChange={setPlatformFilter} />
-            </div>
-          )}
-          <div className="max-h-[55dvh] overflow-y-auto p-2">
+          {/* Reserve one non-wrapping filter row before remote platforms are known, so library rows never move. */}
+          <div className="h-14 shrink-0 overflow-x-auto px-4 pt-3 [scrollbar-width:thin] [&>section]:w-max [&>section]:flex-nowrap">
+            <PlatformFilters platforms={platforms} selected={activePlatform} onChange={setPlatformFilter} />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-gutter:stable]">
             <div id={`${id}-results`} role="listbox" aria-label={t('search.quick.results')}>
               {localChoices.length > 0 && (
                 <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('search.localSection')}</div>
@@ -407,7 +409,7 @@ export function SearchDialog({
               <p className="p-7 text-center text-sm text-muted-foreground">{t(query.trim().length < 2 ? 'search.quick.hint' : 'search.empty')}</p>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground">
             <span>{t('search.quick.keyboard', { shortcut })}</span>
             {!direct && query.trim() && (
               <button type="button" onClick={showAll} className="rounded-sm font-medium text-primary hover:underline">
