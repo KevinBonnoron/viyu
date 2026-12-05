@@ -4,7 +4,7 @@ import "testing"
 
 func TestNewAppHasTheRealSchema(t *testing.T) {
 	app := NewApp(t)
-	for _, name := range []string{"videos", "channels", "subscriptions", "watch_history", "series", "profiles"} {
+	for _, name := range []string{"videos", "channels", "subscriptions", "watch_history", "series", "collections"} {
 		if _, err := app.FindCollectionByNameOrId(name); err != nil {
 			t.Fatalf("collection %s: %v", name, err)
 		}

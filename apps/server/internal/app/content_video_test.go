@@ -404,14 +404,13 @@ func TestCollectionTimestampsSupportClientSorting(t *testing.T) {
 	t.Parallel()
 	app, handler := newApp(t)
 	user, token := viewerOf(t, handler)
-	profile := profileOf(t, app, user)
 	video := storedVideo(t, app, platform.Video{ID: "timestamp-video", Platform: "youtube", ChannelID: "UCactivity", Title: "timestamp-video"})
 	collection, err := app.FindCollectionByNameOrId("video_reactions")
 	if err != nil {
 		t.Fatal(err)
 	}
 	reaction := core.NewRecord(collection)
-	reaction.Load(map[string]any{"profile": profile.Id, "video": video, "reaction": "like"})
+	reaction.Load(map[string]any{"user": user.Id, "video": video, "reaction": "like"})
 	if err := app.Save(reaction); err != nil {
 		t.Fatal(err)
 	}

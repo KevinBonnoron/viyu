@@ -32,6 +32,7 @@ func addFields(t *testing.T, app core.App, name string, fields ...core.Field) {
 func legacyApp(t *testing.T) core.App {
 	t.Helper()
 	app := freshApp(t)
+	profileApp(t, app)
 	users := collection(t, app, "users")
 	dropFields(t, app, "channels", "platform_created_at")
 	addFields(t, app, "channels",
@@ -49,10 +50,8 @@ func legacyApp(t *testing.T) core.App {
 		&core.RelationField{Name: "owners", CollectionId: users.Id, MaxSelect: 100000},
 	)
 	addFields(t, app, "series", &core.BoolField{Name: "curated"})
-	dropFields(t, app, "profiles", "theme")
 	addFields(t, app, "profiles", &core.DateField{Name: "notifications_seen_at"})
 	addFields(t, app, "collections", &core.SelectField{Name: "theme", MaxSelect: 1, Values: accentValues})
-	addFields(t, app, "settings", &core.SelectField{Name: "accent", MaxSelect: 1, Values: accentValues})
 	// The update rule names fields the legacy table does not have: it is replaced while they are swapped.
 	subscriptions := collection(t, app, "subscriptions")
 	subscriptions.UpdateRule = nil
@@ -87,7 +86,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "First", "position": 0, "notifications_seen_at": "2026-02-01 00:00:00.000Z"})
 	second := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Second", "position": 1})
 	other := saveRecord(t, app, "profiles", map[string]any{"user": bystander.Id, "name": "Other", "position": 0})
-	saveRecord(t, app, "settings", map[string]any{"user": user.Id, "accent": "rose"})
+	accentRow := saveRecord(t, app, "settings", map[string]any{"user": user.Id, "accent": "rose"})
 
 	// Channels: a listed one with a profile, a 0-subscriber one whose profile was fetched, a stub that was never
 	// fetched, and one with a profile stored but a 1970 profile date.
@@ -181,13 +180,12 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 		t.Fatalf("history still points at the deleted series: %s", got.GetString("series"))
 	}
 
-	for _, p := range []*core.Record{first, second} {
-		if got := reload(t, app, "profiles", p.Id).GetString("theme"); got != "rose" {
-			t.Fatalf("theme of %s = %q, want the account's accent", p.GetString("name"), got)
-		}
+	// The account's accent was always on the account: it stays, and an account without one has no row for it.
+	if got := reload(t, app, "settings", accentRow.Id).GetString("accent"); got != "rose" {
+		t.Fatalf("accent of the account = %q", got)
 	}
-	if got := reload(t, app, "profiles", other.Id).GetString("theme"); got != "" {
-		t.Fatalf("an account without an accent has theme %q", got)
+	if n, _ := app.CountRecords("settings"); n != 1 {
+		t.Fatalf("%d settings rows, want only the account's own", n)
 	}
 
 	type subscription struct {
@@ -215,9 +213,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 		"channels":      {"subscriber_count", "channel_created_at", "profile_synced_at", "expires_at", "owners"},
 		"videos":        {"creators", "expires_at", "live", "owners"},
 		"series":        {"curated"},
-		"profiles":      {"notifications_seen_at"},
 		"collections":   {"theme"},
-		"settings":      {"accent"},
 		"subscriptions": {"synced"},
 		"watch_history": {"video_duration"},
 	} {
@@ -227,6 +223,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 			}
 		}
 	}
+	requireAccountSchema(t, app)
 
 	// A second sync finds nothing to reshape and changes nothing.
 	before := snapshotOf(t, app)
@@ -243,8 +240,8 @@ func snapshotOf(t *testing.T, app core.App) string {
 	for _, query := range []string{
 		`SELECT id || '|' || COALESCE(totals, '') || '|' || COALESCE(synced, '') || '|' || COALESCE(platform_created_at, '') FROM channels ORDER BY id`,
 		`SELECT id || '|' || COALESCE(fetched_at, '') || '|' || COALESCE(credits, '') || '|' || COALESCE(metadata, '') || '|' || COALESCE(duration, 0) FROM videos ORDER BY id`,
-		`SELECT id || '|' || COALESCE(theme, '') FROM profiles ORDER BY id`,
-		`SELECT id || '|' || COALESCE(seen_at, '') || '|' || COALESCE(notify, '') FROM subscriptions ORDER BY id`,
+		`SELECT id || '|' || COALESCE(user, '') || '|' || COALESCE(accent, '') FROM settings ORDER BY id`,
+		`SELECT id || '|' || COALESCE(user, '') || '|' || COALESCE(seen_at, '') || '|' || COALESCE(notify, '') FROM subscriptions ORDER BY id`,
 	} {
 		var rows []string
 		if err := app.DB().NewQuery(query).Column(&rows); err != nil {
@@ -280,6 +277,7 @@ func addCompanionDevices(t *testing.T, app core.App) {
 // browsers: the sync drops both and keeps every subscription as it is, whoever made it.
 func TestMigrationDropsTheCompanionsOriginAndDevices(t *testing.T) {
 	app := freshApp(t)
+	profileApp(t, app)
 	addFields(t, app, "subscriptions", &core.SelectField{Name: "origin", MaxSelect: 1, Values: []string{"manual", "companion"}})
 	addCompanionDevices(t, app)
 	user := saveRecord(t, app, "users", map[string]any{"email": "companion@example.test", "role": "user"})
@@ -304,7 +302,7 @@ func TestMigrationDropsTheCompanionsOriginAndDevices(t *testing.T) {
 		notify, seenAt string
 	}{{made, "live", "2026-02-01 00:00:00.000Z"}, {own, "none", "2026-03-01 00:00:00.000Z"}} {
 		got := reload(t, app, "subscriptions", want.row.Id)
-		if got.GetString("notify") != want.notify || got.GetDateTime("seen_at").String() != want.seenAt || got.GetString("profile") != profile.Id {
+		if got.GetString("notify") != want.notify || got.GetDateTime("seen_at").String() != want.seenAt || got.GetString("user") != user.Id {
 			t.Fatalf("a subscription did not survive: notify=%s seen_at=%s", got.GetString("notify"), got.GetDateTime("seen_at"))
 		}
 	}

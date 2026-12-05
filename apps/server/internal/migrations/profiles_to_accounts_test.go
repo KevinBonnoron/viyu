@@ -12,7 +12,64 @@ import (
 
 var accentValues = []string{"teal", "violet", "fuchsia", "rose", "orange", "amber", "lime", "emerald", "cyan", "sky"}
 
-// previousApp is a database as the previous schema left it: profiles carry a `theme`, and there are no
+// profileApp turns a database created from the snapshot into one as the releases that had profiles left it:
+// a profiles collection, a required `profile` relation instead of `user` on every collection the profiles
+// owned, and the indexes that named it.
+func profileApp(t *testing.T, app core.App) {
+	t.Helper()
+	users := collection(t, app, "users")
+	minimum := 0.0
+	profiles := core.NewBaseCollection("profiles", "pbc_3414089001")
+	profiles.Fields.Add(
+		&core.TextField{Name: "name", Required: true, Min: 1, Max: 40},
+		&core.TextField{Name: "icon", Max: 32},
+		&core.NumberField{Name: "position", Min: &minimum, OnlyInt: true},
+		&core.RelationField{Name: "user", CollectionId: users.Id, MaxSelect: 1, Required: true, CascadeDelete: true},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	profiles.Indexes = []string{"CREATE INDEX idx_profiles_user ON profiles (user)"}
+	if err := app.Save(profiles); err != nil {
+		t.Fatal(err)
+	}
+	indexes := map[string][]string{
+		"subscriptions": {
+			"CREATE UNIQUE INDEX idx_unique_subscription_profile ON subscriptions (profile, channel)",
+			"CREATE INDEX idx_subscriptions_channel ON subscriptions (channel)",
+			"CREATE INDEX idx_subscriptions_profile_creator ON subscriptions (profile, creator)",
+		},
+		"collections": {
+			"CREATE INDEX idx_collections_profile ON collections (profile)",
+			"CREATE UNIQUE INDEX idx_unique_collection_profile_name ON collections (profile, name)",
+		},
+		"creators": {"CREATE INDEX idx_creators_profile ON creators (profile)"},
+		"watch_history": {
+			"CREATE UNIQUE INDEX idx_unique_watch_history_profile_video ON watch_history (profile, video)",
+			"CREATE INDEX idx_watch_history_profile_watched_at ON watch_history (profile, watched_at)",
+			"CREATE INDEX idx_watch_history_profile_watched ON watch_history (profile, watched)",
+		},
+		"video_reactions": {
+			"CREATE UNIQUE INDEX idx_unique_video_reaction_profile ON video_reactions (profile, video)",
+			"CREATE INDEX idx_video_reactions_video ON video_reactions (video)",
+		},
+	}
+	for _, name := range profileOwned {
+		owned := collection(t, app, name)
+		owned.ListRule, owned.ViewRule, owned.CreateRule, owned.UpdateRule, owned.DeleteRule = nil, nil, nil, nil, nil
+		owned.Indexes = nil
+		if err := app.Save(owned); err != nil {
+			t.Fatal(err)
+		}
+		owned.Fields.RemoveByName("user")
+		owned.Fields.Add(&core.RelationField{Name: "profile", CollectionId: profiles.Id, MaxSelect: 1, Required: true, CascadeDelete: true})
+		owned.Indexes = indexes[name]
+		if err := app.Save(owned); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// previousApp is a database as the previous release left it: profiles carry a `theme`, and there are no
 // collections, no subscriptions.collections and no settings.accent.
 func previousApp(t *testing.T) core.App {
 	t.Helper()
@@ -88,9 +145,9 @@ func sync(t *testing.T, app core.App) {
 	}
 }
 
-func collectionsOfProfile(t *testing.T, app core.App, profileID string) []*core.Record {
+func collectionsOfUser(t *testing.T, app core.App, userID string) []*core.Record {
 	t.Helper()
-	rows, err := app.FindRecordsByFilter("collections", "profile = {:p}", "position", 0, 0, dbx.Params{"p": profileID})
+	rows, err := app.FindRecordsByFilter("collections", "user = {:u}", "position", 0, 0, dbx.Params{"u": userID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +162,47 @@ func names(rows []*core.Record) []string {
 	return out
 }
 
-func TestMigrationFoldsSeveralProfilesIntoCollectionsOfTheFirstOne(t *testing.T) {
+// requireAccountSchema checks that the profiles are gone and the account-owned collections have their final
+// shape: a required `user`, no `profile`, the unique indexes on the account.
+func requireAccountSchema(t *testing.T, app core.App) {
+	t.Helper()
+	if _, err := app.FindCollectionByNameOrId("profiles"); err == nil {
+		t.Fatal("the profiles collection was not dropped")
+	}
+	for _, name := range profileOwned {
+		owned := collection(t, app, name)
+		if owned.Fields.GetByName("profile") != nil {
+			t.Errorf("%s still stores profile", name)
+		}
+		if user, ok := owned.Fields.GetByName("user").(*core.RelationField); !ok || !user.Required || !user.CascadeDelete {
+			t.Errorf("%s.user must be a required relation that cascades: %#v", name, user)
+		}
+		for _, index := range owned.Indexes {
+			if strings.Contains(index, "profile") {
+				t.Errorf("%s keeps an index on profile: %s", name, index)
+			}
+		}
+	}
+	for name, index := range map[string]string{
+		"subscriptions":   "idx_unique_subscription_user ON subscriptions (user, channel)",
+		"collections":     "idx_unique_collection_user_name ON collections (user, name)",
+		"watch_history":   "idx_unique_watch_history_user_video ON watch_history (user, video)",
+		"video_reactions": "idx_unique_video_reaction_user ON video_reactions (user, video)",
+	} {
+		if !slices.ContainsFunc(collection(t, app, name).Indexes, func(definition string) bool { return strings.Contains(definition, index) }) {
+			t.Errorf("%s lacks %s: %v", name, index, collection(t, app, name).Indexes)
+		}
+	}
+	if storedField(app, "settings", "accent") != true {
+		t.Error("settings lost its accent")
+	}
+}
+
+func TestMigrationFoldsSeveralProfilesIntoOneAccount(t *testing.T) {
 	app := previousApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "merge@example.test", "role": "user"})
 	other := saveRecord(t, app, "users", map[string]any{"email": "bystander@example.test", "role": "user"})
-	// Created out of rank order: the survivor is the first by position.
+	// Created out of rank order: the first by position comes first.
 	bob := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Bob", "position": 1, "theme": "sky", "icon": "gamepad", "notifications_seen_at": "2026-03-05 00:00:00.000Z"})
 	alice := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Alice", "position": 0, "theme": "rose", "icon": "home", "notifications_seen_at": "2026-01-05 00:00:00.000Z"})
 	third := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "alice", "position": 2})
@@ -124,7 +217,7 @@ func TestMigrationFoldsSeveralProfilesIntoCollectionsOfTheFirstOne(t *testing.T)
 	}
 	c1, c2, c3, c4, c5, c6, c7 := youtube("c1"), twitch("c2"), youtube("c3"), youtube("c4"), youtube("c5"), twitch("c6"), youtube("c7")
 
-	// Creators: Bob's links c1 and c2 (still free on the survivor), the third profile's links two channels of
+	// Creators: Bob's links c1 and c2 (still free once merged), the third profile's links two channels of
 	// one platform, Alice's own links c3 and c6.
 	bobCreator := saveRecord(t, app, "creators", map[string]any{"profile": bob.Id, "name": "Bob's creator"})
 	thirdCreator := saveRecord(t, app, "creators", map[string]any{"profile": third.Id, "name": "Same platform"})
@@ -179,24 +272,13 @@ func TestMigrationFoldsSeveralProfilesIntoCollectionsOfTheFirstOne(t *testing.T)
 	seen(third, c1, "2026-05-02 00:00:00.000Z")
 	seen(bob, c2, "2026-05-04 00:00:00.000Z")
 	saveRecord(t, app, "companion_devices", map[string]any{"name": "Chrome", "token_hash": "hash-bob", "user": user.Id, "profile": bob.Id})
+	bystanderChannel := youtube("bystander")
+	bystanderSub := sub(bystander, bystanderChannel, "2026-01-01 00:00:00.000Z", nil)
 
 	sync(t, app)
+	requireAccountSchema(t, app)
 
-	profiles := recordsOf(t, app, "profiles", "user = {:u}", dbx.Params{"u": user.Id})
-	if len(profiles) != 1 || profiles[0].Id != alice.Id || profiles[0].GetString("name") != "Alice" || profiles[0].GetString("icon") != "home" {
-		t.Fatalf("profiles after the merge: %v", profiles)
-	}
-	if len(recordsOf(t, app, "profiles", "user = {:u}", dbx.Params{"u": other.Id})) != 1 || reload(t, app, "profiles", bystander.Id).Id == "" {
-		t.Fatal("the account with one profile lost it")
-	}
-	if got := reload(t, app, "profiles", alice.Id).GetString("theme"); got != "rose" {
-		t.Fatalf("theme of the survivor = %q, want its own", got)
-	}
-	if got := reload(t, app, "profiles", bystander.Id).GetString("theme"); got != "lime" {
-		t.Fatalf("the single-profile account's theme: %q", got)
-	}
-
-	collections := collectionsOfProfile(t, app, alice.Id)
+	collections := collectionsOfUser(t, app, user.Id)
 	if got := names(collections); !slices.Equal(got, []string{"Alice", "Bob", "alice (2)"}) {
 		t.Fatalf("collection names: %v", got)
 	}
@@ -204,13 +286,16 @@ func TestMigrationFoldsSeveralProfilesIntoCollectionsOfTheFirstOne(t *testing.T)
 		t.Fatalf("collection looks: %v", collections)
 	}
 	aliceCollection, bobCollection, thirdCollection := collections[0].Id, collections[1].Id, collections[2].Id
-	if len(collectionsOfProfile(t, app, bystander.Id)) != 0 {
+	if len(collectionsOfUser(t, app, other.Id)) != 0 {
 		t.Fatal("an account with one profile got collections")
 	}
+	if got := reload(t, app, "subscriptions", bystanderSub.Id); got.GetString("user") != other.Id || len(got.GetStringSlice("collections")) != 0 {
+		t.Fatalf("the single-profile account's subscription: %v", got)
+	}
 
-	rows := recordsOf(t, app, "subscriptions", "profile = {:p}", dbx.Params{"p": alice.Id})
+	rows := recordsOf(t, app, "subscriptions", "user = {:u}", dbx.Params{"u": user.Id})
 	if len(rows) != 7 {
-		t.Fatalf("%d subscriptions on the survivor, want 7", len(rows))
+		t.Fatalf("%d subscriptions on the account, want 7", len(rows))
 	}
 	byChannel := map[string]*core.Record{}
 	for _, row := range rows {
@@ -251,16 +336,16 @@ func TestMigrationFoldsSeveralProfilesIntoCollectionsOfTheFirstOne(t *testing.T)
 		t.Fatal("rows of a single profile must keep their identity")
 	}
 
-	// Creators: Bob's moved whole (c1 had none on the survivor, c2 arrived free, distinct platforms) and
-	// became the creator of the merged rows; Alice's kept hers; the third profile's (one platform) is gone.
-	if got := reload(t, app, "creators", bobCreator.Id); got.GetString("profile") != alice.Id {
-		t.Fatalf("Bob's creator is on %s", got.GetString("profile"))
+	// Creators: Bob's was rebuilt whole (c1 had none on the first profile, c2 arrived free, distinct platforms)
+	// and became the creator of the merged rows; Alice's kept hers; the third profile's (one platform) is gone.
+	if got := reload(t, app, "creators", bobCreator.Id); got.GetString("user") != user.Id {
+		t.Fatalf("Bob's creator is on %s", got.GetString("user"))
 	}
 	if byChannel[c1.Id].GetString("creator") != bobCreator.Id || byChannel[c2.Id].GetString("creator") != bobCreator.Id {
 		t.Fatalf("c1/c2 creators: %q %q", byChannel[c1.Id].GetString("creator"), byChannel[c2.Id].GetString("creator"))
 	}
 	if byChannel[c3.Id].GetString("creator") != aliceCreator.Id || byChannel[c6.Id].GetString("creator") != aliceCreator.Id {
-		t.Fatal("the survivor's own creator was disturbed")
+		t.Fatal("the first profile's own creator was disturbed")
 	}
 	if byChannel[c5.Id].GetString("creator") != "" {
 		t.Fatalf("c5 kept a creator: %q", byChannel[c5.Id].GetString("creator"))
@@ -272,52 +357,61 @@ func TestMigrationFoldsSeveralProfilesIntoCollectionsOfTheFirstOne(t *testing.T)
 		t.Fatalf("%d creators, want 2", n)
 	}
 
-	entry := recordsOf(t, app, "watch_history", "profile = {:p} && video = {:v}", dbx.Params{"p": alice.Id, "v": v1.Id})
+	entry := recordsOf(t, app, "watch_history", "user = {:u} && video = {:v}", dbx.Params{"u": user.Id, "v": v1.Id})
 	if len(entry) != 1 || entry[0].Id != aliceV1.Id || !entry[0].GetBool("watched") || entry[0].GetFloat("position") != 90 || entry[0].GetFloat("duration_watched") != 80 || reload(t, app, "videos", v1.Id).GetFloat("duration") != 100 || entry[0].GetString("series") != series.Id || !strings.HasPrefix(entry[0].GetDateTime("watched_at").String(), "2026-02-03") {
 		t.Fatalf("merged history: %v", entry)
 	}
 	for _, id := range []string{bobV2.Id, thirdV3.Id} {
-		if reload(t, app, "watch_history", id).GetString("profile") != alice.Id {
-			t.Fatalf("history row %s did not move to the survivor", id)
+		if reload(t, app, "watch_history", id).GetString("user") != user.Id {
+			t.Fatalf("history row %s did not move to the account", id)
 		}
 	}
 	if n, _ := app.CountRecords("watch_history"); n != 3 {
 		t.Fatalf("%d history rows, want 3", n)
 	}
 
-	if got := reload(t, app, "video_reactions", aliceReaction.Id); got.GetString("reaction") != "dislike" || got.GetString("profile") != alice.Id {
+	if got := reload(t, app, "video_reactions", aliceReaction.Id); got.GetString("reaction") != "dislike" || got.GetString("user") != user.Id {
 		t.Fatalf("merged reaction: %v", got)
 	}
-	if got := reload(t, app, "video_reactions", bobReaction.Id); got.GetString("profile") != alice.Id || got.GetString("reaction") != "not_interested" {
+	if got := reload(t, app, "video_reactions", bobReaction.Id); got.GetString("user") != user.Id || got.GetString("reaction") != "not_interested" {
 		t.Fatalf("a lone reaction was not moved: %v", got)
 	}
 	if n, _ := app.CountRecords("video_reactions"); n != 2 {
 		t.Fatalf("%d reactions, want 2", n)
 	}
 
-	// The markers of the merged profiles became the notification marker of each subscription: the latest of
-	// the channel's markers, the profile's own marker and the subscription date.
+	// The markers of the profiles became the notification marker of each subscription: the latest of the
+	// channel's markers, the account's profile markers and the subscription date.
 	for channel, want := range map[*core.Record]string{c1: "2026-05-03", c2: "2026-05-04", c3: "2026-03-05", c7: "2026-03-05"} {
 		if got := byChannel[channel.Id].GetDateTime("seen_at").String(); !strings.HasPrefix(got, want) {
 			t.Fatalf("seen_at of %s = %s, want %s", channel.GetString("platform_id"), got, want)
 		}
 	}
-	if _, err := app.FindCollectionByNameOrId("notification_seen"); err == nil {
-		t.Fatal("notification_seen was not dropped")
-	}
-	if _, err := app.FindCollectionByNameOrId("companion_devices"); err == nil {
-		t.Fatal("companion_devices was not dropped")
-	}
-
-	if got := reload(t, app, "settings", settings.Id); !got.GetBool("hide_shorts") {
-		t.Fatalf("settings: hide_shorts=%v", got.GetBool("hide_shorts"))
+	for _, name := range []string{"notification_seen", "companion_devices"} {
+		if _, err := app.FindCollectionByNameOrId(name); err == nil {
+			t.Fatalf("%s was not dropped", name)
+		}
 	}
 
+	// The accent of the first profile became the account's; an account that had no settings row got one
+	// with the client's defaults.
+	if got := reload(t, app, "settings", settings.Id); !got.GetBool("hide_shorts") || got.GetString("accent") != "rose" {
+		t.Fatalf("settings: hide_shorts=%v accent=%q", got.GetBool("hide_shorts"), got.GetString("accent"))
+	}
+	created, err := app.FindFirstRecordByFilter("settings", "user = {:u}", dbx.Params{"u": other.Id})
+	if err != nil || created.GetString("accent") != "lime" || !created.GetBool("autoplay") || !created.GetBool("use_original_titles") || created.GetString("playback_quality") != "auto" {
+		t.Fatalf("settings created for the single-profile account: %v %v", created, err)
+	}
+
+	before := snapshotOf(t, app)
 	sync(t, app)
-	if got := names(collectionsOfProfile(t, app, alice.Id)); !slices.Equal(got, []string{"Alice", "Bob", "alice (2)"}) {
+	if after := snapshotOf(t, app); after != before {
+		t.Fatalf("a second sync changed the data:\n%s\n%s", before, after)
+	}
+	if got := names(collectionsOfUser(t, app, user.Id)); !slices.Equal(got, []string{"Alice", "Bob", "alice (2)"}) {
 		t.Fatalf("a second sync changed the collections: %v", got)
 	}
-	if n, _ := app.CountRecords("subscriptions"); n != 7 {
+	if n, _ := app.CountRecords("subscriptions"); n != 8 {
 		t.Fatalf("%d subscriptions after the second sync", n)
 	}
 }
@@ -326,20 +420,16 @@ func TestMigrationNamesAndOrdersCollectionsDeterministically(t *testing.T) {
 	app := previousApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "names@example.test", "role": "user"})
 	long := strings.Repeat("é", 40)
-	// Equal positions: the oldest profile survives and comes first.
-	second := saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": "Same", "theme": "sky"}, "2026-01-02 00:00:00.000Z", "")
-	first := saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": "SAME", "theme": "teal"}, "2026-01-01 00:00:00.000Z", "")
+	// Equal positions: the oldest profile comes first and gives the accent.
+	saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": "Same", "theme": "sky"}, "2026-01-02 00:00:00.000Z", "")
+	saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": "SAME", "theme": "teal"}, "2026-01-01 00:00:00.000Z", "")
 	saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": long}, "2026-01-03 00:00:00.000Z", "")
 	saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": long}, "2026-01-04 00:00:00.000Z", "")
 	saveAt(t, app, "profiles", map[string]any{"user": user.Id, "name": "Same"}, "2026-01-05 00:00:00.000Z", "")
 
 	sync(t, app)
 
-	survivors := recordsOf(t, app, "profiles", "user = {:u}", dbx.Params{"u": user.Id})
-	if len(survivors) != 1 || survivors[0].Id != first.Id {
-		t.Fatalf("the oldest profile must survive: %v (second=%s)", survivors, second.Id)
-	}
-	collections := collectionsOfProfile(t, app, first.Id)
+	collections := collectionsOfUser(t, app, user.Id)
 	want := []string{"SAME", "Same (2)", long, truncateName(long, 36) + " (2)", "Same (3)"}
 	if got := names(collections); !slices.Equal(got, want) {
 		t.Fatalf("collection names: %q want %q", got, want)
@@ -349,66 +439,133 @@ func TestMigrationNamesAndOrdersCollectionsDeterministically(t *testing.T) {
 			t.Fatalf("collection %q at position %d, want %d", c.GetString("name"), c.GetInt("position"), i)
 		}
 	}
-	if got := reload(t, app, "profiles", first.Id).GetString("theme"); got != "teal" {
-		t.Fatalf("theme = %q, want the survivor's", got)
+	settings, err := app.FindFirstRecordByFilter("settings", "user = {:u}", dbx.Params{"u": user.Id})
+	if err != nil || settings.GetString("accent") != "teal" {
+		t.Fatalf("accent = %v (%v), want the oldest profile's", settings, err)
 	}
 }
 
 func truncateName(s string, n int) string { return string([]rune(s)[:n]) }
 
-func TestMigrationOfSingleProfileAccountsLeavesThemAlone(t *testing.T) {
+func TestMigrationOfSingleProfileAccountsKeepsTheirRowsAndAccents(t *testing.T) {
 	app := previousApp(t)
 	themed := saveRecord(t, app, "users", map[string]any{"email": "themed@example.test", "role": "user"})
+	chosen := saveRecord(t, app, "users", map[string]any{"email": "chosen@example.test", "role": "user"})
 	plain := saveRecord(t, app, "users", map[string]any{"email": "plain@example.test", "role": "user"})
 	profile := saveRecord(t, app, "profiles", map[string]any{"user": themed.Id, "name": "Themed", "theme": "violet"})
+	chosenProfile := saveRecord(t, app, "profiles", map[string]any{"user": chosen.Id, "name": "Chosen", "theme": "amber"})
 	saveRecord(t, app, "profiles", map[string]any{"user": plain.Id, "name": "Plain"})
 	existing := saveRecord(t, app, "settings", map[string]any{"user": themed.Id, "hide_shorts": true, "autoplay": false})
+	saveRecord(t, app, "settings", map[string]any{"user": chosen.Id})
 	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "kept", "expires_at": farFuture})
 	subscription := saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
+	saveRecord(t, app, "subscriptions", map[string]any{"profile": chosenProfile.Id, "channel": channel.Id})
 
 	sync(t, app)
+	requireAccountSchema(t, app)
 
-	if got := reload(t, app, "profiles", profile.Id).GetString("theme"); got != "violet" {
-		t.Fatalf("theme of a single profile: %q", got)
+	// The account's own accent is never overwritten, a profile's theme fills an empty one.
+	if kept := reload(t, app, "settings", existing.Id); !kept.GetBool("hide_shorts") || kept.GetBool("autoplay") || kept.GetString("accent") != "violet" {
+		t.Fatalf("existing settings: hide_shorts=%v autoplay=%v accent=%q", kept.GetBool("hide_shorts"), kept.GetBool("autoplay"), kept.GetString("accent"))
 	}
-	if n, _ := app.CountRecords("settings"); n != 1 {
-		t.Fatalf("%d settings rows: the migration created some", n)
+	if n, _ := app.CountRecords("settings"); n != 2 {
+		t.Fatalf("%d settings rows, want one for each account that had a theme", n)
 	}
-	if kept := reload(t, app, "settings", existing.Id); !kept.GetBool("hide_shorts") || kept.GetBool("autoplay") {
-		t.Fatalf("existing settings: %v", kept)
+	if _, err := app.FindFirstRecordByFilter("settings", "user = {:u}", dbx.Params{"u": plain.Id}); err == nil {
+		t.Fatal("an account whose profile had no theme got a settings row")
 	}
 	if n, _ := app.CountRecords("collections"); n != 0 {
 		t.Fatalf("%d collections for accounts with a single profile", n)
 	}
-	if got := reload(t, app, "subscriptions", subscription.Id); got.GetString("profile") != profile.Id || len(got.GetStringSlice("collections")) != 0 {
+	if got := reload(t, app, "subscriptions", subscription.Id); got.GetString("user") != themed.Id || len(got.GetStringSlice("collections")) != 0 {
 		t.Fatalf("subscription: %v", got)
 	}
-	if n, _ := app.CountRecords("profiles"); n != 2 {
-		t.Fatalf("%d profiles, want 2", n)
+	if n, _ := app.CountRecords("subscriptions"); n != 2 {
+		t.Fatalf("%d subscriptions, want one per account", n)
+	}
+}
+
+func TestMigrationFoldsAccountsWhoseProfilesAlreadyHadCollections(t *testing.T) {
+	app := freshApp(t)
+	profileApp(t, app)
+	user := saveRecord(t, app, "users", map[string]any{"email": "later@example.test", "role": "user"})
+	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Home", "position": 0})
+	second := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Work", "position": 1})
+	channels := []*core.Record{}
+	for _, id := range []string{"a", "b", "c"} {
+		channels = append(channels, saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": id}))
+	}
+	news := saveRecord(t, app, "collections", map[string]any{"profile": first.Id, "name": "News", "position": 0})
+	homeGames := saveRecord(t, app, "collections", map[string]any{"profile": first.Id, "name": "Games", "position": 1})
+	workNews := saveRecord(t, app, "collections", map[string]any{"profile": second.Id, "name": "news", "position": 0})
+	onFirst := saveRecord(t, app, "subscriptions", map[string]any{"profile": first.Id, "channel": channels[0].Id, "collections": []string{news.Id, homeGames.Id}})
+	onSecond := saveRecord(t, app, "subscriptions", map[string]any{"profile": second.Id, "channel": channels[0].Id, "collections": []string{workNews.Id}})
+	onlySecond := saveRecord(t, app, "subscriptions", map[string]any{"profile": second.Id, "channel": channels[1].Id})
+
+	sync(t, app)
+	requireAccountSchema(t, app)
+
+	collections := collectionsOfUser(t, app, user.Id)
+	if got := names(collections); !slices.Equal(got, []string{"News", "Games", "news (2)", "Home", "Work"}) {
+		t.Fatalf("collection names: %v", got)
+	}
+	for i, c := range collections {
+		if c.GetInt("position") != i {
+			t.Fatalf("collection %q at position %d, want %d", c.GetString("name"), c.GetInt("position"), i)
+		}
+	}
+	home, work := collections[3].Id, collections[4].Id
+	merged := reload(t, app, "subscriptions", onFirst.Id)
+	got := merged.GetStringSlice("collections")
+	slices.Sort(got)
+	want := []string{news.Id, homeGames.Id, workNews.Id, home, work}
+	slices.Sort(want)
+	if !slices.Equal(got, want) || merged.GetString("user") != user.Id {
+		t.Fatalf("merged subscription: user=%s collections=%v want %v", merged.GetString("user"), got, want)
+	}
+	if _, err := app.FindRecordById("subscriptions", onSecond.Id); err == nil {
+		t.Fatal("the duplicate subscription survived")
+	}
+	if lone := reload(t, app, "subscriptions", onlySecond.Id); !slices.Equal(lone.GetStringSlice("collections"), []string{work}) {
+		t.Fatalf("lone subscription collections: %v", lone.GetStringSlice("collections"))
+	}
+	if n, _ := app.CountRecords("subscriptions"); n != 2 {
+		t.Fatalf("%d subscriptions, want 2", n)
+	}
+
+	sync(t, app)
+	if n, _ := app.CountRecords("collections"); n != 5 {
+		t.Fatalf("%d collections after a second sync", n)
 	}
 }
 
 func TestMigrationLeavesACurrentDatabaseAlone(t *testing.T) {
 	app := freshApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "current@example.test", "role": "user"})
-	a := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "One"})
-	saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Two"})
-	saveRecord(t, app, "collections", map[string]any{"profile": a.Id, "name": "Mine"})
+	saveRecord(t, app, "collections", map[string]any{"user": user.Id, "name": "Mine"})
+	saveRecord(t, app, "settings", map[string]any{"user": user.Id, "accent": "sky"})
+	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "current"})
+	subscription := saveRecord(t, app, "subscriptions", map[string]any{"user": user.Id, "channel": channel.Id})
 
+	before := snapshotOf(t, app)
 	sync(t, app)
 
-	if n, _ := app.CountRecords("profiles"); n != 2 {
-		t.Fatalf("profiles were merged on a current database: %d", n)
+	if after := snapshotOf(t, app); after != before {
+		t.Fatalf("a sync changed a current database:\n%s\n%s", before, after)
 	}
-	if got := names(collectionsOfProfile(t, app, a.Id)); !slices.Equal(got, []string{"Mine"}) {
+	if got := names(collectionsOfUser(t, app, user.Id)); !slices.Equal(got, []string{"Mine"}) {
 		t.Fatalf("collections: %v", got)
 	}
+	if got := reload(t, app, "subscriptions", subscription.Id); got.GetString("user") != user.Id {
+		t.Fatalf("subscription: %v", got)
+	}
+	requireAccountSchema(t, app)
 }
 
 func TestStartingOnAPreviousDatabaseRunsTheMergeOnce(t *testing.T) {
 	app := previousApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "start@example.test", "role": "user"})
-	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Day", "position": 0, "theme": "amber"})
+	saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Day", "position": 0, "theme": "amber"})
 	second := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Night", "position": 1, "theme": "violet"})
 	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "started", "expires_at": farFuture})
 	saveRecord(t, app, "subscriptions", map[string]any{"profile": second.Id, "channel": channel.Id})
@@ -424,18 +581,17 @@ func TestStartingOnAPreviousDatabaseRunsTheMergeOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if profiles := recordsOf(t, app, "profiles", "user = {:u}", dbx.Params{"u": user.Id}); len(profiles) != 1 || profiles[0].Id != first.Id {
-		t.Fatalf("profiles after start: %v", profiles)
-	}
-	if got := names(collectionsOfProfile(t, app, first.Id)); !slices.Equal(got, []string{"Day", "Night"}) {
+	requireAccountSchema(t, app)
+	if got := names(collectionsOfUser(t, app, user.Id)); !slices.Equal(got, []string{"Day", "Night"}) {
 		t.Fatalf("collections after start: %v", got)
 	}
-	rows := recordsOf(t, app, "subscriptions", "profile = {:p}", dbx.Params{"p": first.Id})
+	rows := recordsOf(t, app, "subscriptions", "user = {:u}", dbx.Params{"u": user.Id})
 	if len(rows) != 1 || len(rows[0].GetStringSlice("collections")) != 1 {
 		t.Fatalf("subscription after start: %v", rows)
 	}
-	if got := reload(t, app, "profiles", first.Id).GetString("theme"); got != "amber" {
-		t.Fatalf("theme after start: %q", got)
+	settings, err := app.FindFirstRecordByFilter("settings", "user = {:u}", dbx.Params{"u": user.Id})
+	if err != nil || settings.GetString("accent") != "amber" {
+		t.Fatalf("accent after start: %v %v", settings, err)
 	}
 	var applied int
 	if err := app.DB().NewQuery("SELECT COUNT(*) FROM {{_migrations}} WHERE [[file]] = {:file}").Bind(dbx.Params{"file": SyncMigrationName()}).Row(&applied); err != nil || applied != 1 {

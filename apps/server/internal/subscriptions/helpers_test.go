@@ -92,21 +92,16 @@ func (f *fixture) user(t testing.TB, email string) *core.Record {
 	return record
 }
 
-func (f *fixture) profile(t testing.TB, user *core.Record, name string) *core.Record {
-	t.Helper()
-	return f.record(t, profilesCollection, map[string]any{"user": user.Id, "name": name})
-}
-
 func (f *fixture) channel(t testing.TB, platformID, id, name string) *core.Record {
 	t.Helper()
 	return f.record(t, channelsCollection, map[string]any{"platform": platformID, "platform_id": id, "name": name})
 }
 
 // subscribe stores a subscription and its channel directly, bypassing the service.
-func (f *fixture) subscribe(t testing.TB, profile *core.Record, platformID, id, name string) *core.Record {
+func (f *fixture) subscribe(t testing.TB, user *core.Record, platformID, id, name string) *core.Record {
 	t.Helper()
 	channel := f.channel(t, platformID, id, name)
-	return f.record(t, subscriptionsCollection, map[string]any{"profile": profile.Id, "channel": channel.Id})
+	return f.record(t, subscriptionsCollection, map[string]any{"user": user.Id, "channel": channel.Id})
 }
 
 func (f *fixture) creatorName(t testing.TB, id string) string {
@@ -145,10 +140,10 @@ func (f *fixture) setUngrouped(t testing.TB, subscription *core.Record) {
 	}
 }
 
-// link stores a creator of the profile and puts the subscriptions in it, bypassing the service.
-func (f *fixture) link(t testing.TB, profile *core.Record, name string, subscriptions ...*core.Record) string {
+// link stores a creator of the user and puts the subscriptions in it, bypassing the service.
+func (f *fixture) link(t testing.TB, user *core.Record, name string, subscriptions ...*core.Record) string {
 	t.Helper()
-	creator := f.record(t, creatorsCollection, map[string]any{"profile": profile.Id, "name": name})
+	creator := f.record(t, creatorsCollection, map[string]any{"user": user.Id, "name": name})
 	for _, subscription := range subscriptions {
 		subscription.Set("creator", creator.Id)
 		if err := f.app.Save(subscription); err != nil {

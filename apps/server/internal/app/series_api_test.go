@@ -14,18 +14,16 @@ import (
 )
 
 // The inference itself (titles, seasons, ordering) is tested in series and the worker in jobs; these tests are
-// the HTTP surface: what a profile may read, what the answers hold and which events set the analysis going.
-func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *testing.T) {
+// the HTTP surface: what an account may read, what the answers hold and which events set the analysis going.
+func TestSeriesEndpointsScopeToOwnSubscriptionsAndCatalogMembership(t *testing.T) {
 	t.Parallel()
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
 	yt := testPlatforms().Default().ID()
-	owner := testUser(t, app, "series-owner@example.test")
-	other := testUser(t, app, "series-other@example.test")
-	token, otherToken := tokenOf(t, owner), tokenOf(t, other)
-	first := acctRecord(t, app, "profiles", map[string]any{"user": owner.Id, "name": "First"})
-	second := acctRecord(t, app, "profiles", map[string]any{"user": owner.Id, "name": "Second"})
-	empty := profileOf(t, app, owner)
-	foreign := profileOf(t, app, other)
+	first := testUser(t, app, "series-first@example.test")
+	second := testUser(t, app, "series-second@example.test")
+	empty := testUser(t, app, "series-empty@example.test")
+	foreign := testUser(t, app, "series-foreign@example.test")
+	token, secondToken, emptyToken := tokenOf(t, first), tokenOf(t, second), tokenOf(t, empty)
 
 	firstNative := serChannel("first")
 	firstChannel, firstVideos := serSeedCatalog(t, app, firstNative, "Outer Wilds #1", "Outer Wilds #2")
@@ -44,35 +42,32 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 	serSubscribe(t, app, second, secondChannel)
 	serSubscribe(t, app, foreign, foreignChannel)
 
-	for _, profile := range []*core.Record{first, second} {
-		serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool { return serComplete(a) && len(a.Series) == 1 })
-	}
+	serWaitList(t, handler, token, func(a serAnswer) bool { return serComplete(a) && len(a.Series) == 1 })
+	serWaitList(t, handler, secondToken, func(a serAnswer) bool { return serComplete(a) && len(a.Series) == 1 })
 	for _, test := range []struct {
 		path, token string
 		status      int
 		code        string
 	}{
-		{"/api/series", token, http.StatusBadRequest, "INVALID_REQUEST"},
-		{"/api/series?profile=missing", token, http.StatusNotFound, "NOT_FOUND"},
-		{"/api/series?profile=" + foreign.Id, token, http.StatusNotFound, "NOT_FOUND"},
-		{"/api/series?profile=" + first.Id, otherToken, http.StatusNotFound, "NOT_FOUND"},
-		{"/api/series?profile=" + first.Id, "", http.StatusUnauthorized, ""},
-		{"/api/series/not-found?profile=" + first.Id, token, http.StatusNotFound, "NOT_FOUND"},
-		{"/api/series/not-found", token, http.StatusBadRequest, "INVALID_REQUEST"},
-		{"/api/series/not-found?profile=" + first.Id, "", http.StatusUnauthorized, ""},
+		{"/api/series", "", http.StatusUnauthorized, ""},
+		{"/api/series/not-found", token, http.StatusNotFound, "NOT_FOUND"},
+		{"/api/series/not-found", "", http.StatusUnauthorized, ""},
 	} {
 		acctExpect(t, request(t, handler, test.path, test.token), test.status, test.code)
 	}
 
 	var firstSeries string
-	for _, profile := range []*core.Record{first, second, empty} {
-		answer := serList(t, handler, token, profile.Id, "")
+	for _, test := range []struct {
+		token       string
+		wantChannel string
+	}{{token, firstChannel}, {secondToken, secondChannel}, {emptyToken, ""}} {
+		answer := serList(t, handler, test.token)
 		if answer.Sync.Status != jobs.Complete {
 			t.Fatalf("sync=%+v", answer.Sync)
 		}
-		if profile == empty {
+		if test.wantChannel == "" {
 			if len(answer.Series) != 0 || answer.Sync.Loaded != 0 {
-				t.Fatalf("a profile that follows nothing has series: %+v", answer)
+				t.Fatalf("an account that follows nothing has series: %+v", answer)
 			}
 			if answer.Analysis.Channels == nil || len(answer.Analysis.Channels) != 0 || answer.Analysis.Metadata != (jobs.Counts{}) || answer.Analysis.OCR != (jobs.Counts{}) {
 				t.Fatalf("empty analysis=%+v", answer.Analysis)
@@ -82,22 +77,18 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 		if len(answer.Series) != 1 || answer.Series[0].VideoCount != 2 || answer.Sync.Loaded != 2 {
 			t.Fatalf("answer=%+v", answer)
 		}
-		wantChannel := firstChannel
-		if profile == second {
-			wantChannel = secondChannel
-		}
 		// Everything is addressed by record id: the native id of the channel never leaves the server.
-		if got := answer.Series[0]; got.ChannelID != wantChannel || got.ChannelRecordID != wantChannel || got.Platform != yt {
+		if got := answer.Series[0]; got.ChannelID != test.wantChannel || got.ChannelRecordID != test.wantChannel || got.Platform != yt {
 			t.Fatalf("series addressing: %+v", got)
 		}
 		channels := answer.Analysis.Channels
-		if len(channels) != 1 || channels[0].ChannelID != wantChannel || channels[0].Platform != yt || channels[0].Status != jobs.Complete || channels[0].Loaded != 2 {
-			t.Fatalf("profile analysis=%+v", answer.Analysis)
+		if len(channels) != 1 || channels[0].ChannelID != test.wantChannel || channels[0].Platform != yt || channels[0].Status != jobs.Complete || channels[0].Loaded != 2 {
+			t.Fatalf("account analysis=%+v", answer.Analysis)
 		}
-		if profile == first {
+		if test.token == token {
 			firstSeries = answer.Series[0].ID
 		}
-		detail := serGet(t, handler, token, answer.Series[0].ID, profile.Id)
+		detail := serGet(t, handler, test.token, answer.Series[0].ID)
 		if len(detail.Series.Items) != 2 || detail.Series.Order != "episode" || detail.Sync.Status != jobs.Complete || detail.Sync.Loaded != 2 {
 			t.Fatalf("detail=%+v", detail)
 		}
@@ -109,11 +100,11 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 	acctExpect(t, scopedResponse, http.StatusOK, "")
 	var scoped serAnswer
 	acctDecode(t, scopedResponse, &scoped)
-	global := serList(t, handler, token, first.Id, "")
+	global := serList(t, handler, token)
 	if len(scoped.Series) != 1 || scoped.Series[0] != global.Series[0] || scoped.Sync != global.Sync {
 		t.Fatalf("channel summary differs from public series: scoped=%+v global=%+v", scoped, global)
 	}
-	detail := serGet(t, handler, token, firstSeries, first.Id)
+	detail := serGet(t, handler, token, firstSeries)
 	members := map[string]bool{}
 	for _, item := range detail.Series.Items {
 		members[item.Video.ID] = true
@@ -125,17 +116,10 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 		t.Fatalf("members=%v, want the two catalog videos %v", members, firstVideos)
 	}
 
-	// Another account never reads through a profile that is not its own.
-	for _, test := range []struct {
-		profile *core.Record
-		token   string
-	}{{foreign, token}, {first, otherToken}} {
-		acctExpect(t, request(t, handler, "/api/series/"+firstSeries+"?profile="+test.profile.Id, test.token), http.StatusNotFound, "NOT_FOUND")
-	}
-	// A series is public catalog-derived data: it resolves for any owned profile, subscribed to its channel or
+	// A series is public catalog-derived data: it resolves for any account, subscribed to its channel or
 	// not, and carries its own channel's state.
-	for _, profile := range []*core.Record{second, empty} {
-		detail := serGet(t, handler, token, firstSeries, profile.Id)
+	for _, otherToken := range []string{secondToken, emptyToken} {
+		detail := serGet(t, handler, otherToken, firstSeries)
 		if detail.Series.ID != firstSeries || detail.Series.ChannelID != firstChannel || len(detail.Series.Items) != 2 || detail.Sync.Status != jobs.Complete || detail.Sync.Loaded != 2 {
 			t.Fatalf("unsubscribed detail=%+v", detail)
 		}
@@ -143,13 +127,12 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 }
 
 // A platform without catalog synchronization has no series to analyse: subscribing to such a channel must not
-// turn the profile's series status into an error.
+// turn the account's series status into an error.
 func TestSeriesOfAPlatformWithoutCatalogSyncAreNeitherPendingNorAnError(t *testing.T) {
 	t.Parallel()
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
 	owner := testUser(t, app, "series-twitch@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	var channelID string
 	for _, p := range testPlatforms().All() {
 		if p.CatalogSync() == nil {
@@ -160,8 +143,8 @@ func TestSeriesOfAPlatformWithoutCatalogSyncAreNeitherPendingNorAnError(t *testi
 	if channelID == "" {
 		t.Fatal("no platform without catalog synchronization to test with")
 	}
-	serSubscribe(t, app, profile, channelID)
-	answer := serList(t, handler, token, profile.Id, "")
+	serSubscribe(t, app, owner, channelID)
+	answer := serList(t, handler, token)
 	if answer.Sync.Status != jobs.Complete || len(answer.Analysis.Channels) != 0 || len(answer.Series) != 0 {
 		t.Fatalf("a channel on a platform without catalog sync: %+v", answer)
 	}
@@ -173,11 +156,10 @@ func TestSeriesCatalogsAreSynchronizedForNewSubscriptions(t *testing.T) {
 	app, handler := newApp(t, serQuickAnalysis, withFixtureDownloader(t))
 	owner := testUser(t, app, "series-sync@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
-	serSubscribe(t, app, profile, storedChannel(t, app, testPlatforms().Default().ID(), "UCfixture", "Fixture channel"))
+	serSubscribe(t, app, owner, storedChannel(t, app, testPlatforms().Default().ID(), "UCfixture", "Fixture channel"))
 
 	waitFor(t, "the catalog of the new subscription", func() bool { return serJobStatus(app, "UCfixture") == "complete" })
-	answer := serWaitList(t, handler, token, profile.Id, serComplete)
+	answer := serWaitList(t, handler, token, serComplete)
 	if answer.Sync.Loaded != 1 || len(answer.Analysis.Channels) != 1 || answer.Analysis.Channels[0].Loaded != 1 {
 		t.Fatalf("sync=%+v analysis=%+v", answer.Sync, answer.Analysis)
 	}
@@ -188,7 +170,7 @@ func TestSeriesCatalogsOfExistingSubscriptionsAreSynchronizedAtStartup(t *testin
 	t.Parallel()
 	app, _ := serStarted(t, func(app core.App) {
 		owner := testUser(t, app, "series-startup@example.test")
-		serSubscribe(t, app, profileOf(t, app, owner), storedChannel(t, app, testPlatforms().Default().ID(), "UCfixture", "Fixture channel"))
+		serSubscribe(t, app, owner, storedChannel(t, app, testPlatforms().Default().ID(), "UCfixture", "Fixture channel"))
 	}, serQuickAnalysis, withFixtureDownloader(t))
 	waitFor(t, "the catalog of an existing subscription", func() bool { return serJobStatus(app, "UCfixture") == "complete" })
 }
@@ -200,11 +182,10 @@ func TestSeriesAreRecomputedForNewEpisodesWithoutChangingTheirID(t *testing.T) {
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
 	owner := testUser(t, app, "series-updates@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	native := serChannel("updates")
 	channel, _ := serSeedCatalog(t, app, native, "Outer Wilds #1", "Outer Wilds #2")
-	serSubscribe(t, app, profile, channel)
-	before := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, owner, channel)
+	before := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 1 && a.Series[0].VideoCount == 2
 	})
 
@@ -215,12 +196,12 @@ func TestSeriesAreRecomputedForNewEpisodesWithoutChangingTheirID(t *testing.T) {
 	if unlisted, err := app.CountRecords("videos", dbx.HashExp{"delisted_at": ""}); err != nil || unlisted != 3 {
 		t.Fatalf("the newcomer is not part of the stored catalog: %d %v", unlisted, err)
 	}
-	if unchanged := serList(t, handler, token, profile.Id, ""); len(unchanged.Series) != 1 || unchanged.Series[0].VideoCount != 2 {
+	if unchanged := serList(t, handler, token); len(unchanged.Series) != 1 || unchanged.Series[0].VideoCount != 2 {
 		t.Fatalf("a read recomputed the series: %+v", unchanged)
 	}
 
-	serSubscribe(t, app, acctRecord(t, app, "profiles", map[string]any{"user": owner.Id, "name": "Another"}), channel)
-	after := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, testUser(t, app, "series-updates-other@example.test"), channel)
+	after := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 1 && a.Series[0].VideoCount == 3
 	})
 	if after.Series[0].ID != before.Series[0].ID || after.Sync.Loaded != 3 {
@@ -235,12 +216,11 @@ func TestSeriesOfAnExpiredCatalogKeepTheirMembershipWithoutClaimingFreshness(t *
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
 	owner := testUser(t, app, "series-expired@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	native := serChannel("expired")
 	channel, _ := serSeedCatalog(t, app, native, "Outer Wilds #1", "Outer Wilds #2")
 	serSetListing(t, app, native, time.Now().Add(-48*time.Hour))
-	serSubscribe(t, app, profile, channel)
-	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, owner, channel)
+	answer := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return len(a.Series) == 1 && a.Sync.Status != jobs.Complete
 	})
 	if answer.Series[0].VideoCount != 2 || answer.Sync.Loaded != 2 {
@@ -255,12 +235,11 @@ func TestSeriesStoredWithAStaleMembershipAreRepairedByTheAnalysis(t *testing.T) 
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
 	owner := testUser(t, app, "series-repair@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	channel, videos := serSeedCatalog(t, app, serChannel("repair"), "Outer Wilds #1", "Outer Wilds #2")
 	stale := acctRecord(t, app, "series", map[string]any{"channel": channel, "name": "Outer Wilds", "videos": []string{videos[0]}})
-	serSubscribe(t, app, profile, channel)
+	serSubscribe(t, app, owner, channel)
 
-	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	answer := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 1 && a.Series[0].VideoCount == 2
 	})
 	if answer.Series[0].ID != stale.Id {
@@ -278,15 +257,14 @@ func TestSeriesOfAStoredFailedCatalogAreRetriedInTheBackgroundNeverReportedAsAnE
 	app, handler := newApp(t, serQuickAnalysis, withFixtureDownloader(t))
 	owner := testUser(t, app, "series-retry@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	channel, _ := serSeedCatalog(t, app, "UCfixture", "Outer Wilds #1", "Outer Wilds #2")
 	serSetListing(t, app, "UCfixture", time.Time{})
 	serSetJob(t, app, "UCfixture", "failed")
-	serSubscribe(t, app, profile, channel)
+	serSubscribe(t, app, owner, channel)
 	// Whatever the poll catches, the stored failure is never an error: the answers are pending until the
 	// synchronization the background started is done. The fixture channel lists one video, so the catalog is
 	// complete at last and the series that no longer exist are removed.
-	done := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	done := serWaitList(t, handler, token, func(a serAnswer) bool {
 		if a.Sync.Status == jobs.Failed || len(a.Analysis.Channels) == 1 && a.Analysis.Channels[0].Status == jobs.Failed {
 			t.Fatalf("a stored failure was reported as an error: %+v", a)
 		}
@@ -303,8 +281,7 @@ func TestSeriesOfAStoredFailedCatalogAreRetriedInTheBackgroundNeverReportedAsAnE
 func TestChannelSeriesResolveWithoutSubscription(t *testing.T) {
 	t.Parallel()
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
-	viewer, token := viewerOf(t, handler)
-	profile := profileOf(t, app, viewer)
+	_, token := viewerOf(t, handler)
 	native := serChannel("unsubscribed")
 	channelID, videoIDs := serSeedCatalog(t, app, native, "Outer Wilds #1", "Outer Wilds #2", "Vidéo isolée")
 	if count, err := app.CountRecords("subscriptions"); err != nil || count != 0 {
@@ -338,9 +315,9 @@ func TestChannelSeriesResolveWithoutSubscription(t *testing.T) {
 	}
 
 	waitFor(t, "the analysis of the viewed channel", func() bool {
-		return serGet(t, handler, token, seriesID, profile.Id).Sync.Status == jobs.Complete
+		return serGet(t, handler, token, seriesID).Sync.Status == jobs.Complete
 	})
-	detail := serGet(t, handler, token, seriesID, profile.Id)
+	detail := serGet(t, handler, token, seriesID)
 	if detail.Series.Title != "Outer Wilds" || len(detail.Series.Items) != 2 || detail.Series.Items[0].Episode == nil {
 		t.Fatalf("channel series detail: %+v", detail.Series)
 	}
@@ -365,8 +342,8 @@ func TestChannelSeriesResolveWithoutSubscription(t *testing.T) {
 		t.Fatalf("the series id changed across a page view: %s", res.Body)
 	}
 
-	acctExpect(t, request(t, handler, "/api/series/doesnotexist1234?profile="+profile.Id, token), http.StatusNotFound, "NOT_FOUND")
-	if res := request(t, handler, "/api/series/"+seriesID+"?profile="+profile.Id, ""); res.Code != http.StatusUnauthorized {
+	acctExpect(t, request(t, handler, "/api/series/doesnotexist1234", token), http.StatusNotFound, "NOT_FOUND")
+	if res := request(t, handler, "/api/series/"+seriesID, ""); res.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous detail status=%d", res.Code)
 	}
 }

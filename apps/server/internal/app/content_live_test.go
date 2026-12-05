@@ -142,7 +142,6 @@ func TestTheLiveRouteEndsTheStreamsOfAChannelThatIsNotLive(t *testing.T) {
 	twitch, _ := contentTwitchServer(t, contentTwitchLive(map[string]bool{"quiet": false, "onair": true, "liked": false}, nil))
 	app, handler := newApp(t, option, twitch)
 	user, _ := viewerOf(t, handler)
-	profile := profileOf(t, app, user)
 	// A Twitch stream's pseudo-video is named by the channel login.
 	contentLiveVideo(t, app, "twitch", "quiet", "quiet", false)
 	contentLiveVideo(t, app, "twitch", "onair", "onair", false)
@@ -152,7 +151,7 @@ func TestTheLiveRouteEndsTheStreamsOfAChannelThatIsNotLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	reaction := core.NewRecord(reactions)
-	reaction.Load(map[string]any{"profile": profile.Id, "video": liked, "reaction": "like"})
+	reaction.Load(map[string]any{"user": user.Id, "video": liked, "reaction": "like"})
 	if err := app.Save(reaction); err != nil {
 		t.Fatal(err)
 	}
@@ -204,8 +203,7 @@ func TestRefreshingSubscriptionsClearsStreamsThatEndedSinceTheLastVisit(t *testi
 	twitch, _ := contentTwitchServer(t, contentTwitchLive(map[string]bool{"gone": false}, nil))
 	app, handler := newApp(t, twitch)
 	user, token := viewerOf(t, handler)
-	profile := profileOf(t, app, user)
-	_, channelID := contentSubscribe(t, app, profile, "twitch", "gone", "Gone")
+	_, channelID := contentSubscribe(t, app, user, "twitch", "gone", "Gone")
 	// A fresh channel listing: the refresh itself needs no network.
 	channel, err := app.FindRecordById("channels", channelID)
 	if err != nil {
@@ -217,7 +215,7 @@ func TestRefreshingSubscriptionsClearsStreamsThatEndedSinceTheLastVisit(t *testi
 	}
 	contentLiveVideo(t, app, "twitch", "gone", "gone", false)
 
-	if res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh?profile="+profile.Id, token, ""); res.Code != http.StatusOK {
+	if res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, ""); res.Code != http.StatusOK {
 		t.Fatalf("refresh: %d %s", res.Code, res.Body)
 	}
 	if _, err := newStore(app).FindVideo("twitch", "gone"); err == nil {
@@ -242,18 +240,18 @@ func TestSubscriptionsLiveListsOnlyTheSubscribedChannelsThatAreLive(t *testing.T
 	twitch, requests := contentTwitchServer(t, contentTwitchLive(map[string]bool{"zerator": true, "xqc": false, "stranger": true}, nil))
 	app, handler := newApp(t, option, twitch)
 	user, token := viewerOf(t, handler)
-	profile, elsewhere := profileOf(t, app, user), contentProfile(t, app, user, "Elsewhere")
-	_, zerator := contentSubscribe(t, app, profile, "twitch", "zerator", "ZeratoR")
-	contentSubscribe(t, app, profile, "twitch", "xqc", "xQc")
-	_, onAir := contentSubscribe(t, app, profile, "youtube", contentLiveChannel, "On air")
-	contentSubscribe(t, app, profile, "youtube", contentQuietChannel, "Quiet")
-	contentSubscribe(t, app, elsewhere, "twitch", "stranger", "Stranger")
+	stranger := testUser(t, app, "live-stranger@example.test")
+	_, zerator := contentSubscribe(t, app, user, "twitch", "zerator", "ZeratoR")
+	contentSubscribe(t, app, user, "twitch", "xqc", "xQc")
+	_, onAir := contentSubscribe(t, app, user, "youtube", contentLiveChannel, "On air")
+	contentSubscribe(t, app, user, "youtube", contentQuietChannel, "Quiet")
+	contentSubscribe(t, app, stranger, "twitch", "stranger", "Stranger")
 
-	path := "/api/subscriptions/live?profile=" + profile.Id
+	const path = "/api/subscriptions/live"
 	res := request(t, handler, path, token)
 	streams := contentDecode[[]contentLiveStream](t, res)
 	if len(streams) != 2 {
-		t.Fatalf("only the two live channels of this profile are expected: %s", res.Body)
+		t.Fatalf("only the two live channels of this account are expected: %s", res.Body)
 	}
 	// Most watched first: Twitch's fixture reports 321 viewers, the YouTube stream 55. Channels and streams are
 	// addressed by record id at the boundary.
@@ -274,21 +272,16 @@ func TestSubscriptionsLiveListsOnlyTheSubscribedChannelsThatAreLive(t *testing.T
 	}
 }
 
-func TestSubscriptionsLiveIsScopedToTheOwnersProfile(t *testing.T) {
+func TestSubscriptionsLiveAnswersTheAccountsOwnList(t *testing.T) {
 	t.Parallel()
 	option, _ := contentDownloader(t, "exit 1")
 	app, handler := newApp(t, option)
 	owner := testUser(t, app, "sub-live-owner@example.test")
-	stranger := testUser(t, app, "sub-live-stranger@example.test")
-	profile := profileOf(t, app, owner)
-	strangerToken := tokenOf(t, stranger)
-	contentExpectError(t, request(t, handler, "/api/subscriptions/live?profile="+profile.Id, strangerToken), http.StatusNotFound, "NOT_FOUND")
-	contentExpectError(t, request(t, handler, "/api/subscriptions/live", strangerToken), http.StatusBadRequest, "INVALID_REQUEST")
-	if res := anonymousRequest(t, handler, "/api/subscriptions/live?profile="+profile.Id); res.Code != http.StatusUnauthorized {
+	if res := anonymousRequest(t, handler, "/api/subscriptions/live"); res.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous request: %d %s", res.Code, res.Body)
 	}
 	// Without subscriptions the list is empty, not null.
-	res := request(t, handler, "/api/subscriptions/live?profile="+profile.Id, tokenOf(t, owner))
+	res := request(t, handler, "/api/subscriptions/live", tokenOf(t, owner))
 	if res.Code != http.StatusOK || strings.TrimSpace(res.Body.String()) != "[]" {
 		t.Fatalf("status=%d body=%s", res.Code, res.Body)
 	}

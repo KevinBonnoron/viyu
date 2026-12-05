@@ -132,9 +132,9 @@ func contentTwitchServer(t *testing.T, handler http.HandlerFunc) (func(*Options)
 	}, &requests
 }
 
-// contentSubscribe subscribes a profile to a channel of the registry (stored as a listing would) and returns
+// contentSubscribe subscribes the user to a channel of the registry (stored as a listing would) and returns
 // the subscription and the channel record id.
-func contentSubscribe(t *testing.T, app core.App, profile *core.Record, platformID, nativeID, name string) (*core.Record, string) {
+func contentSubscribe(t *testing.T, app core.App, user *core.Record, platformID, nativeID, name string) (*core.Record, string) {
 	t.Helper()
 	channelID := storedChannel(t, app, platformID, nativeID, name)
 	collection, err := app.FindCollectionByNameOrId("subscriptions")
@@ -142,26 +142,11 @@ func contentSubscribe(t *testing.T, app core.App, profile *core.Record, platform
 		t.Fatal(err)
 	}
 	subscription := core.NewRecord(collection)
-	subscription.Load(map[string]any{"profile": profile.Id, "channel": channelID})
+	subscription.Load(map[string]any{"user": user.Id, "channel": channelID})
 	if err := app.Save(subscription); err != nil {
 		t.Fatal(err)
 	}
 	return subscription, channelID
-}
-
-// contentProfile creates one more profile of the account.
-func contentProfile(t *testing.T, app core.App, user *core.Record, name string) *core.Record {
-	t.Helper()
-	collection, err := app.FindCollectionByNameOrId("profiles")
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile := core.NewRecord(collection)
-	profile.Load(map[string]any{"user": user.Id, "name": name})
-	if err := app.Save(profile); err != nil {
-		t.Fatal(err)
-	}
-	return profile
 }
 
 // contentCookies is a YouTube cookie export that passes the connection check.

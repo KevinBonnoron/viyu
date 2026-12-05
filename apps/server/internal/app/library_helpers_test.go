@@ -89,12 +89,6 @@ func libOK[T any](t *testing.T, res *httptest.ResponseRecorder) T {
 	return value
 }
 
-// libProfile creates another profile of the account.
-func libProfile(t *testing.T, app core.App, user *core.Record, name string) *core.Record {
-	t.Helper()
-	return libRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": name})
-}
-
 // libRecord saves a record of the collection.
 func libRecord(t *testing.T, app core.App, collection string, values map[string]any) *core.Record {
 	t.Helper()
@@ -110,12 +104,12 @@ func libRecord(t *testing.T, app core.App, collection string, values map[string]
 	return record
 }
 
-// libSubscribe subscribes the profile to a channel stored the way a listing stores it (its listing is
+// libSubscribe subscribes the user to a channel stored the way a listing stores it (its listing is
 // fresh for a day unless the test expires it) and returns the subscription.
-func libSubscribe(t *testing.T, app core.App, profile *core.Record, platformID, nativeID, name string) *core.Record {
+func libSubscribe(t *testing.T, app core.App, user *core.Record, platformID, nativeID, name string) *core.Record {
 	t.Helper()
 	channel := storedChannel(t, app, platformID, nativeID, name)
-	return libRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel})
+	return libRecord(t, app, "subscriptions", map[string]any{"user": user.Id, "channel": channel})
 }
 
 // libChannelOf returns the channel record a subscription follows.
@@ -138,10 +132,10 @@ func libCreatorOf(t *testing.T, app core.App, subscriptionID string) string {
 	return record.GetString("creator")
 }
 
-// libLink stores a creator of the profile and puts the subscriptions in it.
-func libLink(t *testing.T, app core.App, profile *core.Record, name string, subscriptions ...*core.Record) string {
+// libLink stores a creator of the user and puts the subscriptions in it.
+func libLink(t *testing.T, app core.App, user *core.Record, name string, subscriptions ...*core.Record) string {
 	t.Helper()
-	creator := acctRecord(t, app, "creators", map[string]any{"profile": profile.Id, "name": name})
+	creator := acctRecord(t, app, "creators", map[string]any{"user": user.Id, "name": name})
 	for _, subscription := range subscriptions {
 		subscription.Set("creator", creator.Id)
 		if err := app.Save(subscription); err != nil {

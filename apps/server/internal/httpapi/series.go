@@ -26,16 +26,12 @@ type seriesList struct {
 	Analysis jobs.Overview    `json:"analysis"`
 }
 
-// listSeries answers GET /api/series?profile=: the stored series of the channels the profile subscribes to and
+// listSeries answers GET /api/series: the stored series of the channels the caller subscribes to and
 // where their analysis stands. It reads stored data only: the analysis itself runs in the background, and
 // retries what failed on its own, so polling this route costs a few queries however many channels there are.
 func (s *Server) listSeries(e *core.RequestEvent) error {
 	noStore(e)
-	profile, err := s.profileParam(e)
-	if err != nil {
-		return err
-	}
-	channels, err := s.Subscriptions.Subscribed(profile.Id)
+	channels, err := s.Subscriptions.Subscribed(e.Auth.Id)
 	if err != nil {
 		return err
 	}
@@ -137,12 +133,9 @@ type seriesDetail struct {
 }
 
 // getSeries answers GET /api/series/{id} where id is a series record id. Series are public catalog-derived
-// data, so the record resolves whether or not the profile subscribes to its channel.
+// data, so the record resolves whether or not the account subscribes to its channel.
 func (s *Server) getSeries(e *core.RequestEvent) error {
 	noStore(e)
-	if _, err := s.profileParam(e); err != nil {
-		return err
-	}
 	item, channel, err := s.Series.Get(e.Request.PathValue("id"))
 	if err != nil {
 		return err

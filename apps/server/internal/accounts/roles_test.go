@@ -42,9 +42,6 @@ func TestPublicUsersCannotGrantRoles(t *testing.T) {
 	if err != nil || user.GetString("role") != "user" {
 		t.Fatalf("first signup did not remain ordinary: %v", err)
 	}
-	if count, err := e.app.CountRecords("profiles"); err != nil || count != 1 {
-		t.Fatalf("the signup did not get its default profile: %d %v", count, err)
-	}
 	token, err := user.NewAuthToken()
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +208,7 @@ func TestAdminPromotionCommandHonorsDir(t *testing.T) {
 	if err != nil || ordinary.GetString("role") != "user" {
 		t.Fatalf("command elevated an unrelated existing user: %v", err)
 	}
-	if _, err := app.FindCollectionByNameOrId("profiles"); err != nil {
+	if _, err := app.FindCollectionByNameOrId("subscriptions"); err != nil {
 		t.Fatalf("command did not apply app migrations: %v", err)
 	}
 	if _, err := os.Stat(decoy); !os.IsNotExist(err) {

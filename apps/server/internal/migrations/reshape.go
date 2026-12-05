@@ -13,8 +13,8 @@ import (
 
 // reshapeData moves what the previous schema stored in fields the snapshot renamed, merged or dropped to
 // where it lives now: the totals and sync dates of channels, the fetch date and credits of videos, the
-// accent of the account (now the theme of its profiles), the notification marker and notification setting of
-// subscriptions, and the durations the watch history knew. It also deletes the collections nothing uses any more.
+// notification marker and notification setting of subscriptions, and the durations the watch history knew.
+// It also deletes the collections nothing uses any more.
 //
 // Like the other data migrations it runs between the import of the snapshot (the new fields exist) and the
 // drop of the fields the snapshot no longer defines (the old ones are still stored). Each step guards itself on
@@ -28,7 +28,6 @@ func reshapeData(app core.App) error {
 		{"channels", reshapeChannels},
 		{"videos", reshapeVideos},
 		{"series", dropCuratedSeries},
-		{"profiles", themeFromAccent},
 		{"subscriptions", reshapeSubscriptions},
 		{"watch history", durationsFromHistory},
 		{"notification markers", dropNotificationSeen},
@@ -159,27 +158,19 @@ func dropCuratedSeries(app core.App) error {
 	return nil
 }
 
-// themeFromAccent gives every profile of an account the accent the account had chosen.
-func themeFromAccent(app core.App) error {
-	if !storedField(app, "settings", "accent") {
-		return nil
-	}
-	return exec(app, `UPDATE {{profiles}} SET [[theme]] = (SELECT s.[[accent]] FROM {{settings}} s WHERE s.[[user]] = {{profiles}}.[[user]])
-		WHERE EXISTS (SELECT 1 FROM {{settings}} s WHERE s.[[user]] = {{profiles}}.[[user]] AND COALESCE(s.[[accent]], '') != '')`)
-}
-
 // reshapeSubscriptions starts the notification marker of each subscription at the latest of its subscription
-// date, the profile's marker and the one of its channel.
+// date, the markers of the account's profiles and the one of its channel. The subscriptions belong to their
+// account already (foldProfilesIntoAccounts), the profiles are still there.
 func reshapeSubscriptions(app core.App) error {
 	if !storedField(app, "subscriptions", "synced") {
 		return nil
 	}
 	seenAt := `COALESCE([[created]], '')`
 	if storedField(app, "profiles", "notifications_seen_at") {
-		seenAt += `, COALESCE((SELECT p.[[notifications_seen_at]] FROM {{profiles}} p WHERE p.[[id]] = {{subscriptions}}.[[profile]]), '')`
+		seenAt += `, COALESCE((SELECT MAX(p.[[notifications_seen_at]]) FROM {{profiles}} p WHERE p.[[user]] = {{subscriptions}}.[[user]]), '')`
 	}
 	if _, err := app.FindCollectionByNameOrId("notification_seen"); err == nil {
-		seenAt += `, COALESCE((SELECT n.[[seen_at]] FROM {{notification_seen}} n WHERE n.[[profile]] = {{subscriptions}}.[[profile]] AND n.[[channel]] = {{subscriptions}}.[[channel]]), '')`
+		seenAt += `, COALESCE((SELECT MAX(n.[[seen_at]]) FROM {{notification_seen}} n JOIN {{profiles}} p ON p.[[id]] = n.[[profile]] WHERE p.[[user]] = {{subscriptions}}.[[user]] AND n.[[channel]] = {{subscriptions}}.[[channel]]), '')`
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}

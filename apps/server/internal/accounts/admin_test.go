@@ -78,10 +78,6 @@ func TestAdminUserCRUDValidationAndPublicShape(t *testing.T) {
 	if err != nil || !target.ValidatePassword("new-user-password-123") || target.GetBool("emailVisibility") {
 		t.Fatalf("unsafe or invalid created user: %v", err)
 	}
-	profile, err := e.app.FindFirstRecordByFilter("profiles", "user = {:user}", dbx.Params{"user": created.ID})
-	if err != nil || profile.GetString("name") != "Ada" {
-		t.Fatalf("default profile was not created by the users hook: %v", err)
-	}
 
 	for _, invalid := range []UserInput{
 		{Role: new("superuser")}, {Email: new("not-an-email")}, {Email: new("admin@example.test")},
@@ -137,11 +133,12 @@ func TestAdminUserCRUDValidationAndPublicShape(t *testing.T) {
 
 	video := e.video(t, "admin-cascade-video")
 	owned := []*core.Record{
-		profile,
-		e.record(t, "video_reactions", map[string]any{"profile": profile.Id, "video": video.Id, "reaction": "like"}),
-		e.record(t, "watch_history", map[string]any{"profile": profile.Id, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z"}),
-		e.record(t, "subscriptions", map[string]any{"profile": profile.Id, "channel": video.GetString("channel")}),
-		e.record(t, "settings", map[string]any{"user": target.Id}),
+		e.record(t, "video_reactions", map[string]any{"user": created.ID, "video": video.Id, "reaction": "like"}),
+		e.record(t, "watch_history", map[string]any{"user": created.ID, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z"}),
+		e.record(t, "subscriptions", map[string]any{"user": created.ID, "channel": video.GetString("channel")}),
+		e.record(t, "collections", map[string]any{"user": created.ID, "name": "Music"}),
+		e.record(t, "creators", map[string]any{"user": created.ID, "name": "Creator"}),
+		e.record(t, "settings", map[string]any{"user": created.ID}),
 	}
 	if err := e.svc.AdminDelete(admin.Id, created.ID); err != nil {
 		t.Fatal(err)

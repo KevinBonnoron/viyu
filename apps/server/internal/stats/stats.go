@@ -1,4 +1,4 @@
-// Package stats aggregates what a profile watched: time and distinct videos by tag, category, channel, month
+// Package stats aggregates what an account watched: time and distinct videos by tag, category, channel, month
 // and platform, from its watch history.
 package stats
 
@@ -41,7 +41,7 @@ type Entry struct {
 	Count   int     `json:"count"`
 }
 
-// Channel is a channel the profile watched.
+// Channel is a channel the account watched.
 type Channel struct {
 	Platform  string  `json:"platform"`
 	ChannelID string  `json:"channelId"`
@@ -84,7 +84,7 @@ type Totals struct {
 	Channels int     `json:"channels"`
 }
 
-// Stats is what one profile watched: time and distinct videos, by tag, category, channel, month and platform.
+// Stats is what one account watched: time and distinct videos, by tag, category, channel, month and platform.
 type Stats struct {
 	Period        string     `json:"period"`
 	Totals        Totals     `json:"totals"`
@@ -95,7 +95,7 @@ type Stats struct {
 	ByPlatform    []Platform `json:"byPlatform"`
 }
 
-// Service computes the statistics of the profiles. It is safe for concurrent use.
+// Service computes the statistics of the accounts. It is safe for concurrent use.
 type Service struct {
 	app      core.App
 	store    *catalog.Store
@@ -164,12 +164,12 @@ func (t tallies) top(limit int) []Entry {
 	return entries
 }
 
-// Compute answers what the profile watched in the period ("all", "30d", "90d" or "365d"; "" is "all"). An
-// unknown period is apierr.Invalid. The caller has checked that the profile belongs to the account.
+// Compute answers what the account watched in the period ("all", "30d", "90d" or "365d"; "" is "all"). An
+// unknown period is apierr.Invalid.
 //
 // Entries of a platform the account turned off are left out, as everywhere else. Months count a video once,
 // in the month it was last watched, since a history entry keeps only its latest date.
-func (s *Service) Compute(userID, profileID, period string) (Stats, error) {
+func (s *Service) Compute(userID, period string) (Stats, error) {
 	if period == "" {
 		period = "all"
 	}
@@ -182,7 +182,7 @@ func (s *Service) Compute(userID, profileID, period string) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
-	filter, params := "profile = {:profile}", dbx.Params{"profile": profileID}
+	filter, params := "user = {:user}", dbx.Params{"user": userID}
 	if days > 0 {
 		// An entry with no date is older than any window.
 		filter += " && watched_at >= {:since}"

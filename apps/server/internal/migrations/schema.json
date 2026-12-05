@@ -180,91 +180,6 @@
       "deleteRule": null
     },
     {
-      "name": "profiles",
-      "id": "pbc_3414089001",
-      "type": "base",
-      "fields": [
-        {
-          "autogeneratePattern": "[a-z0-9]{15}",
-          "id": "text3208210256",
-          "max": 15,
-          "min": 15,
-          "name": "id",
-          "pattern": "^[a-z0-9]+$",
-          "primaryKey": true,
-          "required": true,
-          "system": true,
-          "type": "text"
-        },
-        {
-          "id": "text1579384326",
-          "max": 40,
-          "min": 1,
-          "name": "name",
-          "required": true,
-          "type": "text"
-        },
-        {
-          "id": "text4020100030",
-          "max": 32,
-          "name": "icon",
-          "pattern": "^[a-z0-9-]*$",
-          "type": "text"
-        },
-        {
-          "id": "select4020100031",
-          "maxSelect": 1,
-          "name": "theme",
-          "type": "select",
-          "values": [
-            "teal",
-            "violet",
-            "fuchsia",
-            "rose",
-            "orange",
-            "amber",
-            "lime",
-            "emerald",
-            "cyan",
-            "sky"
-          ]
-        },
-        {
-          "id": "number4020100033",
-          "min": 0,
-          "name": "position",
-          "onlyInt": true,
-          "type": "number"
-        },
-        {
-          "cascadeDelete": true,
-          "collectionId": "_pb_users_auth_",
-          "id": "relation2375276105",
-          "maxSelect": 1,
-          "name": "user",
-          "required": true,
-          "type": "relation"
-        },
-        {
-          "name": "created",
-          "type": "autodate",
-          "onCreate": true
-        },
-        {
-          "name": "updated",
-          "type": "autodate",
-          "onCreate": true,
-          "onUpdate": true
-        }
-      ],
-      "indexes": ["CREATE INDEX idx_profiles_user ON profiles (user)"],
-      "listRule": "@request.auth.id = user",
-      "viewRule": "@request.auth.id = user",
-      "createRule": "@request.auth.id = user",
-      "updateRule": "@request.auth.id = user && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
-      "deleteRule": "@request.auth.id = user"
-    },
-    {
       "name": "collections",
       "id": "pbc_4020100110",
       "type": "base",
@@ -305,10 +220,10 @@
         },
         {
           "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation4020100115",
+          "collectionId": "_pb_users_auth_",
+          "id": "relation2375276105",
           "maxSelect": 1,
-          "name": "profile",
+          "name": "user",
           "required": true,
           "type": "relation"
         },
@@ -325,14 +240,14 @@
         }
       ],
       "indexes": [
-        "CREATE INDEX idx_collections_profile ON collections (profile)",
-        "CREATE UNIQUE INDEX idx_unique_collection_profile_name ON collections (profile, name)"
+        "CREATE INDEX idx_collections_user ON collections (user)",
+        "CREATE UNIQUE INDEX idx_unique_collection_user_name ON collections (user, name)"
       ],
-      "listRule": "@request.auth.id = profile.user",
-      "viewRule": "@request.auth.id = profile.user",
-      "createRule": "@request.auth.id = profile.user",
-      "updateRule": "@request.auth.id = profile.user && @request.body.profile:changed = false",
-      "deleteRule": "@request.auth.id = profile.user"
+      "listRule": "user = @request.auth.id",
+      "viewRule": "user = @request.auth.id",
+      "createRule": "@request.body.user = @request.auth.id",
+      "updateRule": "user = @request.auth.id && @request.body.user:changed = false",
+      "deleteRule": "user = @request.auth.id"
     },
     {
       "name": "creators",
@@ -359,10 +274,10 @@
         },
         {
           "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation2170006031",
+          "collectionId": "_pb_users_auth_",
+          "id": "relation2375276105",
           "maxSelect": 1,
-          "name": "profile",
+          "name": "user",
           "required": true,
           "type": "relation"
         },
@@ -378,9 +293,9 @@
           "onUpdate": true
         }
       ],
-      "indexes": ["CREATE INDEX idx_creators_profile ON creators (profile)"],
-      "listRule": "@request.auth.id = profile.user",
-      "viewRule": "@request.auth.id = profile.user",
+      "indexes": ["CREATE INDEX idx_creators_user ON creators (user)"],
+      "listRule": "user = @request.auth.id",
+      "viewRule": "user = @request.auth.id",
       "createRule": null,
       "updateRule": null,
       "deleteRule": null
@@ -614,10 +529,10 @@
         },
         {
           "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation2170006031",
+          "collectionId": "_pb_users_auth_",
+          "id": "relation2375276105",
           "maxSelect": 1,
-          "name": "profile",
+          "name": "user",
           "required": true,
           "type": "relation"
         },
@@ -659,15 +574,15 @@
         }
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX idx_unique_subscription_profile ON subscriptions (profile, channel)",
+        "CREATE UNIQUE INDEX idx_unique_subscription_user ON subscriptions (user, channel)",
         "CREATE INDEX idx_subscriptions_channel ON subscriptions (channel)",
-        "CREATE INDEX idx_subscriptions_profile_creator ON subscriptions (profile, creator)"
+        "CREATE INDEX idx_subscriptions_user_creator ON subscriptions (user, creator)"
       ],
-      "listRule": "@request.auth.id = profile.user",
-      "viewRule": "@request.auth.id = profile.user",
+      "listRule": "user = @request.auth.id",
+      "viewRule": "user = @request.auth.id",
       "createRule": null,
-      "updateRule": "@request.auth.id = profile.user && @request.body.profile:changed = false && @request.body.channel:changed = false && @request.body.creator:changed = false && @request.body.ungrouped:changed = false && @request.body.seen_at:changed = false",
-      "deleteRule": "@request.auth.id = profile.user"
+      "updateRule": "user = @request.auth.id && @request.body.user:changed = false && @request.body.channel:changed = false && @request.body.creator:changed = false && @request.body.ungrouped:changed = false && @request.body.seen_at:changed = false",
+      "deleteRule": "user = @request.auth.id"
     },
     {
       "name": "watch_history",
@@ -710,10 +625,10 @@
         },
         {
           "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation2170006031",
+          "collectionId": "_pb_users_auth_",
+          "id": "relation2375276105",
           "maxSelect": 1,
-          "name": "profile",
+          "name": "user",
           "required": true,
           "type": "relation"
         },
@@ -747,15 +662,15 @@
         }
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX idx_unique_watch_history_profile_video ON watch_history (profile, video)",
-        "CREATE INDEX idx_watch_history_profile_watched_at ON watch_history (profile, watched_at)",
-        "CREATE INDEX idx_watch_history_profile_watched ON watch_history (profile, watched)"
+        "CREATE UNIQUE INDEX idx_unique_watch_history_user_video ON watch_history (user, video)",
+        "CREATE INDEX idx_watch_history_user_watched_at ON watch_history (user, watched_at)",
+        "CREATE INDEX idx_watch_history_user_watched ON watch_history (user, watched)"
       ],
-      "listRule": "@request.auth.id = profile.user",
-      "viewRule": "@request.auth.id = profile.user",
-      "createRule": "@request.auth.id = profile.user",
-      "updateRule": "@request.auth.id = profile.user && @request.body.profile:changed = false && @request.body.video:changed = false",
-      "deleteRule": "@request.auth.id = profile.user"
+      "listRule": "user = @request.auth.id",
+      "viewRule": "user = @request.auth.id",
+      "createRule": "@request.body.user = @request.auth.id",
+      "updateRule": "user = @request.auth.id && @request.body.user:changed = false && @request.body.video:changed = false",
+      "deleteRule": "user = @request.auth.id"
     },
     {
       "name": "settings",
@@ -821,6 +736,24 @@
           "id": "bool4020100060",
           "name": "hide_subscriber_only",
           "type": "bool"
+        },
+        {
+          "id": "select4020100161",
+          "maxSelect": 1,
+          "name": "accent",
+          "type": "select",
+          "values": [
+            "teal",
+            "violet",
+            "fuchsia",
+            "rose",
+            "orange",
+            "amber",
+            "lime",
+            "emerald",
+            "cyan",
+            "sky"
+          ]
         },
         {
           "cascadeDelete": true,
@@ -1121,10 +1054,10 @@
         },
         {
           "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation2170006031",
+          "collectionId": "_pb_users_auth_",
+          "id": "relation2375276105",
           "maxSelect": 1,
-          "name": "profile",
+          "name": "user",
           "required": true,
           "type": "relation"
         },
@@ -1150,14 +1083,14 @@
         }
       ],
       "indexes": [
-        "CREATE UNIQUE INDEX idx_unique_video_reaction_profile ON video_reactions (profile, video)",
+        "CREATE UNIQUE INDEX idx_unique_video_reaction_user ON video_reactions (user, video)",
         "CREATE INDEX idx_video_reactions_video ON video_reactions (video)"
       ],
-      "listRule": "@request.auth.id = profile.user",
-      "viewRule": "@request.auth.id = profile.user",
-      "createRule": "@request.auth.id = profile.user && @collection.profiles.id ?= @request.body.profile && @collection.profiles.user ?= @request.auth.id",
-      "updateRule": "@request.auth.id = profile.user && (@request.body.profile:isset = false || (@collection.profiles.id ?= @request.body.profile && @collection.profiles.user ?= @request.auth.id))",
-      "deleteRule": "@request.auth.id = profile.user"
+      "listRule": "user = @request.auth.id",
+      "viewRule": "user = @request.auth.id",
+      "createRule": "@request.body.user = @request.auth.id",
+      "updateRule": "user = @request.auth.id && @request.body.user:changed = false",
+      "deleteRule": "user = @request.auth.id"
     },
     {
       "name": "source_activations",

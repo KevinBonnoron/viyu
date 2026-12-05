@@ -148,7 +148,7 @@ func viewerOf(t *testing.T, handler http.Handler) (*core.Record, string) {
 	return h.user, h.token
 }
 
-// testUser creates an account with a default profile the way registration does. t may be nil when the caller
+// testUser creates an account. t may be nil when the caller
 // has no test to fail (the viewer is made lazily from inside a handler).
 func testUser(t *testing.T, app core.App, email string) *core.Record {
 	collection, err := app.FindCollectionByNameOrId("users")
@@ -176,16 +176,6 @@ func tokenOf(t *testing.T, user *core.Record) string {
 		t.Fatal(err)
 	}
 	return token
-}
-
-// profileOf returns the default profile of an account (the one registration creates).
-func profileOf(t *testing.T, app core.App, user *core.Record) *core.Record {
-	t.Helper()
-	profile, err := app.FindFirstRecordByFilter("profiles", "user = {:user}", map[string]any{"user": user.Id})
-	if err != nil {
-		t.Fatalf("profile of %s: %v", user.Email(), err)
-	}
-	return profile
 }
 
 // request performs a GET; token is sent as the Authorization header when not empty.

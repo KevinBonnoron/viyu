@@ -38,17 +38,16 @@ func TestSeriesEpisodesAreReadFromThumbnailsOnlyWhileTheAdministratorAllowsIt(t 
 	_, admin := admUser(t, app, "series-ocr-admin@example.test", "admin")
 	owner := testUser(t, app, "series-ocr@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	channel, _ := serSeedCatalog(t, app, serChannel("ocr"), "Outer Wilds #1", "Outer Wilds #2", "Alone | Outer Wilds")
-	serSubscribe(t, app, profile, channel)
+	serSubscribe(t, app, owner, channel)
 
 	// episodes is the episode of each video of the one series, in the order of the series; nil when none.
 	episodes := func() []*float64 {
-		list := serList(t, handler, token, profile.Id, "")
+		list := serList(t, handler, token)
 		if len(list.Series) != 1 {
 			return nil
 		}
-		detail := serGet(t, handler, token, list.Series[0].ID, profile.Id)
+		detail := serGet(t, handler, token, list.Series[0].ID)
 		numbers := make([]*float64, len(detail.Series.Items))
 		for i, item := range detail.Series.Items {
 			numbers[i] = item.Episode
@@ -81,7 +80,7 @@ func TestSeriesEpisodesAreReadFromThumbnailsOnlyWhileTheAdministratorAllowsIt(t 
 	if got := unnumbered(episodes()); got != 1 {
 		t.Fatalf("%d videos are unnumbered after the setting was turned off, want 1: the thumbnail reading must go", got)
 	}
-	if answer := serList(t, handler, token, profile.Id, ""); answer.Analysis.OCR != (jobs.Counts{}) {
+	if answer := serList(t, handler, token); answer.Analysis.OCR != (jobs.Counts{}) {
 		t.Fatalf("the readings survived the setting: %+v", answer.Analysis.OCR)
 	}
 

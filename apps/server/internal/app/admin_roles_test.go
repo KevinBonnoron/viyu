@@ -51,9 +51,6 @@ func TestComposedApplicationGuardsTheRolesOfTheUsersCollection(t *testing.T) {
 	if err != nil || user.GetString("role") != "user" {
 		t.Fatalf("a signup did not stay ordinary: %v", err)
 	}
-	if _, err := app.FindFirstRecordByFilter("profiles", "user = {:user}", map[string]any{"user": user.Id}); err != nil {
-		t.Fatalf("a signup did not get its default profile: %v", err)
-	}
 	token := tokenOf(t, user)
 	for _, injection := range injections {
 		if res := send(t, handler, http.MethodPatch, usersRecordsPath+"/"+user.Id, token, "{"+injection+"}"); res.Code == http.StatusOK {

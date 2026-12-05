@@ -120,11 +120,11 @@ func serJobStatus(app core.App, nativeID string) string {
 	return job.GetString("status")
 }
 
-// serSubscribe makes the profile subscribe to the stored channel the way the records do, which wakes the
+// serSubscribe makes the user subscribe to the stored channel the way the records do, which wakes the
 // analysis through the application's hook.
-func serSubscribe(t *testing.T, app core.App, profile *core.Record, channelRecordID string) *core.Record {
+func serSubscribe(t *testing.T, app core.App, user *core.Record, channelRecordID string) *core.Record {
 	t.Helper()
-	return acctRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channelRecordID})
+	return acctRecord(t, app, "subscriptions", map[string]any{"user": user.Id, "channel": channelRecordID})
 }
 
 // serAnswer is the answer of GET /api/series.
@@ -140,9 +140,9 @@ type serDetail struct {
 	Sync   jobs.Sync     `json:"sync"`
 }
 
-func serList(t *testing.T, handler http.Handler, token, profileID, query string) serAnswer {
+func serList(t *testing.T, handler http.Handler, token string) serAnswer {
 	t.Helper()
-	res := request(t, handler, "/api/series?profile="+profileID+query, token)
+	res := request(t, handler, "/api/series", token)
 	acctExpect(t, res, http.StatusOK, "")
 	if res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("a series answer is cacheable")
@@ -154,19 +154,19 @@ func serList(t *testing.T, handler http.Handler, token, profileID, query string)
 
 // serWaitList polls the series list until ready holds: the analysis is asynchronous, a test waits for its
 // effect.
-func serWaitList(t *testing.T, handler http.Handler, token, profileID string, ready func(serAnswer) bool) serAnswer {
+func serWaitList(t *testing.T, handler http.Handler, token string, ready func(serAnswer) bool) serAnswer {
 	t.Helper()
 	var answer serAnswer
 	waitFor(t, "the series analysis", func() bool {
-		answer = serList(t, handler, token, profileID, "")
+		answer = serList(t, handler, token)
 		return ready(answer)
 	})
 	return answer
 }
 
-func serGet(t *testing.T, handler http.Handler, token, id, profileID string) serDetail {
+func serGet(t *testing.T, handler http.Handler, token, id string) serDetail {
 	t.Helper()
-	res := request(t, handler, "/api/series/"+id+"?profile="+profileID, token)
+	res := request(t, handler, "/api/series/"+id, token)
 	acctExpect(t, res, http.StatusOK, "")
 	var detail serDetail
 	acctDecode(t, res, &detail)

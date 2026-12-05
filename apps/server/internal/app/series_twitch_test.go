@@ -119,11 +119,10 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 	app, handler := newApp(t, serQuickAnalysis, twitch, downloader)
 	owner := testUser(t, app, "series-twitch-vods@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	record := storedChannel(t, app, "twitch", "streamer", "Streamer")
-	serSubscribe(t, app, profile, record)
+	serSubscribe(t, app, owner, record)
 
-	before := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	before := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 2 && a.Sync.Loaded == 6
 	})
 	counts := map[string]int{}
@@ -142,7 +141,7 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 			outerWilds = s.ID
 		}
 	}
-	detail := serGet(t, handler, token, outerWilds, profile.Id)
+	detail := serGet(t, handler, token, outerWilds)
 	var episodes []float64
 	for _, item := range detail.Series.Items {
 		if item.Episode == nil || item.Video.Published == "" || item.Video.Thumbnail == "" || item.Video.Duration != 3600 {
@@ -160,8 +159,8 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 	// The first episodes expire: the next synchronization no longer sees them.
 	channel.set(serTwitchVOD{"1005", "Balatro #2"}, serTwitchVOD{"1003", "Outer Wilds #3"}, serTwitchVOD{"1002", "Outer Wilds #2"}, serTwitchVOD{"1000", "Just chatting tonight"})
 	serSetListing(t, app, "streamer", time.Now().Add(-48*time.Hour))
-	serSubscribe(t, app, acctRecord(t, app, "profiles", map[string]any{"user": owner.Id, "name": "Another"}), record)
-	after := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, testUser(t, app, "series-twitch-vods-other@example.test"), record)
+	after := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && a.Sync.Loaded == 4 && len(a.Series) == 1
 	})
 	if after.Series[0].Title != "Outer Wilds" || after.Series[0].VideoCount != 2 || after.Series[0].ID != outerWilds {
@@ -192,11 +191,10 @@ func TestTwitchCollectionsArePlaylistsAndNameNoSeries(t *testing.T) {
 	app, handler := newApp(t, serQuickAnalysis, twitch, withDownloader(t, serTwitchDownloader))
 	owner := testUser(t, app, "series-twitch-collections@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	record := storedChannel(t, app, "twitch", "streamer", "Streamer")
-	serSubscribe(t, app, profile, record)
+	serSubscribe(t, app, owner, record)
 
-	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	answer := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && a.Sync.Loaded == 6 && len(a.Series) == 2
 	})
 	for _, s := range answer.Series {

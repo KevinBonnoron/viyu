@@ -10,14 +10,13 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/testutil"
 )
 
-func TestVideoReactionsAreExclusivePerProfileAndPrivateToTheAccount(t *testing.T) {
+func TestVideoReactionsAreExclusivePerAccountAndPrivateToIt(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner, other := testUser(t, app, "reactions-owner@example.test"), testUser(t, app, "reactions-other@example.test")
-	profile := profileOf(t, app, owner)
 	token, otherToken := tokenOf(t, owner), tokenOf(t, other)
 	video := storedVideo(t, app, platform.Video{ID: "fixturevid1", ChannelID: libChannelID("fixture"), Title: "Fixture"})
-	body := map[string]string{"profile": profile.Id, "video": video, "reaction": "like"}
+	body := map[string]string{"user": owner.Id, "video": video, "reaction": "like"}
 
 	created := libDo(t, handler, http.MethodPost, "/api/collections/video_reactions/records", token, body)
 	record := libOK[struct {
@@ -44,11 +43,11 @@ func TestVideoReactionsAreExclusivePerProfileAndPrivateToTheAccount(t *testing.T
 	if got := reactionOf(token); got != "not_interested" {
 		t.Fatalf("not interested was not persisted: %q", got)
 	}
-	// One reaction per profile and video, and only the values the schema knows.
+	// One reaction per account and video, and only the values the schema knows.
 	libFail(t, libDo(t, handler, http.MethodPost, "/api/collections/video_reactions/records", token, body), http.StatusBadRequest, "")
 	libFail(t, libDo(t, handler, http.MethodPatch, path, token, map[string]string{"reaction": "invalid"}), http.StatusBadRequest, "")
 	if n, err := app.CountRecords("video_reactions"); err != nil || n != 1 {
-		t.Fatalf("two reactions for one profile and video: %d %v", n, err)
+		t.Fatalf("two reactions for one account and video: %d %v", n, err)
 	}
 	// A reaction is private: another account sees nothing, and can neither change nor remove it.
 	for _, method := range []string{http.MethodGet, http.MethodPatch, http.MethodDelete} {

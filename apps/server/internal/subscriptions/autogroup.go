@@ -54,15 +54,15 @@ func channelNameSegmentKeys(name string) []string {
 	return keys
 }
 
-// AutoGroup links the profile's subscriptions that are obviously one creator on several platforms: same
+// AutoGroup links the account's subscriptions that are obviously one creator on several platforms: same
 // channel name, exactly one channel per platform, and none already in a creator. A subscription the user
 // separated (ungrouped, see Ungroup) is never touched, so what the user separated stays separated. It
 // returns how many creators it created. All the creators are written in one transaction.
-func (s *Service) AutoGroup(profileID string) (int, error) {
+func (s *Service) AutoGroup(userID string) (int, error) {
 	created := 0
 	err := s.app.RunInTransaction(func(tx core.App) error {
 		created = 0
-		subscriptions, err := tx.FindRecordsByFilter(subscriptionsCollection, "profile = {:profile} && creator = '' && ungrouped = false", "created", 0, 0, dbx.Params{"profile": profileID})
+		subscriptions, err := tx.FindRecordsByFilter(subscriptionsCollection, "user = {:user} && creator = '' && ungrouped = false", "created", 0, 0, dbx.Params{"user": userID})
 		if err != nil || len(subscriptions) < 2 {
 			return err
 		}
@@ -129,7 +129,7 @@ func (s *Service) AutoGroup(profileID string) (int, error) {
 			if taken {
 				continue
 			}
-			creator, err := newCreator(tx, profileID, members[0], "")
+			creator, err := newCreator(tx, userID, members[0], "")
 			if err != nil {
 				return err
 			}

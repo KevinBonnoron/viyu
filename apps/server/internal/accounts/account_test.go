@@ -16,7 +16,7 @@ func TestUpdateRequiresTheCurrentPasswordForANewOne(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := e.svc.Update(ctx, user.Id, AccountUpdate{Name: new("Ada")}); err != nil {
-		t.Fatalf("profile update: %v", err)
+		t.Fatalf("name update: %v", err)
 	}
 	wrong := AccountUpdate{Password: new("new-safe-password-123"), PasswordConfirm: new("new-safe-password-123"), OldPassword: "wrong"}
 	_, err := e.svc.Update(ctx, user.Id, wrong)

@@ -32,15 +32,14 @@ func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
 	quiet := func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour }
 	app, handler := newApp(t, quiet, option)
 	user, token := viewerOf(t, handler)
-	profile := profileOf(t, app, user)
-	_, channelID := contentSubscribe(t, app, profile, "twitch", "channel", "")
-	feedPath := "/api/feed?profile=" + profile.Id
+	_, channelID := contentSubscribe(t, app, user, "twitch", "channel", "")
+	const feedPath = "/api/feed"
 
 	// Nothing is stored yet: the feed says so at once instead of running the downloader for the page.
 	if videos := contentDecode[[]platform.Video](t, request(t, handler, feedPath, token)); len(videos) != 0 {
 		t.Fatalf("the feed fetched in the request: %+v", videos)
 	}
-	res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh?profile="+profile.Id, token, "")
+	res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, "")
 	if refreshed := contentDecode[map[string]int](t, res); refreshed["failed"] != 0 {
 		t.Fatalf("refresh: %s", res.Body)
 	}
@@ -63,7 +62,7 @@ func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
 	if page.Channel.ID != channelID {
 		t.Fatalf("the channel link did not resolve the canonical owner: %+v", page)
 	}
-	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?profile="+profile.Id+"&video="+videoID, token)); len(recommended) != 0 {
+	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?video="+videoID, token)); len(recommended) != 0 {
 		t.Fatalf("the only video is the one being watched: %+v", recommended)
 	}
 }

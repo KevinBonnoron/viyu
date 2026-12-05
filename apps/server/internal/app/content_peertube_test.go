@@ -352,8 +352,8 @@ func TestPeerTubeChannelListingLiveAndSubscription(t *testing.T) {
 
 	// Subscribing needs the source: it is refused while PeerTube is off, and works once it is on.
 	other := testUser(t, app, "peertube-subscribe@example.test")
-	otherToken, profile := tokenOf(t, other), profileOf(t, app, other)
-	body, _ := json.Marshal(map[string]string{"profile": profile.Id, "channelId": stored})
+	otherToken := tokenOf(t, other)
+	body, _ := json.Marshal(map[string]string{"channelId": stored})
 	contentExpectError(t, send(t, handler, http.MethodPost, "/api/subscriptions", otherToken, string(body)), http.StatusConflict, "SOURCE_DISABLED")
 	enableSource(t, app, other.Id, "peertube")
 	if res := send(t, handler, http.MethodPost, "/api/subscriptions", otherToken, string(body)); res.Code != http.StatusOK {
@@ -361,9 +361,8 @@ func TestPeerTubeChannelListingLiveAndSubscription(t *testing.T) {
 	}
 
 	// The subscriptions page shows the stream with the instance's own preview picture.
-	viewerProfile := profileOf(t, app, user)
-	contentSubscribe(t, app, viewerProfile, "peertube", fixture.channelID(), "Studio")
-	streams := contentDecode[[]contentLiveStream](t, request(t, handler, "/api/subscriptions/live?profile="+viewerProfile.Id, token))
+	contentSubscribe(t, app, user, "peertube", fixture.channelID(), "Studio")
+	streams := contentDecode[[]contentLiveStream](t, request(t, handler, "/api/subscriptions/live", token))
 	if len(streams) != 1 || streams[0].Platform != "peertube" || streams[0].Thumbnail != "http://"+fixture.host+"/lazy-static/previews/a.jpg" {
 		t.Fatalf("subscriptions live: %+v", streams)
 	}

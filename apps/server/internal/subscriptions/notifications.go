@@ -16,7 +16,7 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// NewVideos says how many videos a subscribed creator has released since the profile last looked.
+// NewVideos says how many videos a subscribed creator has released since the account last looked.
 type NewVideos struct {
 	Platform  string `json:"platform"`
 	ChannelID string `json:"channelId"`
@@ -37,27 +37,23 @@ func (n NewVideos) MarshalJSON() ([]byte, error) {
 	return json.Marshal(out)
 }
 
-// Notifications is the answer to "what is new for this profile".
+// Notifications is the answer to "what is new for this account".
 type Notifications struct {
 	Items []NewVideos `json:"items"`
 	// AsOf is the moment the answer was computed; sending it back to MarkSeen marks exactly those videos as seen.
 	AsOf string `json:"asOf"`
 }
 
-// NewVideos answers what the profile's subscriptions released since it last looked at each of them.
+// NewVideos answers what the account's subscriptions released since it last looked at each of them.
 // Channels of a platform the account turned off are left out.
-func (s *Service) NewVideos(userID, profileID string) (Notifications, error) {
-	profile, err := s.OwnedProfile(userID, profileID)
-	if err != nil {
-		return Notifications{}, err
-	}
+func (s *Service) NewVideos(userID string) (Notifications, error) {
 	asOf := time.Now().UTC().Truncate(time.Millisecond)
 	answer := Notifications{Items: []NewVideos{}, AsOf: asOf.Format(platform.StoredLayout)}
 	active, err := s.sources.Activations(userID)
 	if err != nil {
 		return Notifications{}, err
 	}
-	items, err := s.newVideos(userID, profile.Id, active)
+	items, err := s.newVideos(userID, active)
 	if err != nil {
 		return Notifications{}, internalError("Failed to read notifications", err)
 	}
@@ -65,7 +61,7 @@ func (s *Service) NewVideos(userID, profileID string) (Notifications, error) {
 	return answer, nil
 }
 
-// seenAt is the moment the profile last looked at a subscription: its seen_at, or its creation when the
+// seenAt is the moment the account last looked at a subscription: its seen_at, or its creation when the
 // subscription has none.
 const seenAt = `COALESCE(NULLIF(s.[[seen_at]], ''), s.[[created]])`
 
@@ -76,9 +72,9 @@ const isStream = `COALESCE(json_extract(CASE WHEN json_valid(v.[[metadata]]) THE
 // platform's.
 var dayClock = platform.StartOfDayStored(time.Time{})[len(platform.DayLayout)+1:]
 
-// newVideos lists, per subscribed channel, the videos Viyu first stored after the profile last looked at the
+// newVideos lists, per subscribed channel, the videos Viyu first stored after the account last looked at the
 // subscription (seen_at). An ordinary video counts when it was published no earlier than that day and after
-// the profile subscribed to the channel (to the minute when the publication time is known, else from that day
+// the account subscribed to the channel (to the minute when the publication time is known, else from that day
 // on): the last two conditions keep a freshly subscribed channel's back catalog, which Viyu stores all at once
 // and keeps completing with older videos, from counting as new. A stream in progress counts whatever its
 // publication, for a subscription that notifies about everything ("all" or unset) as for one that notifies
@@ -87,7 +83,7 @@ var dayClock = platform.StartOfDayStored(time.Time{})[len(platform.DayLayout)+1:
 // subscriber-only video is not counted when the account hides those (settings.hide_subscriber_only). Channels
 // of a platform the account turned off are skipped: active maps each platform to whether the account uses it,
 // and nil skips nothing.
-func (s *Service) newVideos(userID, profileID string, active map[string]bool) ([]NewVideos, error) {
+func (s *Service) newVideos(userID string, active map[string]bool) ([]NewVideos, error) {
 	var rows []struct {
 		Channel string `db:"channel"`
 		Count   int    `db:"count"`
@@ -95,7 +91,7 @@ func (s *Service) newVideos(userID, profileID string, active map[string]bool) ([
 	err := s.app.DB().NewQuery(`
 		SELECT [[v.channel]] AS [[channel]], COUNT(*) AS [[count]]
 		FROM {{videos}} v
-		JOIN {{subscriptions}} s ON s.[[channel]] = v.[[channel]] AND s.[[profile]] = {:profile}
+		JOIN {{subscriptions}} s ON s.[[channel]] = v.[[channel]] AND s.[[user]] = {:user}
 		WHERE v.[[created]] > ` + seenAt + `
 		  AND COALESCE(s.[[notify]], '') <> {:none}
 		  AND (COALESCE(v.[[subscriber_only]], 0) = 0 OR NOT EXISTS (SELECT 1 FROM {{settings}} st WHERE st.[[user]] = {:user} AND st.[[hide_subscriber_only]] = 1))
@@ -106,12 +102,12 @@ func (s *Service) newVideos(userID, profileID string, active map[string]bool) ([
 		      OR (substr(v.[[published]], 12) = {:clock} AND v.[[published]] >= substr(s.[[created]], 1, 10) || ' ' || {:clock})
 		    )))
 		GROUP BY v.[[channel]]`).
-		Bind(dbx.Params{"profile": profileID, "user": userID, "none": NotifyNone, "live": NotifyLive, "clock": dayClock}).
+		Bind(dbx.Params{"user": userID, "none": NotifyNone, "live": NotifyLive, "clock": dayClock}).
 		All(&rows)
 	if err != nil || len(rows) == 0 {
 		return []NewVideos{}, err
 	}
-	subscriptions, err := s.app.FindRecordsByFilter(subscriptionsCollection, "profile = {:profile}", "created", 0, 0, dbx.Params{"profile": profileID})
+	subscriptions, err := s.app.FindRecordsByFilter(subscriptionsCollection, "user = {:user}", "created", 0, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
 	}
@@ -174,28 +170,24 @@ func (s *Service) newVideos(userID, profileID string, active map[string]bool) ([
 	return items, nil
 }
 
-// MarkSeen records that the profile has seen everything up to asOf (a date as Notifications.AsOf gives it).
+// MarkSeen records that the account has seen everything up to asOf (a date as Notifications.AsOf gives it).
 // The marker only moves forward, so a late or repeated call cannot bring old videos back. Without a channel
-// all the profile's subscriptions are marked; with one (a channel record id), only that creator, or all of its
+// all the account's subscriptions are marked; with one (a channel record id), only that creator, or all of its
 // channels so a creator linked on several platforms goes quiet everywhere at once.
-func (s *Service) MarkSeen(userID, profileID, asOf, channelRecordID string) error {
-	profile, err := s.OwnedProfile(userID, profileID)
-	if err != nil {
-		return err
-	}
+func (s *Service) MarkSeen(userID, asOf, channelRecordID string) error {
 	at, err := types.ParseDateTime(asOf)
 	if err != nil || at.IsZero() || at.Time().After(time.Now().Add(time.Minute)) {
 		return apierr.Invalid("Invalid notification marker")
 	}
 	err = s.app.RunInTransaction(func(tx core.App) error {
 		if channelRecordID == "" {
-			all, err := tx.FindRecordsByFilter(subscriptionsCollection, "profile = {:profile}", "", 0, 0, dbx.Params{"profile": profile.Id})
+			all, err := tx.FindRecordsByFilter(subscriptionsCollection, "user = {:user}", "", 0, 0, dbx.Params{"user": userID})
 			if err != nil {
 				return err
 			}
 			return markSeen(tx, all, at)
 		}
-		subscription, err := tx.FindFirstRecordByFilter(subscriptionsCollection, "profile = {:profile} && channel = {:channel}", dbx.Params{"profile": profile.Id, "channel": channelRecordID})
+		subscription, err := tx.FindFirstRecordByFilter(subscriptionsCollection, "user = {:user} && channel = {:channel}", dbx.Params{"user": userID, "channel": channelRecordID})
 		if errors.Is(err, sql.ErrNoRows) {
 			return apierr.NotFound("Subscription")
 		}
@@ -204,7 +196,7 @@ func (s *Service) MarkSeen(userID, profileID, asOf, channelRecordID string) erro
 		}
 		marked := []*core.Record{subscription}
 		if creator := subscription.GetString("creator"); creator != "" {
-			if marked, err = creatorMembers(tx, profile.Id, creator); err != nil {
+			if marked, err = creatorMembers(tx, userID, creator); err != nil {
 				return err
 			}
 		}

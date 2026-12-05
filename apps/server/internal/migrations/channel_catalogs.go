@@ -16,7 +16,7 @@ import (
 // channel (videos.delisted_at), the time of its last complete listing (channels.synced), the playlists it
 // published (playlists) and the job that lists it (jobs).
 //
-// Like migrateProfilesToCollections, this runs between the import of the snapshot and the drop of what it no
+// Like foldProfilesIntoAccounts, this runs between the import of the snapshot and the drop of what it no
 // longer defines, and only while the old collections still exist, which it deletes in the same transaction.
 
 // migrateChannelCatalogs moves what the catalogs hold to the new storage, then deletes the two collections.

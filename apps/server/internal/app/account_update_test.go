@@ -14,7 +14,7 @@ func TestAccountUpdatesRequireOwnerProof(t *testing.T) {
 	token := tokenOf(t, user)
 
 	if res := send(t, handler, http.MethodPatch, "/api/account", token, `{"name":"Ada"}`); res.Code != http.StatusOK {
-		t.Fatalf("profile update: %d %s", res.Code, res.Body)
+		t.Fatalf("name update: %d %s", res.Code, res.Body)
 	}
 	res := send(t, handler, http.MethodPatch, "/api/account", token, `{"password":"new-safe-password-123","passwordConfirm":"new-safe-password-123","oldPassword":"wrong"}`)
 	acctExpect(t, res, http.StatusBadRequest, "INVALID_REQUEST")
