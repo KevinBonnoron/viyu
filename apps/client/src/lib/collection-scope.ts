@@ -1,4 +1,4 @@
-/** A scope narrows a profile's channels to one collection, to the unclassified ones, or to none of those (all). */
+/** A scope narrows the account's channels to one collection, to the unclassified ones, or to none of those (all). */
 export type CollectionScope = string;
 
 export const ALL_SCOPE: CollectionScope = '';
@@ -13,7 +13,7 @@ function isClassified(subscription: Classified, known: ReadonlySet<string>): boo
   return subscription.collections?.some((collection) => known.has(collection)) ?? false;
 }
 
-/** Whether the profile has a subscription that belongs to none of its collections. */
+/** Whether the account has a subscription that belongs to none of its collections. */
 export function hasUnclassified(subscriptions: readonly Classified[], known: ReadonlySet<string>): boolean {
   return subscriptions.some((subscription) => !isClassified(subscription, known));
 }

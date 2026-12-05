@@ -13,7 +13,7 @@ export interface RowFiling {
   collections: CollectionRecord[];
   /** Whether a collection holds all, some or none of the row. */
   state: (collection: string) => MembershipState;
-  /** The collections that hold the row, in the profile's order; none means it is unclassified. */
+  /** The collections that hold the row, in the account's order; none means it is unclassified. */
   filedIn: string[];
   /** Ticks or unticks a collection: a mixed group is completed, a full one emptied. Offers an Undo. */
   toggle: (collection: CollectionRecord) => Promise<void>;
@@ -22,7 +22,7 @@ export interface RowFiling {
 }
 
 /**
- * Files one row (a channel, or all the channels of its creator group) into the active profile's collections. `row` must be the
+ * Files one row (a channel, or all the channels of its creator group) into the account's collections. `row` must be the
  * current one, read again after each change. Every change offers an Undo, unless `undo` is false: inside a modal dialog the
  * snackbar would sit under the backdrop, and the picker itself takes a change back.
  */

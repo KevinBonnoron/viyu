@@ -28,7 +28,6 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
 import { usePlaybackPrivacy } from '@/providers/playback-privacy-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useTheme } from '@/providers/theme-provider';
 
 type CommandChoice = { id: string; title: string; group: string; icon: LucideIcon; current?: boolean; run: (() => void) | (() => Promise<unknown>) };
@@ -48,7 +47,6 @@ export function CommandMenu({
   const { t, language, setLanguage } = useI18n();
   const { theme, setTheme } = useTheme();
   const { privatePlayback, setPrivatePlayback } = usePlaybackPrivacy();
-  const { profiles, activeProfile, selectProfile } = useProfiles();
   const { isAdmin, logout } = useAuth();
   const navigate = useNavigate();
   const id = useId();
@@ -59,7 +57,6 @@ export function CommandMenu({
   const navigationGroup = t('commands.navigation');
   const settingsGroup = t('nav.settings');
   const appearanceGroup = t('settings.tabs.appearance');
-  const profileGroup = t('profiles.label');
   const commands: CommandChoice[] = [
     ...navigation.flatMap((group) =>
       group.items.map((item) => ({ id: item.to, title: t(item.label), group: navigationGroup, icon: item.icon, run: () => navigate({ to: item.to }) })),
@@ -67,9 +64,9 @@ export function CommandMenu({
     { id: 'sources', title: t('nav.sources'), group: navigationGroup, icon: Plug, run: () => navigate({ to: '/sources' }) },
     { id: 'series', title: t('nav.series'), group: navigationGroup, icon: Users, run: () => navigate({ to: '/subscriptions', search: { tab: 'series' } }) },
     { id: 'collections', title: t('collections.manage'), group: navigationGroup, icon: LayoutGrid, run: () => navigate({ to: '/collections' }) },
-    ...(['account', 'profiles', 'appearance', 'language', 'playback'] as const).map((tab) => ({
+    ...(['account', 'appearance', 'language', 'playback'] as const).map((tab) => ({
       id: `settings:${tab}`,
-      title: t(tab === 'profiles' ? 'profiles.manage' : `settings.tabs.${tab}`),
+      title: t(`settings.tabs.${tab}`),
       group: settingsGroup,
       icon: Settings,
       run: () => navigate({ to: '/settings', search: { tab } }),
@@ -101,14 +98,6 @@ export function CommandMenu({
       icon: sidebarCollapsed ? PanelLeftOpen : PanelLeftClose,
       run: onToggleSidebar,
     },
-    ...profiles.map((profile) => ({
-      id: `profile:${profile.id}`,
-      title: t('commands.profile', { name: profile.name }),
-      group: profileGroup,
-      icon: Users,
-      current: activeProfile?.id === profile.id,
-      run: () => selectProfile(profile.id),
-    })),
     ...(['fr', 'en'] as const).map((value) => ({
       id: `language:${value}`,
       title: t('commands.language', { language: value === 'fr' ? 'Français' : 'English' }),

@@ -7,7 +7,7 @@ import { useI18n } from '@/providers/i18n-provider';
 import type { CollectionRecord } from '@/types';
 
 /**
- * Chips that narrow a profile's channels to one of its collections. With `counts` they show new videos, with `unclassified` they
+ * Chips that narrow the account's channels to one of its collections. With `counts` they show new videos, with `unclassified` they
  * include the channels in none, with `manage` a last chip leads to the collections screen.
  */
 export function CollectionFilters({

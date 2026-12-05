@@ -6,7 +6,6 @@ export * from './collection.type';
 export * from './comment.type';
 export * from './platform.type';
 export * from './playlist.type';
-export * from './profile.type';
 export * from './settings.type';
 export * from './source.type';
 export * from './sponsor-segment.type';

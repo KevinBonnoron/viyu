@@ -31,7 +31,7 @@ export interface StatsPlatform {
   count: number;
 }
 
-/** What the active profile watched: `seconds` is watch time, `count` the number of distinct videos. */
+/** What the account watched: `seconds` is watch time, `count` the number of distinct videos. */
 export interface Stats {
   period: string;
   totals: { videos: number; seconds: number; channels: number };

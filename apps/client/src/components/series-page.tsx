@@ -12,7 +12,6 @@ import { ChannelLink } from '@/lib/links';
 import { filterEnabledPlatforms } from '@/lib/source-activation';
 import { foldSearch } from '@/lib/text';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { ChannelResult } from '@/types';
 
@@ -27,46 +26,9 @@ export function SeriesPage({
   query: string;
   order: ChronologicalOrder;
 }) {
-  const { activeProfile, isError, retry } = useProfiles();
-  const { t } = useI18n();
-  if (isError) {
-    return (
-      <Button variant="outline" onClick={retry}>
-        {t('profiles.loadError')} {t('common.retry')}
-      </Button>
-    );
-  }
-  if (!activeProfile) {
-    return <SeriesGridSkeleton />;
-  }
-  return (
-    <ProfileSeries
-      key={activeProfile.id}
-      profileId={activeProfile.id}
-      selectedChannels={selectedChannels}
-      onCountChange={onCountChange}
-      query={query}
-      order={order}
-    />
-  );
-}
-
-function ProfileSeries({
-  profileId,
-  selectedChannels,
-  onCountChange,
-  query,
-  order,
-}: {
-  profileId: string;
-  selectedChannels?: ChannelResult[];
-  onCountChange: (count: number | null) => void;
-  query: string;
-  order: ChronologicalOrder;
-}) {
   const { t, language } = useI18n();
   const { isEnabled } = useSources();
-  const { result, error, retry } = useSeriesSummaries(profileId);
+  const { result, error, retry } = useSeriesSummaries();
   const synchronizing = result?.sync.status === 'pending' || result?.sync.status === 'running';
   const enabledSeries = useMemo(
     () => (result ? filterEnabledPlatforms(result.series, (series) => series.platform, isEnabled) : undefined),

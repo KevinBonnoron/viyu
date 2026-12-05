@@ -7,7 +7,6 @@ interface Options {
 }
 
 export const seriesApi = {
-  list: (profileId: string, { signal }: Options = {}) => request<SeriesResponse>('/series', { query: { profile: profileId }, signal, cache: 'no-store' }),
-  detail: (seriesId: string, profileId: string, { signal }: Options = {}) =>
-    request<SeriesDetailResponse>(path`/series/${seriesId}`, { query: { profile: profileId }, signal, cache: 'no-store' }),
+  list: ({ signal }: Options = {}) => request<SeriesResponse>('/series', { signal, cache: 'no-store' }),
+  detail: (seriesId: string, { signal }: Options = {}) => request<SeriesDetailResponse>(path`/series/${seriesId}`, { signal, cache: 'no-store' }),
 };

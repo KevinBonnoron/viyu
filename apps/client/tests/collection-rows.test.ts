@@ -79,7 +79,7 @@ test('ticking completes a mixed group, files into a collection, or empties a ful
   expect(membershipChange(bluey, 'kids')).toEqual({ collection: 'kids', member: false, subscriptionIds: ['s3'] });
 });
 
-test('the collections of a row come in the profile order, and one that no longer exists is ignored', () => {
+test('the collections of a row come in the account order, and one that no longer exists is ignored', () => {
   const [bluey] = buildRows(subscriptions);
   expect(rowCollections(bluey, ['kids', 'gaming'])).toEqual(['kids', 'gaming']);
   expect(rowCollections(bluey, ['kids'])).toEqual(['kids']);

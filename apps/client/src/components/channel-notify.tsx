@@ -5,7 +5,7 @@ import { useNotify } from '@/hooks/useNotify';
 import { useI18n } from '@/providers/i18n-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
 
-/** Which new releases of a subscribed channel notify the active profile; renders nothing while not subscribed. */
+/** Which new releases of a subscribed channel notify the account; renders nothing while not subscribed. */
 export function ChannelNotify({ channelId, name, className }: { channelId: string; name: string; className?: string }) {
   const { t } = useI18n();
   const { byChannel } = useSubscriptions();

@@ -6,7 +6,7 @@ import { useUndo } from '@/providers/undo-provider';
 import type { SubscriptionNotify, SubscriptionRecord } from '@/types';
 
 /**
- * The notification mode of some subscriptions of the active profile (one channel's, or every channel of a collection) and the
+ * The notification mode of some subscriptions of the account (one channel's, or every channel of a collection) and the
  * way to change it for all of them. The change shows at once; it offers an Undo, and `failed` is raised when the server refused it.
  */
 export function useNotify(subscriptions: readonly SubscriptionRecord[], name: string) {

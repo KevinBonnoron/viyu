@@ -1,8 +1,8 @@
 import { Link, useRouterState } from '@tanstack/react-router';
 import { BarChart3, Command, Heart, LogOut, MoreHorizontal, Server, Settings, Settings2, X } from 'lucide-react';
 import { useState } from 'react';
+import { AccountSwitcher } from '@/components/account-switcher';
 import { NotificationsList, useNotifications } from '@/components/notifications';
-import { ProfileSwitcher } from '@/components/profile-switcher';
 import { useThemeToggle } from '@/components/theme-toggle';
 import { Dialog } from '@/components/ui/dialog';
 import { changeServer, isStandaloneClient } from '@/lib/server';
@@ -145,8 +145,8 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
             <NotificationsList onNavigate={close} />
           </section>
           <section className="mt-5 border-t pt-4">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('profiles.label')}</h3>
-            <ProfileSwitcher onSelect={close} />
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('accounts.label')}</h3>
+            <AccountSwitcher current={user} onClose={close} />
           </section>
           {isStandaloneClient && (
             <button

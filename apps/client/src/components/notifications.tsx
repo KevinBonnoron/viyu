@@ -7,8 +7,8 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { api } from '@/lib/api';
 import { ChannelLink } from '@/lib/links';
 import { filterEnabledPlatforms } from '@/lib/source-activation';
+import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { NewVideos, NewVideosResponse } from '@/types';
 
@@ -30,41 +30,36 @@ type NotificationsState = {
   markCreatorSeen: (item: NewVideos) => void;
 };
 
-type ProfileState = { profileId?: string; news: NewVideosResponse | null; failed: boolean; marking: boolean; markFailed: boolean };
+type CheckState = { news: NewVideosResponse | null; failed: boolean; marking: boolean; markFailed: boolean };
 
-const emptyState = (profileId?: string): ProfileState => ({ profileId, news: null, failed: false, marking: false, markFailed: false });
+const emptyState: CheckState = { news: null, failed: false, marking: false, markFailed: false };
 
 const NotificationsContext = createContext<NotificationsState | null>(null);
 
-/**
- * The active profile's new releases, checked once for the whole shell so the sidebar on desktop and the More panel on mobile
- * read the same answer. Switching profile starts from nothing; an answer for the previous profile never shows for the new one.
- */
+/** The account's new releases, checked once for the whole shell so the sidebar on desktop and the More panel on mobile read the same answer. */
 export function NotificationsProvider({ children }: { children: ReactNode }) {
-  const { activeProfile } = useProfiles();
-  const profileId = activeProfile?.id;
+  const userId = useAuth().user?.id;
   const { isEnabled } = useSources();
-  const [stored, setStored] = useState<ProfileState>(() => emptyState(profileId));
-  const state = stored.profileId === profileId ? stored : emptyState(profileId);
+  const [state, setState] = useState<CheckState>(emptyState);
   const latest = useRef(state.news);
   latest.current = state.news;
 
-  const update = useCallback((forProfile: string, patch: Partial<ProfileState>) => {
-    setStored((previous) => ({ ...(previous.profileId === forProfile ? previous : emptyState(forProfile)), ...patch }));
+  const update = useCallback((patch: Partial<CheckState>) => {
+    setState((previous) => ({ ...previous, ...patch }));
   }, []);
 
   const list = useCallback(
-    (forProfile: string, signal?: AbortSignal) =>
+    (signal?: AbortSignal) =>
       api.notifications
-        .list(forProfile)
+        .list()
         .then((news) => {
           if (!signal?.aborted) {
-            update(forProfile, { news, failed: false });
+            update({ news, failed: false });
           }
         })
         .catch(() => {
           if (!signal?.aborted) {
-            update(forProfile, { failed: true });
+            update({ failed: true });
           }
         }),
     [update],
@@ -74,7 +69,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   // new video is known before it is counted. The answers are not cancelled: a stale one is simply ignored.
   useAbortableEffect(
     (signal) => {
-      if (!profileId) {
+      if (!userId) {
         return;
       }
       const check = () => {
@@ -82,54 +77,52 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           return;
         }
         void api.subscriptions
-          .refresh(profileId)
+          .refresh()
           .catch(() => undefined)
-          .then(() => (signal.aborted ? undefined : list(profileId, signal)));
+          .then(() => (signal.aborted ? undefined : list(signal)));
       };
       check();
       const interval = window.setInterval(check, CHECK_INTERVAL_MS);
       return () => window.clearInterval(interval);
     },
-    [profileId],
+    [userId, list],
   );
 
   const refresh = useCallback(() => {
-    if (profileId) {
-      void list(profileId);
+    if (userId) {
+      void list();
     }
-  }, [profileId, list]);
+  }, [userId, list]);
 
   // Marks what the panel lists as seen, up to the moment it was listed: a video released meanwhile stays new.
   const markSeen = useCallback(async () => {
     const shown = latest.current;
-    if (!profileId || !shown || shown.items.length === 0) {
+    if (!userId || !shown || shown.items.length === 0) {
       return;
     }
-    update(profileId, { marking: true, markFailed: false });
+    update({ marking: true, markFailed: false });
     try {
-      await api.notifications.markSeen(profileId, shown.asOf);
-      setStored((previous) =>
-        previous.profileId === profileId && previous.news?.asOf === shown.asOf ? { ...previous, news: { ...previous.news, items: [] } } : previous,
-      );
+      await api.notifications.markSeen(shown.asOf);
+      setState((previous) => (previous.news?.asOf === shown.asOf ? { ...previous, news: { ...previous.news, items: [] } } : previous));
     } catch {
-      update(profileId, { markFailed: true });
+      update({ markFailed: true });
     } finally {
-      update(profileId, { marking: false });
+      update({ marking: false });
     }
-  }, [profileId, update]);
+  }, [userId, update]);
 
   // Opening one creator marks only that creator (its group, actually) as seen.
   const markCreatorSeen = useCallback(
     (item: NewVideos) => {
       const shown = latest.current;
-      if (!profileId || !shown) {
+      if (!userId || !shown) {
         return;
       }
       void api.notifications
-        .markSeen(profileId, shown.asOf, { channel: item.channelRecordId })
+        .markSeen(shown.asOf, { channel: item.channelRecordId })
         .then(() => {
-          setStored((previous) =>
-            previous.profileId === profileId && previous.news?.asOf === shown.asOf
+          setState((previous) =>
+            previous.news?.asOf === shown.asOf
               ? { ...previous, news: { ...previous.news, items: previous.news.items.filter((entry) => entry.channelRecordId !== item.channelRecordId) } }
               : previous,
           );
@@ -138,7 +131,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
           // The entry stays listed; the next look retries it.
         });
     },
-    [profileId],
+    [userId],
   );
 
   const items = useMemo(() => filterEnabledPlatforms(state.news?.items ?? [], (item) => item.platform, isEnabled), [state.news, isEnabled]);

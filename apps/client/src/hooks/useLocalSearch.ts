@@ -25,7 +25,7 @@ function likePattern(term: string): string {
 }
 
 /**
- * The library part of a search: the channels the active profile follows whose name matches, and the matching videos of
+ * The library part of a search: the channels the account follows whose name matches, and the matching videos of
  * those channels. Nothing else Viyu happens to have cached (results of earlier searches, other people's channels) is
  * part of it. Channels come from the subscriptions already loaded; videos are looked up per chunk of followed channels
  * with a bounded query, then ranked locally. A query shorter than two characters looks nothing up.

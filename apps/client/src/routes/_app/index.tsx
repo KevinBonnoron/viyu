@@ -21,7 +21,6 @@ import { mergeFeedVideos } from '@/lib/feed-results';
 import { isSourceActive } from '@/lib/source-activation';
 import { useCollections } from '@/providers/collections-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useActiveSource, useSources } from '@/providers/sources-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
 import type { Source, VideoResult } from '@/types';
@@ -42,7 +41,6 @@ function FeedPage() {
   const source = useActiveSource(useLocation({ select: (location) => location.state.viyuSource }));
   const navigate = Route.useNavigate();
   const { sources, revision } = useSources();
-  const { activeProfile } = useProfiles();
   const homeSources = sources.filter((item) => isSourceActive(item) && item.capabilities.includes('home'));
   return (
     <div className="space-y-6">
@@ -57,18 +55,14 @@ function FeedPage() {
         pills
         onChange={(selected) => void navigate({ state: { viyuSource: selected } })}
       />
-      {source ? (
-        <SourceFeedView platform={source} kind="home" />
-      ) : (
-        <LocalFeed key={`${activeProfile?.id ?? 'none'}:${revision}`} profileId={activeProfile?.id} sources={homeSources} />
-      )}
+      {source ? <SourceFeedView platform={source} kind="home" /> : <LocalFeed key={revision} sources={homeSources} />}
     </div>
   );
 }
 
 type RemoteFeed = { source: Source; videos: VideoResult[]; page: number; hasMore: boolean; loading: boolean; error: TranslationKey | null };
 
-function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source[] }) {
+function LocalFeed({ sources }: { sources: Source[] }) {
   const { t } = useI18n();
   const { latest: latestLike, isReady: likesReady, isError: likesError } = useLatestLike();
   const { data: subscriptions, isReady: subscriptionsReady, isError: subscriptionsError } = useSubscriptions();
@@ -132,13 +126,13 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
 
   useAbortableEffect(
     (signal) => {
-      if (!profileId || !likesReady || !subscriptionsReady || !hasActivity) {
+      if (!likesReady || !subscriptionsReady || !hasActivity) {
         return;
       }
       setLoading(true);
       setError(null);
       return api
-        .feed(profileId, collection || undefined, { signal })
+        .feed(collection || undefined, { signal })
         .then((data) => {
           if (!signal.aborted) {
             setVideos(data);
@@ -155,11 +149,11 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
           }
         });
     },
-    [profileId, collection, likesReady, subscriptionsReady, hasActivity, activityKey, retry, settings?.hide_watched, settings?.hide_subscriber_only],
+    [collection, likesReady, subscriptionsReady, hasActivity, activityKey, retry, settings?.hide_watched, settings?.hide_subscriber_only],
   );
 
   const resume = useContinueWatching();
-  // The other sources' feeds know nothing of collections: a collection shows the profile's own feed only.
+  // The other sources' feeds know nothing of collections: a collection shows the account's own feed only.
   const shownFeeds = collection ? [] : remoteFeeds;
   const combined = mergeFeedVideos(hasActivity ? videos : [], shownFeeds);
   const rest = combined.filter((video) => !resume.ids.has(video.id));

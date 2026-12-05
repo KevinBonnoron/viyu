@@ -7,15 +7,15 @@ import type { SubscriptionLive } from '@/types';
 const LIVE_REFRESH_MS = 2 * 60_000;
 
 /**
- * The profile's subscribed channels that are live now. `refreshKey` changes when the subscriptions do,
+ * The account's subscribed channels that are live now. `refreshKey` changes when the subscriptions do,
  * which asks again at once; otherwise the list is renewed every couple of minutes while the page is
  * visible. A failed lookup keeps the previous list: live status is a convenience, never an error.
  */
-export function useSubscriptionsLive(profileId: string | undefined, refreshKey: string): SubscriptionLive[] {
+export function useSubscriptionsLive(enabled: boolean, refreshKey: string): SubscriptionLive[] {
   const [live, setLive] = useState<SubscriptionLive[]>([]);
   useAbortableEffect(
     (signal) => {
-      if (!profileId) {
+      if (!enabled) {
         setLive([]);
         return;
       }
@@ -24,7 +24,7 @@ export function useSubscriptionsLive(profileId: string | undefined, refreshKey: 
           return;
         }
         api.subscriptions
-          .live(profileId, { signal })
+          .live({ signal })
           .then((result) => {
             if (!signal.aborted) {
               setLive(result);
@@ -36,7 +36,7 @@ export function useSubscriptionsLive(profileId: string | undefined, refreshKey: 
       const interval = window.setInterval(load, LIVE_REFRESH_MS);
       return () => window.clearInterval(interval);
     },
-    [profileId, refreshKey],
+    [enabled, refreshKey],
   );
   return live;
 }

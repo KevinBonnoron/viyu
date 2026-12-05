@@ -5,12 +5,11 @@ import { useMemo } from 'react';
 import { videoReactionCollection } from '@/collections/video-reaction.collection';
 import { EmptyState } from '@/components/empty-state';
 import { PageTitle } from '@/components/page-title';
-import { ProfilesError } from '@/components/profiles-error';
 import { type SavedVideoEntry, SavedVideoGrid } from '@/components/saved-video-grid';
 import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
+import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSources } from '@/providers/sources-provider';
 
 export const Route = createFileRoute('/_app/likes')({
@@ -22,30 +21,24 @@ const LIKES_PAGE_SIZE = 36;
 
 function LikesPage() {
   const { t } = useI18n();
-  const { activeProfile, isError, retry } = useProfiles();
   return (
     <div className="space-y-6">
       <PageTitle description={t('likes.emptyDescription')}>{t('likes.title')}</PageTitle>
-      {isError ? (
-        <ProfilesError onRetry={retry} />
-      ) : activeProfile ? (
-        <LikedVideos key={activeProfile.id} profileId={activeProfile.id} />
-      ) : (
-        <VideoGridSkeleton />
-      )}
+      <LikedVideos />
     </div>
   );
 }
 
-/** The videos the profile liked, newest like first, one page at a time. */
-function LikedVideos({ profileId }: { profileId: string }) {
+/** The videos the account liked, newest like first, one page at a time. */
+function LikedVideos() {
   const { t } = useI18n();
+  const userId = useAuth().user?.id ?? '';
   const { isEnabled } = useSources();
   const { data, isReady, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useLiveInfiniteQuery(
     (q) =>
       q
         .from({ reactions: videoReactionCollection })
-        .where(({ reactions }) => eq(reactions.profile, profileId))
+        .where(({ reactions }) => eq(reactions.user, userId))
         .where(({ reactions }) => eq(reactions.reaction, 'like'))
         .orderBy(({ reactions }) => reactions.created, 'desc'),
     { pageSize: LIKES_PAGE_SIZE },

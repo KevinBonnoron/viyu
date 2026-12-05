@@ -6,17 +6,15 @@ import { watchHistoryCollection } from '@/collections/watch-history.collection';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { PageTitle } from '@/components/page-title';
-import { ProfilesError } from '@/components/profiles-error';
 import { type SavedVideoEntry, SavedVideoGrid } from '@/components/saved-video-grid';
 import { SourceFeedView, SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
-import { clearProfilePlaybackPositions } from '@/features/video/utils/playback-position';
+import { clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { api } from '@/lib/api';
 import { removeVideoHistory } from '@/lib/watch-history';
 import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useActiveSource, useSources } from '@/providers/sources-provider';
 import { useUndo } from '@/providers/undo-provider';
 
@@ -51,21 +49,11 @@ function HistoryPage() {
   );
 }
 
+/** The account's history, newest first, one page at a time: each page is loaded from PocketBase when the end of the list scrolls into view. */
 function LocalHistory() {
-  const { activeProfile, isError, retry } = useProfiles();
-  if (isError) {
-    return <ProfilesError onRetry={retry} />;
-  }
-  if (!activeProfile) {
-    return <VideoGridSkeleton />;
-  }
-  return <HistoryPages key={activeProfile.id} profileId={activeProfile.id} />;
-}
-
-/** The profile's history, newest first, one page at a time: each page is loaded from PocketBase when the end of the list scrolls into view. */
-function HistoryPages({ profileId }: { profileId: string }) {
   const { t } = useI18n();
   const { user } = useAuth();
+  const userId = user?.id ?? '';
   const { isEnabled } = useSources();
   const offerUndo = useUndo();
   const [confirmClear, setConfirmClear] = useState(false);
@@ -73,7 +61,7 @@ function HistoryPages({ profileId }: { profileId: string }) {
     (q) =>
       q
         .from({ history: watchHistoryCollection })
-        .where(({ history }) => eq(history.profile, profileId))
+        .where(({ history }) => eq(history.user, userId))
         .orderBy(({ history }) => history.watched_at, 'desc'),
     { pageSize: HISTORY_PAGE_SIZE },
   );
@@ -96,16 +84,16 @@ function HistoryPages({ profileId }: { profileId: string }) {
     if (!user) {
       throw new Error('An active account is required');
     }
-    const undo = await removeVideoHistory(user.id, profileId, entry.video);
+    const undo = await removeVideoHistory(user.id, entry.video);
     offerUndo(t('video.removedFromHistory'), undo);
   };
   const clearHistory = async () => {
     if (!user) {
       throw new Error('An active account is required');
     }
-    await api.history.clear(profileId);
-    // Server entries are gone; the per-video local resume positions of this profile go with them.
-    clearProfilePlaybackPositions(user.id, profileId);
+    await api.history.clear();
+    // Server entries are gone; the per-video local resume positions of this account go with them.
+    clearUserPlaybackPositions(user.id);
   };
   if (isError) {
     return (

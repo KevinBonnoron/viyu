@@ -93,7 +93,7 @@ export interface SubscriptionLive extends ChannelLive {
   thumbnail: string;
 }
 
-/** How many videos a subscribed creator released since the profile last looked. */
+/** How many videos a subscribed creator released since the account last looked. */
 export interface NewVideos {
   platform: Platform;
   channelId: string;

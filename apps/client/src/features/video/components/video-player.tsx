@@ -2,7 +2,6 @@ import { Link } from '@tanstack/react-router';
 import { CircleAlert, FileText, ListVideo, MessageSquare, RotateCcw, SkipForward, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageTitle } from '@/components/page-title';
-import { ProfilesError } from '@/components/profiles-error';
 import { SeriesEpisodeList, SeriesSyncStatus } from '@/components/series';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -44,9 +43,9 @@ import { endScreenKind, endScreenSuggestions, videoKey } from '@/lib/recommendat
 import { seededVideoMeta, type VideoRef } from '@/lib/records';
 import { COMMENTS_SECTION, commentsMode, isLiveChat } from '@/lib/side-panel';
 import { cn } from '@/lib/utils';
+import { useAuth } from '@/providers/auth-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
 import { usePlaybackPrivacy } from '@/providers/playback-privacy-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { SponsorSegment, VideoResult } from '@/types';
 
@@ -71,12 +70,7 @@ export function PlayerSkeleton() {
   );
 }
 
-/**
- * Plays the video of a `videos` record: waits for the profile, then mounts the player.
- *
- * Switching profile on an open video keeps the page but remounts the player for the new profile. That profile did not
- * choose to watch it, so it starts paused and nothing is recorded in its history until it presses play.
- */
+/** Plays the video of a `videos` record; another video, series or playlist context remounts the player. */
 export function PlayerScreen({
   video,
   source,
@@ -90,59 +84,39 @@ export function PlayerScreen({
   playlist?: string;
   startAt?: number;
 }) {
-  const { activeProfile, isError, retry } = useProfiles();
-  const identity = `${source ?? 'public'}:${video.id}:${series ?? ''}:${playlist ?? ''}`;
-  const profileId = activeProfile?.id;
-  const [context, setContext] = useState({ identity, profile: profileId, switched: false });
-  if (context.identity !== identity) {
-    setContext({ identity, profile: profileId, switched: false });
-  } else if (profileId && context.profile !== profileId) {
-    setContext({ identity, profile: profileId, switched: context.profile !== undefined });
-  }
-  if (isError) {
-    return <ProfilesError onRetry={retry} />;
-  }
-  if (!activeProfile) {
-    return <PlayerSkeleton />;
-  }
   return (
     <VideoPlayer
-      key={`${activeProfile.id}:${identity}`}
-      profileId={activeProfile.id}
+      key={`${source ?? 'public'}:${video.id}:${series ?? ''}:${playlist ?? ''}`}
       videoId={video.id}
       nativeId={video.nativeId}
       source={source}
       seriesId={series}
       playlistId={playlist}
-      holdHistory={context.switched}
       startAt={startAt}
     />
   );
 }
 
 function VideoPlayer({
-  profileId,
   videoId,
   nativeId,
   source,
   seriesId,
   playlistId,
-  holdHistory,
   startAt,
 }: {
-  profileId: string;
   videoId: string;
   nativeId: string;
   source?: string;
   seriesId?: string;
   playlistId?: string;
-  holdHistory: boolean;
   startAt?: number;
 }) {
   const { t } = useI18n();
+  const { user } = useAuth();
   const openVideo = useOpenVideo();
   const { privatePlayback } = usePlaybackPrivacy();
-  const seriesDetails = useSeriesDetails(profileId, seriesId);
+  const seriesDetails = useSeriesDetails(seriesId);
   const playlistPlayback = usePlaylistPlayback(seriesId ? undefined : playlistId);
   // The list the video is played in: a series (which also tags the history row) or a playlist of the channel.
   const list = seriesId ? seriesDetails.series : playlistPlayback.list;
@@ -175,22 +149,20 @@ function VideoPlayer({
   const [streamVersion, setStreamVersion] = useState(0);
   const [streamError, setStreamError] = useState<TranslationKey | null>(null);
 
-  const resume = useResumePosition({ profileId, videoId, startAt, video: videoMeta });
+  const resume = useResumePosition({ videoId, startAt, video: videoMeta });
   const { moveTo: moveResumeTo, applyTo: applyResume } = resume;
   const checkpoint = usePlaybackCheckpoint({
     videoRef,
-    profileId,
     videoId,
     seriesId,
     live: videoMeta ? !!videoMeta.live : undefined,
-    holdHistory,
     resumeAt: resume.resumeAt,
     resumeReady: resume.ready,
     initialRow: resume.initialRow,
   });
   const { persist, deactivate, resetSample } = checkpoint;
   const sourceWatch = useSourceWatch({ source, videoId, enabled: canMarkWatched, videoRef, progress: checkpoint.progress, persist });
-  const autoplay = useAutoplay({ videoRef, videoId, profileId, source, holdHistory, defaultAutoplay: settings?.autoplay ?? true, streamVersion });
+  const autoplay = useAutoplay({ videoRef, videoId, source, defaultAutoplay: settings?.autoplay ?? true, streamVersion });
   const playerFullscreen = usePlayerFullscreen(frameRef, videoRef);
   const { fullscreen, immersive } = playerFullscreen;
   const playerMaxHeight = usePlayerLayout(frameRef, informationRef, fullscreen, [videoMeta, source, canMarkWatched, privatePlayback]);
@@ -231,7 +203,7 @@ function VideoPlayer({
   const endKind = endScreenKind({ live: !!videoMeta?.live, hasNextEpisode: hasNext });
   const autoplayOn = settings?.autoplay ?? true;
   const listKeys = list ? new Set(list.items.map((item) => videoKey(item.video))) : undefined;
-  const recommendations = useRecommendations(profileId, videoId, !!videoMeta);
+  const recommendations = useRecommendations(videoId, !!videoMeta);
   const recommendationIds = useMemo(() => recommendations.videos.map((video) => video.id), [recommendations.videos]);
   const recommendationStatuses = useVideoStatuses(recommendationIds);
   const endSuggestions =
@@ -324,7 +296,6 @@ function VideoPlayer({
   };
 
   const startPlayback = () => {
-    checkpoint.releaseHold();
     const video = videoRef.current;
     if (!video || video.seeking) {
       return;
@@ -369,13 +340,13 @@ function VideoPlayer({
     quality === 'auto' || qualities.length === 0 ? 'auto' : String(qualities.find((height) => height <= Number(quality)) ?? qualities.at(-1));
 
   const toggleReaction = async (kind: 'like' | 'dislike') => {
-    if (!videoMeta || !reactionReady || reactionPending) {
+    if (!user || !videoMeta || !reactionReady || reactionPending) {
       return;
     }
     setReactionPending(true);
     setReactionError(false);
     try {
-      await setReaction(profileId, videoId, reaction === kind ? null : kind);
+      await setReaction(user.id, videoId, reaction === kind ? null : kind);
     } catch {
       setReactionError(true);
     } finally {
