@@ -10,45 +10,40 @@ import (
 // run is the job of the catalog queue.
 func (c *Catalogs) run(ctx context.Context, key CatalogKey) error {
 	if key.Connected() {
-		return c.runConnected(ctx, key)
+		return c.syncConnected(ctx, key)
 	}
 	return c.runPublic(ctx, key)
 }
 
-// runPublic synchronizes a public catalog and stores how it ended. A run that was cancelled stores nothing:
-// the catalog keeps the status it had, and a read starts it again.
+// runPublic synchronizes a public catalog. How it ended is stored by the queue's callbacks (a failure that will
+// be tried again, a failure for good); a run that was cancelled stores nothing, so its job stays running until
+// the next start resets it (Resume), and a read starts it again.
 func (c *Catalogs) runPublic(ctx context.Context, key CatalogKey) error {
-	err := c.syncPublic(ctx, key)
-	if err != nil && ctx.Err() == nil {
-		if saveErr := c.setStatus(key, Failed); saveErr != nil {
-			err = saveErr
-		}
-	}
-	return err
-}
-
-func (c *Catalogs) syncPublic(ctx context.Context, key CatalogKey) error {
 	p, err := c.platformOf(key)
 	if err != nil {
 		return err
 	}
-	// A crash leaves "running" behind, which the next read treats as a synchronization to start again.
-	if err := c.setStatus(key, Running); err != nil {
+	if channel, err := c.findChannel(c.app, key); err != nil {
 		return err
+	} else if channel != nil {
+		if err := c.markRunning(channel.Id, key); err != nil {
+			return err
+		}
 	}
 	info, initial, err := c.list(ctx, p, key, "")
 	if err != nil {
 		return err
 	}
-	catalogID, generation, err := c.begin(key, &info)
+	channelID, err := c.begin(&info)
 	if err != nil {
 		return err
 	}
+	seen := map[string]string{}
 	last := c.opts.Now()
 	cr := crawl{
 		platform: p, channel: info, size: c.opts.BatchSize,
 		flush: func(batch []platform.Video) error {
-			if err := c.writeBatch(catalogID, generation, batch); err != nil {
+			if err := c.writeBatch(batch, seen); err != nil {
 				return err
 			}
 			if now := c.opts.Now(); now.Sub(last) >= c.opts.ProgressInterval {
@@ -66,15 +61,15 @@ func (c *Catalogs) syncPublic(ctx context.Context, key CatalogKey) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// The videos are all listed: the catalog completes, keeping the collections its last complete
-		// synchronization read, which is better than losing the series they name or failing the catalog.
+		// The videos are all listed: the catalog completes, keeping the playlists its last complete listing
+		// read, which is better than losing the series they name or failing the catalog.
 		logging.Of(c.app).Warn("Channel collections unavailable", "platform", key.Platform, "code", taskCode("collections")(err))
-		return c.complete(key, catalogID, generation, nil)
+		return c.complete(key, channelID, seen, nil)
 	}
 	if collections == nil {
 		collections = []platform.Collection{}
 	}
-	return c.complete(key, catalogID, generation, collections)
+	return c.complete(key, channelID, seen, collections)
 }
 
 func (c *Catalogs) platformOf(key CatalogKey) (platform.Platform, error) {

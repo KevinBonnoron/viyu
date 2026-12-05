@@ -120,7 +120,7 @@ func (s *Server) sourceFeed(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
-	if err := s.Store.StoreVideos(feed.Videos, e.Auth.Id); err != nil {
+	if err := s.Store.StoreVideos(feed.Videos); err != nil {
 		return apierr.Internal("Failed to read the feed", err)
 	}
 	return s.respond(e, http.StatusOK, feed)

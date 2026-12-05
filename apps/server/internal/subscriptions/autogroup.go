@@ -129,7 +129,7 @@ func (s *Service) AutoGroup(profileID string) (int, error) {
 			if taken {
 				continue
 			}
-			creator, err := newCreator(tx, profileID, members[0])
+			creator, err := newCreator(tx, profileID, members[0], "")
 			if err != nil {
 				return err
 			}

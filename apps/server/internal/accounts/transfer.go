@@ -21,9 +21,15 @@ import (
 )
 
 const (
-	// ExportFormat and ExportVersion identify the file an export writes and an import accepts.
-	ExportFormat  = "viyu-export"
-	ExportVersion = 1
+	// ExportFormat and ExportVersion identify the file an export writes; an import accepts every version
+	// from legacyExportVersion on. Version 2 added collections and the account accent; version 3 moved the
+	// accent to the profiles, dropped the collection colours and the history's video duration, and added the
+	// notification choice and the last look to subscriptions. A subscription's origin, which a version 3
+	// file written before the companion went carries, is ignored.
+	ExportFormat            = "viyu-export"
+	ExportVersion           = 3
+	legacyExportVersion     = 1
+	maxCollectionNameLength = 40
 	// ImportMaxBytes is the largest export file an import reads.
 	ImportMaxBytes = 8 << 20
 	// importMaxEntries caps every section of an import, importMaxProfiles the profiles an account may end
@@ -36,9 +42,9 @@ const (
 
 // Account transfers reference channels and videos by their provider keys ({platform, platformId}), not by
 // record ids, so an export produced on one instance resolves on another. The shared records an import needs
-// are public stubs: expired, without name, title or picture (an import never writes what the file says
-// about a channel or a video into a record every account reads), and the background refresh re-hydrates
-// them.
+// are public stubs: never fetched, without name, title or picture (an import never writes what the file says
+// about a channel or a video into a record every account reads, but the duration a version 2 file gives a
+// video that has none), and the background refresh re-hydrates them.
 type Export struct {
 	Format     string     `json:"format"`
 	Version    int        `json:"version"`
@@ -58,6 +64,8 @@ type ExportData struct {
 	Subscriptions []ExportSub      `json:"subscriptions,omitempty"`
 	Reactions     []ExportReaction `json:"reactions,omitempty"`
 	History       []ExportHistory  `json:"history,omitempty"`
+	// Collections is empty in version 1 exports.
+	Collections []ExportCollection `json:"collections,omitempty"`
 	// ProfileAppearance is keyed by profile name. It is optional so exports from before profiles
 	// had an appearance still import, and only newly created profiles take it.
 	ProfileAppearance map[string]ExportAppearance `json:"profileAppearance,omitempty"`
@@ -66,10 +74,17 @@ type ExportData struct {
 	Sources map[string]bool `json:"sources,omitempty"`
 }
 
-// ExportAppearance is the icon and theme of a profile.
+// ExportAppearance is the look of a profile: its icon and its accent colour.
 type ExportAppearance struct {
 	Icon  string `json:"icon,omitempty"`
 	Theme string `json:"theme,omitempty"`
+}
+
+type ExportCollection struct {
+	Profile  string `json:"profile"`
+	Name     string `json:"name"`
+	Icon     string `json:"icon,omitempty"`
+	Position int    `json:"position"`
 }
 
 // ExportSettings are the account-wide viewing settings.
@@ -81,6 +96,9 @@ type ExportSettings struct {
 	PlaybackQuality    string `json:"playbackQuality"`
 	AutoSkipSponsors   bool   `json:"autoSkipSponsors"`
 	Autoplay           bool   `json:"autoplay"`
+	// Accent is read from version 2 exports only, where the accent belonged to the account; an export never
+	// writes it.
+	Accent string `json:"accent,omitempty"`
 }
 
 // ExportChannel names a channel by its provider key.
@@ -102,12 +120,18 @@ type ExportCreator struct {
 	Name string `json:"name,omitempty"`
 }
 
-// ExportSub is one profile's subscription.
+// ExportSub is one profile's subscription. Collections name, within the profile, the collections it is in.
+// Notify is the value of the subscription's field and SeenAt the moment the profile last looked at the
+// channel's releases. A version 2 export carries neither: the subscription then notifies about everything,
+// seen at the import. Older files may carry an origin (the companion's mark): it is ignored.
 type ExportSub struct {
-	Profile   string         `json:"profile"`
-	Channel   ExportChannel  `json:"channel"`
-	Creator   *ExportCreator `json:"creator,omitempty"`
-	Ungrouped bool           `json:"ungrouped,omitempty"`
+	Profile     string         `json:"profile"`
+	Channel     ExportChannel  `json:"channel"`
+	Creator     *ExportCreator `json:"creator,omitempty"`
+	Ungrouped   bool           `json:"ungrouped,omitempty"`
+	Collections []string       `json:"collections,omitempty"`
+	Notify      string         `json:"notify,omitempty"`
+	SeenAt      string         `json:"seenAt,omitempty"`
 }
 
 // ExportReaction is one profile's reaction to a video.
@@ -117,7 +141,9 @@ type ExportReaction struct {
 	Reaction string      `json:"reaction"`
 }
 
-// ExportHistory is one profile's watch progress of a video.
+// ExportHistory is one profile's watch progress of a video. VideoDuration is read from exports before
+// version 3 only, which carried it here: an import gives it to a video that has no duration; an export never
+// writes it.
 type ExportHistory struct {
 	Profile         string      `json:"profile"`
 	Video           ExportVideo `json:"video"`
@@ -143,7 +169,7 @@ func ParseExport(body []byte) (*Export, error) {
 func notAnExport() *apierr.Error { return apierr.Invalid("This file is not a Viyu export.") }
 
 func (e *Export) check() error {
-	if e == nil || e.Format != ExportFormat || e.Version != ExportVersion {
+	if e == nil || e.Format != ExportFormat || e.Version < legacyExportVersion || e.Version > ExportVersion {
 		return notAnExport()
 	}
 	return nil
@@ -225,13 +251,35 @@ func (s *Service) exportData(userID string) (*ExportData, error) {
 		name := profile.GetString("name")
 		profileNames[profile.Id] = name
 		data.Profiles = append(data.Profiles, name)
-		if icon, theme := profile.GetString("icon"), profile.GetString("theme"); icon != "" || theme != "" {
+		appearance := ExportAppearance{Icon: profile.GetString("icon"), Theme: profile.GetString("theme")}
+		if appearance != (ExportAppearance{}) {
 			if data.ProfileAppearance == nil {
 				data.ProfileAppearance = map[string]ExportAppearance{}
 			}
-			data.ProfileAppearance[name] = ExportAppearance{Icon: icon, Theme: theme}
+			data.ProfileAppearance[name] = appearance
 		}
 	}
+
+	collections, err := s.app.FindRecordsByFilter("collections", "profile.user = {:user}", "position,name", 0, 0, params)
+	if err != nil {
+		return nil, err
+	}
+	collectionNames := make(map[string]string, len(collections))
+	for _, collection := range collections {
+		collectionNames[collection.Id] = collection.GetString("name")
+		data.Collections = append(data.Collections, ExportCollection{
+			Profile:  profileNames[collection.GetString("profile")],
+			Name:     collection.GetString("name"),
+			Icon:     collection.GetString("icon"),
+			Position: collection.GetInt("position"),
+		})
+	}
+	slices.SortStableFunc(data.Collections, func(a, b ExportCollection) int {
+		if c := strings.Compare(a.Profile, b.Profile); c != 0 {
+			return c
+		}
+		return a.Position - b.Position
+	})
 
 	subs, err := s.app.FindRecordsByFilter("subscriptions", "profile.user = {:user}", "", 0, 0, params)
 	if err != nil {
@@ -254,9 +302,16 @@ func (s *Service) exportData(userID string) (*ExportData, error) {
 			Profile:   profileNames[sub.GetString("profile")],
 			Channel:   ExportChannel{Platform: channel.GetString("platform"), PlatformID: channel.GetString("platform_id")},
 			Ungrouped: sub.GetBool("ungrouped"),
+			Notify:    sub.GetString("notify"),
+			SeenAt:    sub.GetString("seen_at"),
 		}
 		if creator := creators[sub.GetString("creator")]; creator != nil {
 			exported.Creator = &ExportCreator{Key: creator.Id, Name: creator.GetString("name")}
+		}
+		for _, id := range sub.GetStringSlice("collections") {
+			if name, ok := collectionNames[id]; ok {
+				exported.Collections = append(exported.Collections, name)
+			}
 		}
 		data.Subscriptions = append(data.Subscriptions, exported)
 	}
@@ -299,7 +354,6 @@ func (s *Service) exportData(userID string) (*ExportData, error) {
 			Video:           ExportVideo{Platform: video.GetString("platform"), PlatformID: video.GetString("platform_id")},
 			WatchedAt:       entry.GetString("watched_at"),
 			DurationWatched: entry.GetFloat("duration_watched"),
-			VideoDuration:   entry.GetFloat("video_duration"),
 			Position:        entry.GetFloat("position"),
 			Watched:         entry.GetBool("watched"),
 		})
@@ -309,15 +363,52 @@ func (s *Service) exportData(userID string) (*ExportData, error) {
 
 var profileIconPattern = regexp.MustCompile(`^[a-z0-9-]{1,32}$`)
 
-// applyProfileAppearance copies the icon and theme an export carries, skipping values this
-// instance would reject so a stale or hand-edited export cannot fail the whole import.
-func applyProfileAppearance(profile *core.Record, appearance ExportAppearance) {
+// applyProfileAppearance copies the icon and the accent an export carries, skipping a value this instance
+// would reject so a stale or hand-edited export cannot fail the whole import. themes lists the accents the
+// profiles accept.
+func applyProfileAppearance(profile *core.Record, appearance ExportAppearance, themes []string) {
 	if profileIconPattern.MatchString(appearance.Icon) {
 		profile.Set("icon", appearance.Icon)
 	}
-	if themes, ok := profile.Collection().Fields.GetByName("theme").(*core.SelectField); ok && slices.Contains(themes.Values, appearance.Theme) {
+	if slices.Contains(themes, appearance.Theme) {
 		profile.Set("theme", appearance.Theme)
 	}
+}
+
+// applyCollectionAppearance copies the icon an export gives a collection, under the same rule.
+func applyCollectionAppearance(collection *core.Record, entry ExportCollection) {
+	if profileIconPattern.MatchString(entry.Icon) {
+		collection.Set("icon", entry.Icon)
+	}
+}
+
+// choice is value when the instance accepts it among accepted, fallback otherwise.
+func choice(value string, accepted []string, fallback string) string {
+	if slices.Contains(accepted, value) {
+		return value
+	}
+	return fallback
+}
+
+// importedSeenAt is the moment an export gives for a subscription, or now when it gives none or one that
+// cannot be true.
+func importedSeenAt(raw string, now types.DateTime) types.DateTime {
+	if at, err := types.ParseDateTime(raw); err == nil && !at.IsZero() && !at.Time().After(now.Time()) {
+		return at
+	}
+	return now
+}
+
+// selectValues lists the values a select field accepts, none when there is no such field.
+func selectValues(app core.App, collection, field string) []string {
+	schema, err := app.FindCollectionByNameOrId(collection)
+	if err != nil {
+		return nil
+	}
+	if values, ok := schema.Fields.GetByName(field).(*core.SelectField); ok {
+		return values.Values
+	}
+	return nil
 }
 
 // validateImport refuses a file that holds more than an import may write.
@@ -328,7 +419,7 @@ func validateImport(data *ExportData) error {
 	for _, section := range []struct {
 		name string
 		size int
-	}{{"subscriptions", len(data.Subscriptions)}, {"reactions", len(data.Reactions)}, {"history entries", len(data.History)}} {
+	}{{"collections", len(data.Collections)}, {"subscriptions", len(data.Subscriptions)}, {"reactions", len(data.Reactions)}, {"history entries", len(data.History)}} {
 		if section.size > importMaxEntries {
 			return apierr.Invalid(fmt.Sprintf("The export holds too many %s (at most %d).", section.name, importMaxEntries))
 		}
@@ -348,9 +439,9 @@ func (s *Service) Import(userID string, data *Export) (map[string]int, error) {
 	if err := validateImport(&data.Data); err != nil {
 		return nil, err
 	}
-	counts := map[string]int{"profiles": 0, "subscriptions": 0, "reactions": 0, "history": 0, "skipped": 0}
+	counts := map[string]int{"profiles": 0, "collections": 0, "subscriptions": 0, "reactions": 0, "history": 0, "skipped": 0}
 	err := s.app.RunInTransaction(func(tx core.App) error {
-		return s.merge(tx, userID, &data.Data, counts)
+		return s.merge(tx, userID, &data.Data, data.Version, counts)
 	})
 	if err != nil {
 		var safe *apierr.Error
@@ -364,8 +455,11 @@ func (s *Service) Import(userID string, data *Export) (map[string]int, error) {
 
 // merge writes the export through tx. The stubs it creates are found or created by the catalog store
 // bound to the same transaction, which wakes the backfill workers once it committed.
-func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map[string]int) error {
+func (s *Service) merge(tx core.App, userID string, data *ExportData, version int, counts map[string]int) error {
 	store := s.store.In(tx)
+	now := types.NowDateTime()
+	themes := selectValues(tx, "profiles", "theme")
+	notifies := selectValues(tx, "subscriptions", "notify")
 
 	profiles, err := tx.FindRecordsByFilter("profiles", "user = {:user}", "", 0, 0, dbx.Params{"user": userID})
 	if err != nil {
@@ -393,7 +487,7 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 		profile := core.NewRecord(profilesCollection)
 		profile.Set("user", userID)
 		profile.Set("name", name)
-		applyProfileAppearance(profile, data.ProfileAppearance[name])
+		applyProfileAppearance(profile, data.ProfileAppearance[name], themes)
 		if err := tx.Save(profile); err != nil {
 			return nil, err
 		}
@@ -403,6 +497,78 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 	}
 	for _, name := range data.Profiles {
 		if _, err := ensureProfile(name); err != nil {
+			return err
+		}
+	}
+
+	// Before version 3 the accent belonged to the account: it becomes the accent of the profiles of the file
+	// that have none.
+	if data.Settings != nil && version < ExportVersion && slices.Contains(themes, data.Settings.Accent) {
+		for _, name := range data.Profiles {
+			profile, err := ensureProfile(name)
+			if err != nil {
+				return err
+			}
+			if profile.GetString("theme") == "" {
+				profile.Set("theme", data.Settings.Accent)
+				if err := tx.Save(profile); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	// Collections are found by name within their profile. One that only a subscription names is created
+	// without appearance, after the profile's others.
+	existingCollections, err := tx.FindRecordsByFilter("collections", "profile.user = {:user}", "position,id", 0, 0, dbx.Params{"user": userID})
+	if err != nil {
+		return err
+	}
+	collectionByName := make(map[[2]string]*core.Record, len(existingCollections))
+	collectionCount := map[string]int{}
+	for _, collection := range existingCollections {
+		collectionByName[[2]string{collection.GetString("profile"), collection.GetString("name")}] = collection
+		collectionCount[collection.GetString("profile")]++
+	}
+	ensureCollection := func(profile *core.Record, name string, entry *ExportCollection) (*core.Record, error) {
+		name = truncateRunes(strings.TrimSpace(name), maxCollectionNameLength)
+		if name == "" {
+			return nil, nil
+		}
+		key := [2]string{profile.Id, name}
+		if collection := collectionByName[key]; collection != nil {
+			return collection, nil
+		}
+		if counts["collections"] >= importMaxEntries {
+			return nil, apierr.Invalid(fmt.Sprintf("The export would create more than %d collections.", importMaxEntries))
+		}
+		schema, err := tx.FindCollectionByNameOrId("collections")
+		if err != nil {
+			return nil, err
+		}
+		collection := core.NewRecord(schema)
+		collection.Set("profile", profile.Id)
+		collection.Set("name", name)
+		position := collectionCount[profile.Id]
+		if entry != nil {
+			applyCollectionAppearance(collection, *entry)
+			position = max(entry.Position, 0)
+		}
+		collection.Set("position", position)
+		if err := tx.Save(collection); err != nil {
+			return nil, err
+		}
+		collectionByName[key] = collection
+		collectionCount[profile.Id]++
+		counts["collections"]++
+		return collection, nil
+	}
+	for _, entry := range data.Collections {
+		profile, err := ensureProfile(entry.Profile)
+		if err != nil {
+			return err
+		}
+		if _, err := ensureCollection(profile, entry.Name, &entry); err != nil {
 			return err
 		}
 	}
@@ -443,10 +609,10 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 
 	// A reference is resolved once per import, whatever the number of entries that name it.
 	channels := newStubs(func(ref ExportChannel) (*core.Record, error) {
-		return store.EnsureChannel(userID, ref.Platform, ref.PlatformID)
+		return store.EnsureChannel(ref.Platform, ref.PlatformID)
 	})
 	videos := newStubs(func(ref ExportVideo) (*core.Record, error) {
-		return store.EnsureVideo(userID, ref.Platform, ref.PlatformID)
+		return store.EnsureVideo(ref.Platform, ref.PlatformID)
 	})
 
 	// The creators of the export become the creators of the profiles, one per key, stored when first used.
@@ -480,8 +646,19 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 			counts["skipped"]++
 			continue
 		}
+		memberships := []string{}
+		for _, name := range sub.Collections {
+			collection, err := ensureCollection(profile, name, nil)
+			if err != nil {
+				return err
+			}
+			if collection != nil && !slices.Contains(memberships, collection.Id) {
+				memberships = append(memberships, collection.Id)
+			}
+		}
 		existing, err := tx.FindFirstRecordByFilter("subscriptions", "profile = {:profile} && channel = {:channel}", dbx.Params{"profile": profile.Id, "channel": channel.Id})
 		if err == nil {
+			changed := false
 			if existing.GetString("creator") == "" {
 				creator, err := creatorOf(profile.Id, sub.Creator)
 				if err != nil {
@@ -490,9 +667,20 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 				if creator != "" {
 					existing.Set("creator", creator)
 					existing.Set("ungrouped", false)
-					if err := tx.Save(existing); err != nil {
-						return err
-					}
+					changed = true
+				}
+			}
+			current := existing.GetStringSlice("collections")
+			for _, id := range memberships {
+				if !slices.Contains(current, id) {
+					current = append(current, id)
+					changed = true
+				}
+			}
+			if changed {
+				existing.Set("collections", current)
+				if err := tx.Save(existing); err != nil {
+					return err
 				}
 			}
 			continue
@@ -512,7 +700,10 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 		record.Set("profile", profile.Id)
 		record.Set("channel", channel.Id)
 		record.Set("creator", creator)
+		record.Set("collections", memberships)
 		record.Set("ungrouped", sub.Ungrouped && creator == "")
+		record.Set("notify", choice(sub.Notify, notifies, subscriptions.NotifyAll))
+		record.Set("seen_at", importedSeenAt(sub.SeenAt, now))
 		if err := tx.Save(record); err != nil {
 			return err
 		}
@@ -596,11 +787,14 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 		}
 		existing.Set("watched_at", watchedAt)
 		existing.Set("duration_watched", max(entry.DurationWatched, 0))
-		if entry.VideoDuration > 0 {
-			existing.Set("video_duration", entry.VideoDuration)
+		if entry.VideoDuration > 0 && video.GetFloat("duration") == 0 {
+			video.Set("duration", entry.VideoDuration)
+			if err := tx.Save(video); err != nil {
+				return err
+			}
 		}
 		existing.Set("position", max(entry.Position, 0))
-		duration := existing.GetFloat("video_duration")
+		duration := video.GetFloat("duration")
 		position := existing.GetFloat("position")
 		durationWatched := existing.GetFloat("duration_watched")
 		// Completion is compared on the millisecond grid used by saved watch time, not a binary 0.9 product.

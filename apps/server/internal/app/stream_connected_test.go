@@ -129,8 +129,8 @@ func TestConnectedMetadataDoesNotLeakIntoPublicCache(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the public record disappeared: %v", err)
 	}
-	if title, _ := catalog.TitlesOf(record); title != "Public video" || len(record.GetStringSlice("owners")) != 0 {
-		t.Fatalf("a connected request rewrote the public record: title=%q owners=%v", title, record.GetStringSlice("owners"))
+	if title, _ := catalog.TitlesOf(record); title != "Public video" {
+		t.Fatalf("a connected request rewrote the public record: title=%q", title)
 	}
 	if res = anonymousRequest(t, handler, "/api/video/"+video+"?source=youtube"); res.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous request read connected metadata: %d", res.Code)

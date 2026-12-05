@@ -14,30 +14,53 @@ import (
 )
 
 // release stores a video of the channel, published at the given stored date, that Viyu first stored at created.
-func (f *fixture) release(t testing.TB, channel *core.Record, id, published string, created time.Time, live bool, owners ...string) {
+// A live one was stored while it was a stream in progress.
+func (f *fixture) release(t testing.TB, channel *core.Record, id, published string, created time.Time, live bool) {
 	t.Helper()
-	record := f.record(t, "videos", map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published, "expires_at": "2030-01-01 00:00:00.000Z", "live": live, "owners": owners})
+	values := map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published}
+	if live {
+		values["metadata"] = map[string]any{"live": true}
+	}
+	record := f.record(t, "videos", values)
 	if _, err := f.app.DB().NewQuery("UPDATE videos SET created = {:created} WHERE id = {:id}").Bind(dbx.Params{"created": created.UTC().Format(platform.StoredLayout), "id": record.Id}).Execute(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// lookedAt sets the marker of the profile.
-func (f *fixture) lookedAt(t testing.TB, profile *core.Record, at time.Time) {
+// lookedAt sets the moment the profile last looked at the subscription. The record is read again first: the
+// subscription may have been grouped since it was stored.
+func (f *fixture) lookedAt(t testing.TB, subscription *core.Record, at time.Time) {
 	t.Helper()
-	profile.Set("notifications_seen_at", at.UTC().Format(platform.StoredLayout))
-	if err := f.app.Save(profile); err != nil {
+	fresh, err := f.app.FindRecordById(subscriptionsCollection, subscription.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh.Set("seen_at", stored(at))
+	if err := f.app.Save(fresh); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func (f *fixture) marker(t testing.TB, profile *core.Record) string {
+// setNotify sets what the subscription notifies about.
+func (f *fixture) setNotify(t testing.TB, subscription *core.Record, notify string) {
 	t.Helper()
-	record, err := f.app.FindRecordById(profilesCollection, profile.Id)
+	fresh, err := f.app.FindRecordById(subscriptionsCollection, subscription.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return record.GetString("notifications_seen_at")
+	fresh.Set("notify", notify)
+	if err := f.app.Save(fresh); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *fixture) seenAt(t testing.TB, subscription *core.Record) string {
+	t.Helper()
+	record, err := f.app.FindRecordById(subscriptionsCollection, subscription.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record.GetString("seen_at")
 }
 
 func (f *fixture) news(t testing.TB, user, profile *core.Record) Notifications {
@@ -54,51 +77,28 @@ func stored(t time.Time) string { return t.UTC().Format(platform.StoredLayout) }
 // midnight is how a publication known to the day is stored.
 func midnight(t time.Time) string { return platform.StartOfDayStored(t.UTC().Truncate(24 * time.Hour)) }
 
-func TestNewVideosFirstLookOnlyStartsTheCount(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	owner := f.user(t, "news-first@example.test")
-	profile := f.profile(t, owner, "News")
-	if !profile.GetDateTime("notifications_seen_at").IsZero() {
-		t.Fatal("a new profile starts with a marker")
-	}
-	subscription := f.subscribe(t, profile, alpha, "first", "First")
-	f.release(t, f.channelOf(t, subscription), "v1", midnight(time.Now()), time.Now().Add(time.Hour), false)
-
-	before := time.Now().UTC().Truncate(time.Millisecond)
-	first := f.news(t, owner, profile)
-	if len(first.Items) != 0 || first.AsOf == "" {
-		t.Fatalf("first look: %+v", first)
-	}
-	marker := f.marker(t, profile)
-	if marker == "" || marker != first.AsOf || marker < stored(before) {
-		t.Fatalf("the first look must set the marker to its asOf: %q %q", marker, first.AsOf)
-	}
-	// It does not move again.
-	if again := f.news(t, owner, profile); f.marker(t, profile) != marker || len(again.Items) != 1 {
-		t.Fatalf("second look: marker %q (was %q) %+v", f.marker(t, profile), marker, again)
-	}
-}
-
 func TestNewVideosCountReleasesSinceTheLastLookPerCreator(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	owner := f.user(t, "news@example.test")
 	profile := f.profile(t, owner, "News")
 	marker := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
-	f.lookedAt(t, profile, marker)
 
 	first := f.subscribe(t, profile, alpha, "news-a", "News Creator")
 	second := f.subscribe(t, profile, beta, "news-b", "News Creator")
 	solo := f.subscribe(t, profile, alpha, "solo", "Solo")
 	f.link(t, profile, "One creator", first, second)
+	for _, subscription := range []*core.Record{first, second, solo} {
+		f.lookedAt(t, subscription, marker)
+	}
 	day := midnight(time.Now())
 	stamp := time.Now().UTC()
 	f.release(t, f.channelOf(t, first), "y1", day, stamp, false)
 	f.release(t, f.channelOf(t, first), "y2", day, stamp, false)
 	f.release(t, f.channelOf(t, second), "t1", day, stamp, false)
 	f.release(t, f.channelOf(t, solo), "s1", day, stamp, false)
-	// Not new: a live stream, a back catalog stored just now, and a video stored before the marker.
+	// Not new: a back catalog stored just now, and a video stored before the marker. A stream in progress
+	// counts like a video for a subscription that notifies about everything.
 	f.release(t, f.channelOf(t, solo), "s-live", day, stamp, true)
 	f.release(t, f.channelOf(t, solo), "s-old-release", midnight(marker.AddDate(0, 0, -30)), stamp, false)
 	f.release(t, f.channelOf(t, solo), "s-before", day, marker.Add(-time.Minute), false)
@@ -111,8 +111,8 @@ func TestNewVideosCountReleasesSinceTheLastLookPerCreator(t *testing.T) {
 	if merged.Name != "News Creator" || merged.Count != 3 || merged.Platform != alpha || merged.ChannelRecordID != f.channelOf(t, first).Id || merged.ChannelID != "news-a" {
 		t.Fatalf("linked creator: %+v", merged)
 	}
-	if other.Name != "Solo" || other.Count != 1 || other.ChannelRecordID != f.channelOf(t, solo).Id {
-		t.Fatalf("solo creator must count only its genuinely new video: %+v", other)
+	if other.Name != "Solo" || other.Count != 2 || other.ChannelRecordID != f.channelOf(t, solo).Id {
+		t.Fatalf("solo creator must count its new video and its stream, not its back catalog: %+v", other)
 	}
 	// On the wire, the channel is addressed by its record id.
 	data, err := json.Marshal(merged)
@@ -137,13 +137,74 @@ func TestNewVideosCountReleasesSinceTheLastLookPerCreator(t *testing.T) {
 	}
 }
 
+func TestNewVideosFollowWhatEachSubscriptionNotifiesAbout(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	owner := f.user(t, "news-notify@example.test")
+	profile := f.profile(t, owner, "Notify")
+	marker := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	day, stamp := midnight(time.Now()), time.Now().UTC()
+	// A stream published long before the subscription still counts for "live": it is announced when it
+	// starts, whatever the date the platform gives it.
+	longAgo := midnight(time.Now().AddDate(0, -3, 0))
+
+	notified := map[string]string{"unset": "", "everything": NotifyAll, "nothing": NotifyNone, "streams": NotifyLive}
+	subscriptions := map[string]*core.Record{}
+	for name, notify := range notified {
+		subscription := f.subscribe(t, profile, alpha, "notify-"+name, name)
+		f.lookedAt(t, subscription, marker)
+		if notify != "" {
+			f.setNotify(t, subscription, notify)
+		}
+		channel := f.channelOf(t, subscription)
+		f.release(t, channel, name+"-video", day, stamp, false)
+		f.release(t, channel, name+"-stream", longAgo, stamp, true)
+		subscriptions[name] = subscription
+	}
+
+	counts := map[string]int{}
+	for _, item := range f.news(t, owner, profile).Items {
+		counts[item.Name] = item.Count
+	}
+	want := map[string]int{"unset": 2, "everything": 2, "streams": 1}
+	if len(counts) != len(want) {
+		t.Fatalf("notified channels: %v, want %v", counts, want)
+	}
+	for name, count := range want {
+		if counts[name] != count {
+			t.Fatalf("notified channels: %v, want %v", counts, want)
+		}
+	}
+
+	// Only the stream counts for "live": the ordinary video alone says nothing.
+	loneSub := f.subscribe(t, profile, alpha, "lone", "lone")
+	loneChannel := f.channelOf(t, loneSub)
+	f.lookedAt(t, loneSub, marker)
+	f.setNotify(t, loneSub, NotifyLive)
+	f.release(t, loneChannel, "lone-video", day, stamp, false)
+	for _, item := range f.news(t, owner, profile).Items {
+		if item.Name == "lone" {
+			t.Fatalf("an ordinary video notified a live-only subscription: %+v", item)
+		}
+	}
+
+	// A stream stored before the profile's last look is not new.
+	f.lookedAt(t, subscriptions["streams"], time.Now().Add(time.Minute))
+	for _, item := range f.news(t, owner, profile).Items {
+		if item.Name == "streams" {
+			t.Fatalf("a seen stream came back: %+v", item)
+		}
+	}
+}
+
 func TestNewVideosLeaveOutSubscriberOnlyVideosTheAccountHides(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	owner := f.user(t, "news-subscriber-only@example.test")
 	profile := f.profile(t, owner, "News")
-	f.lookedAt(t, profile, time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond))
-	channel := f.channelOf(t, f.subscribe(t, profile, alpha, "restricted", "Restricted"))
+	subscription := f.subscribe(t, profile, alpha, "restricted", "Restricted")
+	f.lookedAt(t, subscription, time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond))
+	channel := f.channelOf(t, subscription)
 	day, stamp := midnight(time.Now()), time.Now().UTC()
 	f.release(t, channel, "public", day, stamp, false)
 	f.release(t, channel, "subscribers", day, stamp, false)
@@ -178,10 +239,10 @@ func TestNewVideosLeaveOutPlatformsTheAccountTurnedOff(t *testing.T) {
 	f := newFixture(t)
 	owner := f.user(t, "news-activation@example.test")
 	profile := f.profile(t, owner, "Activation")
-	f.lookedAt(t, profile, time.Now().Add(-time.Hour))
 	day := midnight(time.Now())
 	for _, channel := range []struct{ platform, id string }{{alpha, "active"}, {beta, "muted"}} {
 		subscription := f.subscribe(t, profile, channel.platform, channel.id, channel.id)
+		f.lookedAt(t, subscription, time.Now().Add(-time.Hour))
 		f.release(t, f.channelOf(t, subscription), "v-"+channel.id, day, time.Now(), false)
 	}
 	if both := f.news(t, owner, profile); len(both.Items) != 2 {
@@ -195,32 +256,14 @@ func TestNewVideosLeaveOutPlatformsTheAccountTurnedOff(t *testing.T) {
 	}
 }
 
-func TestNewVideosLeaveOutVideosAnotherAccountCachedPrivately(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	owner, stranger := f.user(t, "news-private@example.test"), f.user(t, "news-private-other@example.test")
-	profile := f.profile(t, owner, "Private")
-	f.lookedAt(t, profile, time.Now().Add(-time.Hour))
-	channel := f.channelOf(t, f.subscribe(t, profile, alpha, "private", "Private channel"))
-	day := midnight(time.Now())
-	f.release(t, channel, "public-one", day, time.Now(), false)
-	f.release(t, channel, "mine", day, time.Now(), false, owner.Id)
-	f.release(t, channel, "shared", day, time.Now(), false, stranger.Id, owner.Id)
-	f.release(t, channel, "theirs", day, time.Now(), false, stranger.Id)
-	result := f.news(t, owner, profile)
-	if len(result.Items) != 1 || result.Items[0].Count != 3 {
-		t.Fatalf("only public videos and the account's own count: %+v", result.Items)
-	}
-}
-
 func TestNewVideosIgnoreWhatWasPublishedBeforeTheSubscription(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	owner := f.user(t, "news-subscribed@example.test")
 	profile := f.profile(t, owner, "Subscribed")
-	// The profile last looked three days ago, then subscribed just now.
-	f.lookedAt(t, profile, time.Now().AddDate(0, 0, -3))
 	subscription := f.subscribe(t, profile, beta, "fresh", "Fresh")
+	// The profile last looked three days ago, then subscribed just now.
+	f.lookedAt(t, subscription, time.Now().AddDate(0, 0, -3))
 	channel := f.channelOf(t, subscription)
 	subscribed := subscription.GetDateTime("created").Time().UTC()
 	at := subscribed.Add(time.Second)
@@ -237,6 +280,21 @@ func TestNewVideosIgnoreWhatWasPublishedBeforeTheSubscription(t *testing.T) {
 	}
 }
 
+func TestNewVideosCountFromTheCreationOfASubscriptionWithoutALook(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	owner := f.user(t, "news-unlooked@example.test")
+	profile := f.profile(t, owner, "Unlooked")
+	subscription := f.subscribe(t, profile, alpha, "unlooked", "Unlooked")
+	channel := f.channelOf(t, subscription)
+	subscribed := subscription.GetDateTime("created").Time().UTC()
+	f.release(t, channel, "before", stored(subscribed.Add(time.Minute)), subscribed.Add(-time.Hour), false)
+	f.release(t, channel, "after", stored(subscribed.Add(time.Minute)), subscribed.Add(time.Second), false)
+	if result := f.news(t, owner, profile); len(result.Items) != 1 || result.Items[0].Count != 1 {
+		t.Fatalf("only what was stored after the subscription is new: %+v", result.Items)
+	}
+}
+
 func TestMarkSeenForOneCreatorKeepsTheOthers(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
@@ -250,12 +308,12 @@ func TestMarkSeenForOneCreatorKeepsTheOthers(t *testing.T) {
 		t.Fatalf("auto group: %d %v", grouped, err)
 	}
 	day := midnight(time.Now())
-	for id, subscription := range map[string]*core.Record{"alpha-video": alphaSub, "beta-video": betaSub, "grouped-video-a": groupedA, "grouped-video-b": groupedB} {
-		f.release(t, f.channelOf(t, subscription), id, day, time.Now(), false)
-	}
 	// The profile looked an hour ago, so everything released since counts as new.
 	marker := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
-	f.lookedAt(t, profile, marker)
+	for id, subscription := range map[string]*core.Record{"alpha-video": alphaSub, "beta-video": betaSub, "grouped-video-a": groupedA, "grouped-video-b": groupedB} {
+		f.lookedAt(t, subscription, marker)
+		f.release(t, f.channelOf(t, subscription), id, day, time.Now(), false)
+	}
 	listed := f.news(t, owner, profile)
 	if len(listed.Items) != 3 {
 		t.Fatalf("three entries (the grouped pair merges): %+v", listed.Items)
@@ -274,19 +332,20 @@ func TestMarkSeenForOneCreatorKeepsTheOthers(t *testing.T) {
 			t.Fatalf("alpha still listed: %+v", remaining.Items)
 		}
 	}
-	// The profile-wide marker did not move.
-	if got := f.marker(t, profile); got != stored(marker) {
-		t.Fatalf("a per-creator mark moved the global marker: %q want %q", got, stored(marker))
+	for name, subscription := range map[string]*core.Record{"beta": betaSub, "grouped a": groupedA, "grouped b": groupedB} {
+		if got := f.seenAt(t, subscription); got != stored(marker) {
+			t.Fatalf("a mark of alpha moved %s: %q want %q", name, got, stored(marker))
+		}
 	}
 	// A late asOf cannot bring a creator back: the marker only moves forward.
 	if err := f.service.MarkSeen(owner.Id, profile.Id, stored(marker), alphaChannel.Id); err != nil {
 		t.Fatal(err)
 	}
+	if got := f.seenAt(t, alphaSub); got != asOf {
+		t.Fatalf("a late asOf moved alpha back: %q want %q", got, asOf)
+	}
 	if again := f.news(t, owner, profile); len(again.Items) != 2 {
 		t.Fatalf("a late asOf resurrected alpha: %+v", again.Items)
-	}
-	if n := f.count(t, seenCollection); n != 1 {
-		t.Fatalf("one marker per channel: %d", n)
 	}
 	// Marking one half of a grouped creator marks the whole group, in one go.
 	if err := f.service.MarkSeen(owner.Id, profile.Id, asOf, f.channelOf(t, groupedA).Id); err != nil {
@@ -296,39 +355,59 @@ func TestMarkSeenForOneCreatorKeepsTheOthers(t *testing.T) {
 	if len(last.Items) != 1 || last.Items[0].ChannelRecordID != f.channelOf(t, betaSub).Id {
 		t.Fatalf("the grouped creator went quiet everywhere: %+v", last.Items)
 	}
-	if n := f.count(t, seenCollection); n != 3 {
-		t.Fatalf("markers after marking a group: %d, want alpha + the two grouped channels", n)
+	for name, subscription := range map[string]*core.Record{"grouped a": groupedA, "grouped b": groupedB} {
+		if got := f.seenAt(t, subscription); got != asOf {
+			t.Fatalf("%s was not marked with its creator: %q want %q", name, got, asOf)
+		}
+	}
+	if got := f.seenAt(t, betaSub); got != stored(marker) {
+		t.Fatalf("a mark of the group moved beta: %q want %q", got, stored(marker))
 	}
 }
 
-func TestMarkSeenMarkerOnlyMovesForwardAndStaysWithItsOwner(t *testing.T) {
+func TestMarkSeenMarkersOnlyMoveForwardAndStayWithTheirOwner(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	owner, stranger := f.user(t, "news-owner@example.test"), f.user(t, "news-stranger@example.test")
-	profile := f.profile(t, owner, "Mine")
+	profile, other := f.profile(t, owner, "Mine"), f.profile(t, owner, "Other")
+	oldest := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Millisecond)
+	recent := time.Now().UTC().Add(time.Hour * -1 / 2).Truncate(time.Millisecond)
+	behind := f.subscribe(t, profile, alpha, "behind", "Behind")
+	ahead := f.subscribe(t, profile, alpha, "ahead", "Ahead")
+	elsewhere := f.subscribe(t, other, alpha, "elsewhere", "Elsewhere")
+	f.lookedAt(t, behind, oldest)
+	f.lookedAt(t, ahead, time.Now().Add(time.Hour))
+	f.lookedAt(t, elsewhere, oldest)
+	aheadStamp := f.seenAt(t, ahead)
+
 	first := f.news(t, owner, profile)
-	marker := f.marker(t, profile)
-	if marker == "" {
-		t.Fatal("the first look did not set the marker")
+	if err := f.service.MarkSeen(owner.Id, profile.Id, "2001-01-01 00:00:00.000Z", ""); err != nil || f.seenAt(t, behind) != stored(oldest) {
+		t.Fatalf("the marker moved backwards: %v %s", err, f.seenAt(t, behind))
 	}
-	if err := f.service.MarkSeen(owner.Id, profile.Id, "2001-01-01 00:00:00.000Z", ""); err != nil || f.marker(t, profile) != marker {
-		t.Fatalf("the marker moved backwards: %v %s -> %s", err, marker, f.marker(t, profile))
+	if err := f.service.MarkSeen(owner.Id, profile.Id, stored(recent), ""); err != nil {
+		t.Fatal(err)
 	}
-	later := stored(time.Now().Add(30 * time.Second))
-	if err := f.service.MarkSeen(owner.Id, profile.Id, later, ""); err != nil || f.marker(t, profile) != later {
-		t.Fatalf("the marker did not move forward: %v %s", err, f.marker(t, profile))
+	if got := f.seenAt(t, behind); got != stored(recent) {
+		t.Fatalf("the marker did not move forward: %s", got)
+	}
+	if got := f.seenAt(t, ahead); got != aheadStamp {
+		t.Fatalf("a marker ahead of the date moved back: %s want %s", got, aheadStamp)
+	}
+	if got := f.seenAt(t, elsewhere); got != stored(oldest) {
+		t.Fatalf("a mark of one profile moved another's subscription: %s", got)
 	}
 	for name, test := range map[string]struct {
 		user, profile, asOf, channel string
 		status                       int
 		code                         string
 	}{
-		"another account":      {stranger.Id, profile.Id, first.AsOf, "", http.StatusNotFound, apierr.CodeNotFound},
-		"invalid date":         {owner.Id, profile.Id, "yesterday", "", http.StatusBadRequest, apierr.CodeInvalidRequest},
-		"empty date":           {owner.Id, profile.Id, "", "", http.StatusBadRequest, apierr.CodeInvalidRequest},
-		"future date":          {owner.Id, profile.Id, "2999-01-01 00:00:00.000Z", "", http.StatusBadRequest, apierr.CodeInvalidRequest},
-		"unknown profile":      {owner.Id, "missing", first.AsOf, "", http.StatusNotFound, apierr.CodeNotFound},
-		"channel not followed": {owner.Id, profile.Id, first.AsOf, "missing", http.StatusNotFound, apierr.CodeNotFound},
+		"another account":            {stranger.Id, profile.Id, first.AsOf, "", http.StatusNotFound, apierr.CodeNotFound},
+		"invalid date":               {owner.Id, profile.Id, "yesterday", "", http.StatusBadRequest, apierr.CodeInvalidRequest},
+		"empty date":                 {owner.Id, profile.Id, "", "", http.StatusBadRequest, apierr.CodeInvalidRequest},
+		"future date":                {owner.Id, profile.Id, "2999-01-01 00:00:00.000Z", "", http.StatusBadRequest, apierr.CodeInvalidRequest},
+		"unknown profile":            {owner.Id, "missing", first.AsOf, "", http.StatusNotFound, apierr.CodeNotFound},
+		"channel not followed":       {owner.Id, profile.Id, first.AsOf, "missing", http.StatusNotFound, apierr.CodeNotFound},
+		"channel of another profile": {owner.Id, profile.Id, first.AsOf, f.channelOf(t, elsewhere).Id, http.StatusNotFound, apierr.CodeNotFound},
 	} {
 		err := f.service.MarkSeen(test.user, test.profile, test.asOf, test.channel)
 		if err == nil {

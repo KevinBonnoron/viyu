@@ -23,7 +23,7 @@ func (a *Analysis) analyseChannel(ctx context.Context, channel *core.Record, inU
 	if !ok {
 		return
 	}
-	status, deferred, err := a.catalogs.Ensure(key)
+	status, deferred, err := a.catalogs.Ensure(key, false)
 	if err != nil {
 		if ctx.Err() == nil {
 			logging.Of(a.app).Warn("Failed to discover a channel catalog", "channel", id, "error", err)
@@ -33,7 +33,7 @@ func (a *Analysis) analyseChannel(ctx context.Context, channel *core.Record, inU
 	if deferred {
 		a.deferred.add(id)
 	}
-	a.infer(ctx, channel, key, status == Complete)
+	a.infer(ctx, channel, status == Complete)
 }
 
 // settleMark records that the worker is done with a channel, or that it has to come back.
@@ -47,31 +47,20 @@ func (a *Analysis) settleMark(id string) {
 
 // infer reads the stored catalog of a channel, infers its series, completes them with what the thumbnails
 // and the videos' own pages give (as jobs: what is not done yet shows next time) and stores them.
-// catalogComplete says whether the catalog is whole, which is what lets a series disappear from storage. It
-// is also what lets the collections the channel made count: they were read with the last complete listing,
-// and they name series (in their own order) that take their videos away from inference.
-func (a *Analysis) infer(ctx context.Context, channel *core.Record, key CatalogKey, catalogComplete bool) {
-	row, err := a.catalogs.row(a.app, key)
-	if err != nil || row == nil {
-		return
-	}
-	records, err := a.catalogs.records(row)
+// catalogComplete says whether the catalog is whole, which is what lets a series disappear from storage.
+func (a *Analysis) infer(ctx context.Context, channel *core.Record, catalogComplete bool) {
+	records, err := a.catalogs.records(channel.Id)
 	if err != nil {
 		logging.Of(a.app).Warn("Failed to read a channel catalog", "channel", channel.Id, "error", err)
 		return
 	}
-	videos := a.store.VideosOf(records)
-	var named []series.Series
-	if catalogComplete {
-		named, videos = series.FromCollections(videos, collectionsOf(row))
-	}
-	list := a.parser.Infer(videos, nil)
+	list := a.parser.Infer(a.store.VideosOf(records), nil)
 	a.applyThumbnails(channel.Id, list)
 	a.requestPublications(channel.Id, list, records)
 	if ctx.Err() != nil {
 		return
 	}
-	if err := a.series.Save(channel.Id, catalogComplete, series.Merge(named, list)); err != nil {
+	if err := a.series.Save(channel.Id, catalogComplete, list); err != nil {
 		logging.Of(a.app).Warn("Failed to store series", "channel", channel.Id, "error", err)
 	}
 }

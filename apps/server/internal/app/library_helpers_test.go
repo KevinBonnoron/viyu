@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/testutil"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/ytdlp"
@@ -149,19 +151,23 @@ func libLink(t *testing.T, app core.App, profile *core.Record, name string, subs
 	return creator.Id
 }
 
-// libFresh gives a channel a listing that stays current for a long time.
+// libFresh gives a channel metadata that stays current for a day.
 func libFresh(t *testing.T, app core.App, channel *core.Record) {
 	t.Helper()
-	channel.Set("expires_at", "2099-01-01 00:00:00.000Z")
+	synced := catalog.SyncedOf(channel)
+	synced.MetadataAt = types.NowDateTime()
+	catalog.SetSynced(channel, synced)
 	if err := app.Save(channel); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// libExpire makes a channel's listing stale.
+// libExpire makes a channel's metadata stale.
 func libExpire(t *testing.T, app core.App, channel *core.Record) {
 	t.Helper()
-	channel.Set("expires_at", time.Now().Add(-time.Hour))
+	synced := catalog.SyncedOf(channel)
+	synced.MetadataAt = types.NowDateTime().Add(-48 * time.Hour)
+	catalog.SetSynced(channel, synced)
 	if err := app.Save(channel); err != nil {
 		t.Fatal(err)
 	}

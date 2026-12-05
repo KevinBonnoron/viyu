@@ -15,36 +15,81 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/ytdlp"
 )
 
-func catalogStatus(t *testing.T, c *Catalogs, channel string) Sync {
+// ensure starts what is due for the catalog of key, the way a read of the channel page does, and says where
+// it stands.
+func ensure(t *testing.T, c *Catalogs, key CatalogKey, retry bool) Status {
 	t.Helper()
-	stored, err := c.Stored(alpha, channel)
+	status, _, err := c.Ensure(key, retry)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return stored.Sync
+	return status
 }
 
-func storedStatusRow(t *testing.T, w *syncWorld, channel string) Status {
+// catalogStatus is where the public catalog of a stored channel of alpha stands.
+func catalogStatus(t *testing.T, c *Catalogs, channel string) Sync {
 	t.Helper()
-	row, err := w.app.FindFirstRecordByFilter("channel_catalogs", "platform = {:p} && platform_id = {:id}", dbx.Params{"p": alpha, "id": channel})
+	record, err := c.store.FindChannel(alpha, channel)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Status(row.GetString("status"))
+	states, err := c.states([]*core.Record{record})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return states[record.Id].Sync
+}
+
+// storedVideos lists the public catalog of a stored channel of alpha, as clients read it.
+func storedVideos(t *testing.T, c *Catalogs, channel string) []platform.Video {
+	t.Helper()
+	record, err := c.store.FindChannel(alpha, channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, err := c.records(record.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.store.VideosOf(records)
+}
+
+// jobRow is the job of the listing of a channel of alpha.
+func jobRow(t *testing.T, w *syncWorld, channel string) *core.Record {
+	t.Helper()
+	record, err := w.store.FindChannel(alpha, channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := w.app.FindRecordsByFilter("jobs", "kind = 'channel_listing' && key = {:key}", "", 0, 0, dbx.Params{"key": record.Id})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("jobs of %s: %v %v", channel, rows, err)
+	}
+	return rows[0]
+}
+
+// storedStatusRow is the status of the job of a channel's listing, as the API names it.
+func storedStatusRow(t *testing.T, w *syncWorld, channel string) Status {
+	t.Helper()
+	if status := jobRow(t, w, channel).GetString("status"); status != jobFailed {
+		return Status(status)
+	}
+	return Failed
 }
 
 // A public catalog is written in batches (one transaction each), shows what is loaded while it loads, and
-// swaps generations only when the new listing is whole.
-func TestPublicCatalogIsPersistedInBatchesAndSwapsGenerations(t *testing.T) {
+// delists the videos a complete listing did not see only when it completes.
+func TestPublicCatalogIsPersistedInBatchesAndDelistsOnCompletion(t *testing.T) {
 	t.Parallel()
 	w := newSyncWorld(t)
 	c := w.catalogs(CatalogOptions{})
 	var transactions []core.App
-	w.app.OnRecordCreate("channel_catalog_entries").BindFunc(func(e *core.RecordEvent) error {
+	w.app.OnRecordCreate("videos").BindFunc(func(e *core.RecordEvent) error {
 		if !slices.Contains(transactions, e.App) {
 			transactions = append(transactions, e.App)
 		}
@@ -74,9 +119,8 @@ func TestPublicCatalogIsPersistedInBatchesAndSwapsGenerations(t *testing.T) {
 		}
 		return nil
 	}
-	first, err := c.Snapshot(publicKey("@chan"), SnapshotOptions{})
-	if err != nil || !unfinished(first.Sync.Status) {
-		t.Fatalf("first read: %+v %v", first, err)
+	if status := ensure(t, c, publicKey("@chan"), false); !unfinished(status) {
+		t.Fatalf("first read: %s", status)
 	}
 	<-reached[1]
 	loading := catalogStatus(t, c, "chan")
@@ -85,9 +129,7 @@ func TestPublicCatalogIsPersistedInBatchesAndSwapsGenerations(t *testing.T) {
 	}
 	// Polling never starts another extraction.
 	for range 3 {
-		if _, err := c.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-			t.Fatal(err)
-		}
+		ensure(t, c, publicKey("chan"), false)
 	}
 	close(release[1])
 	if entry := waitCatalog(t, c, publicKey("chan")); entry.Status != Complete {
@@ -101,26 +143,29 @@ func TestPublicCatalogIsPersistedInBatchesAndSwapsGenerations(t *testing.T) {
 	if len(transactions) != 4 {
 		t.Fatalf("entries written in %d transactions", len(transactions))
 	}
-	snapshot, err := c.Snapshot(publicKey("chan"), SnapshotOptions{})
-	if err != nil || snapshot.Channel == nil || snapshot.Channel.Name != "Channel chan" || len(snapshot.Videos) != 30 || snapshot.Sync.Loaded != 250 {
-		t.Fatalf("snapshot: %+v %v", snapshot.Sync, err)
+	channel := findChannel(t, w, "chan")
+	if info := catalog.ChannelOf(channel); info == nil || info.Name != "Channel chan" {
+		t.Fatalf("channel: %+v", info)
 	}
-	for _, v := range snapshot.Videos {
-		if v.RecordID == "" || v.ChannelRecordID != snapshot.Channel.RecordID || v.Source != "" {
+	videos := storedVideos(t, c, "chan")
+	if len(videos) != 250 {
+		t.Fatalf("%d videos in the catalog", len(videos))
+	}
+	for _, v := range videos {
+		if v.RecordID == "" || v.ChannelRecordID != channel.Id || v.Source != "" {
 			t.Fatalf("video not stored as a public video of the channel: %+v", v)
 		}
 	}
 
-	// A catalog that grew old is pending and synchronized again; the old generation stays until the new
-	// listing is whole, so the catalog never shrinks while it loads.
+	// A catalog that grew old is pending and synchronized again; the videos stay until the new listing is
+	// whole, so the catalog never shrinks while it loads.
 	w.clock.advance(25 * time.Hour)
 	stale := catalogStatus(t, c, "chan")
 	if stale.Status != Pending || stale.Loaded != 250 {
 		t.Fatalf("stale catalog: %+v", stale)
 	}
-	reload, err := c.Snapshot(publicKey("chan"), SnapshotOptions{})
-	if err != nil || !unfinished(reload.Sync.Status) || reload.Sync.Loaded != 250 {
-		t.Fatalf("stale snapshot: %+v %v", reload.Sync, err)
+	if status := ensure(t, c, publicKey("chan"), false); !unfinished(status) {
+		t.Fatalf("stale read: %s", status)
 	}
 	<-reached[2]
 	midway := catalogStatus(t, c, "chan")
@@ -134,7 +179,10 @@ func TestPublicCatalogIsPersistedInBatchesAndSwapsGenerations(t *testing.T) {
 		t.Fatalf("after the second listing: %+v runs=%d", shrunk, w.syncer.calls.Load())
 	}
 	if videos, err := w.app.CountRecords("videos"); err != nil || videos != 250 {
-		t.Fatalf("dropping entries must not delete videos: %d %v", videos, err)
+		t.Fatalf("delisting videos must not delete them: %d %v", videos, err)
+	}
+	if delisted, err := w.app.CountRecords("videos", dbx.NewExp("delisted_at != ''")); err != nil || delisted != 50 {
+		t.Fatalf("the videos the second listing did not see are delisted: %d %v", delisted, err)
 	}
 }
 
@@ -157,9 +205,8 @@ func TestCatalogFailureIsRetriedAfterABackoffAndStaysPending(t *testing.T) {
 		}
 		return nil
 	}
-	snapshot, err := c.Snapshot(publicKey("chan"), SnapshotOptions{})
-	if err != nil || !unfinished(snapshot.Sync.Status) {
-		t.Fatalf("%+v %v", snapshot.Sync, err)
+	if status := ensure(t, c, publicKey("chan"), false); !unfinished(status) {
+		t.Fatalf("first read: %s", status)
 	}
 	key := publicKey("chan")
 	waitUntil(t, "the catalog to fail once", func() bool { e, _ := c.queue.Get(key); return e.Failures == 1 })
@@ -169,12 +216,16 @@ func TestCatalogFailureIsRetriedAfterABackoffAndStaysPending(t *testing.T) {
 	}
 	// The listing's first page (30) and the five streamed videos are kept: partial results do not vanish.
 	// The failure is not reported: the catalog is pending until its retry.
-	if pending := catalogStatus(t, c, "chan"); pending.Status != Pending || pending.Loaded != 35 || storedStatusRow(t, w, "chan") != Failed {
-		t.Fatalf("failed: %+v stored=%s", pending, storedStatusRow(t, w, "chan"))
+	if pending := catalogStatus(t, c, "chan"); pending.Status != Pending || pending.Loaded != 35 {
+		t.Fatalf("failed: %+v", pending)
+	}
+	waitUntil(t, "the failure to be stored", func() bool { return jobRow(t, w, "chan").GetString("error") == "catalog" })
+	if row := jobRow(t, w, "chan"); row.GetString("status") != jobPending || row.GetString("error") != "catalog" || row.GetDateTime("run_after").IsZero() {
+		t.Fatalf("the failure is not stored on the job: %s %s", row.GetString("status"), row.GetString("error"))
 	}
 	for range 3 {
-		if again, _ := c.Snapshot(key, SnapshotOptions{}); again.Sync.Status != Pending {
-			t.Fatalf("polling reported a failure: %+v", again.Sync)
+		if status := ensure(t, c, key, false); status != Pending {
+			t.Fatalf("polling reported a failure: %s", status)
 		}
 	}
 	poke(c.queue)
@@ -193,8 +244,8 @@ func TestCatalogFailureIsRetriedAfterABackoffAndStaysPending(t *testing.T) {
 	}
 	// A complete catalog is served from storage by a restarted process, whose queue knows nothing of it.
 	again := w.catalogs(CatalogOptions{})
-	if got, err := again.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil || got.Sync.Status != Complete || w.syncer.calls.Load() != 2 {
-		t.Fatalf("complete catalog was synchronized again: %+v %v", got.Sync, err)
+	if status := ensure(t, again, publicKey("chan"), false); status != Complete || w.syncer.calls.Load() != 2 {
+		t.Fatalf("complete catalog was synchronized again: %s", status)
 	}
 }
 
@@ -211,21 +262,19 @@ func TestStoredCatalogFailureIsPendingAndTriedAgainAfterARestart(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := c.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, c, publicKey("chan"), false)
 	waitUntil(t, "the catalog to fail once", func() bool { e, _ := c.queue.Get(publicKey("chan")); return e.Failures == 1 })
-	if storedStatusRow(t, w, "chan") != Failed {
-		t.Fatalf("stored: %s", storedStatusRow(t, w, "chan"))
+	waitUntil(t, "the failure to be stored", func() bool { return jobRow(t, w, "chan").GetString("error") == "catalog" })
+	if row := jobRow(t, w, "chan"); row.GetString("status") != jobPending || row.GetString("error") != "catalog" || row.GetInt("attempts") != 1 || row.GetDateTime("run_after").IsZero() {
+		t.Fatalf("stored: %s %s %d", row.GetString("status"), row.GetString("error"), row.GetInt("attempts"))
 	}
 	fail.Store(false)
 	restarted := w.catalogs(CatalogOptions{})
 	if sync := catalogStatus(t, restarted, "chan"); sync.Status != Pending {
 		t.Fatalf("a stored failure was reported: %+v", sync)
 	}
-	got, err := restarted.Snapshot(publicKey("chan"), SnapshotOptions{})
-	if err != nil || !unfinished(got.Sync.Status) {
-		t.Fatalf("restart: %+v %v", got.Sync, err)
+	if status := ensure(t, restarted, publicKey("chan"), false); !unfinished(status) {
+		t.Fatalf("restart: %s", status)
 	}
 	if entry := waitCatalog(t, restarted, publicKey("chan")); entry.Status != Complete {
 		t.Fatalf("after the restart: %+v", entry)
@@ -241,9 +290,7 @@ func TestPermanentCatalogFailureIsNotRetriedNorReported(t *testing.T) {
 		return fmt.Errorf("list: %w", apierr.RequestFailed().WithCause(&ytdlp.Error{Stderr: "ERROR: [youtube:tab] This channel does not exist."}))
 	}
 	key := publicKey("chan")
-	if _, err := c.Snapshot(key, SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, c, key, false)
 	entry := waitCatalog(t, c, key)
 	if entry.Status != Failed || entry.Code != "unavailable" || !entry.RetryAt.IsZero() {
 		t.Fatalf("job: %+v", entry)
@@ -251,23 +298,21 @@ func TestPermanentCatalogFailureIsNotRetriedNorReported(t *testing.T) {
 	if sync := catalogStatus(t, c, "chan"); sync.Status != Complete {
 		t.Fatalf("a permanent failure was reported: %+v", sync)
 	}
-	if status, deferred, err := c.Ensure(key); err != nil || deferred || status != Failed {
+	if status, deferred, err := c.Ensure(key, false); err != nil || deferred || status != Failed {
 		t.Fatalf("ensure: %v %v %v", status, deferred, err)
 	}
 	w.clock.advance(48 * time.Hour)
 	poke(c.queue)
 	for range 3 {
-		if again, err := c.Snapshot(key, SnapshotOptions{}); err != nil || again.Sync.Status != Complete {
-			t.Fatalf("polling: %+v %v", again.Sync, err)
+		if status := ensure(t, c, key, false); status != Failed {
+			t.Fatalf("polling: %s", status)
 		}
 	}
 	if runs := w.syncer.calls.Load(); runs != 1 {
 		t.Fatalf("a permanent failure was retried: %d runs", runs)
 	}
 	// Only an explicit request starts it again.
-	if _, err := c.Snapshot(key, SnapshotOptions{Retry: true}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, c, key, true)
 	waitUntil(t, "the explicit retry", func() bool { return w.syncer.calls.Load() == 2 })
 }
 
@@ -276,12 +321,10 @@ func TestCatalogChannelIDsAreCanonical(t *testing.T) {
 	w := newSyncWorld(t)
 	c := w.catalogs(CatalogOptions{})
 	for _, id := range []string{"@chan", "chan", "@chan"} {
-		if _, err := c.Snapshot(publicKey(id), SnapshotOptions{}); err != nil {
-			t.Fatal(err)
-		}
+		ensure(t, c, publicKey(id), false)
 	}
 	waitCatalog(t, c, publicKey("chan"))
-	if rows, err := w.app.CountRecords("channel_catalogs"); err != nil || rows != 1 {
+	if rows, err := w.app.CountRecords("jobs"); err != nil || rows != 1 {
 		t.Fatalf("one channel, %d catalogs (%v)", rows, err)
 	}
 	if runs := w.syncer.calls.Load(); runs != 1 {
@@ -299,9 +342,7 @@ func TestRateLimitedCatalogIsRetriedAfterThePause(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := c.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, c, publicKey("chan"), false)
 	entry := waitCatalog(t, c, publicKey("chan"))
 	if entry.Status != Complete || entry.Attempts != 3 {
 		t.Fatalf("job: %+v", entry)
@@ -311,9 +352,7 @@ func TestRateLimitedCatalogIsRetriedAfterThePause(t *testing.T) {
 	w.syncer.run = func(context.Context, int, platform.Channel, string, func(platform.Video) error) error {
 		return &ytdlp.Error{Kind: ytdlp.KindRateLimited}
 	}
-	if _, err := c.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, c, publicKey("chan"), false)
 	// Out of attempts, a catalog that is still rate limited is not given up: it sleeps and is tried again.
 	waitUntil(t, "the exhausted catalog to sleep", func() bool { e, _ := c.queue.Get(publicKey("chan")); return e.Failures == 1 })
 	if entry, _ := c.queue.Get(publicKey("chan")); entry.Status != Pending || entry.Code != "rate_limited" || entry.Attempts != 3 || entry.RetryAt.IsZero() {
@@ -327,12 +366,12 @@ func TestPlatformWithoutCatalogSyncIsRefusedNotFailed(t *testing.T) {
 	t.Parallel()
 	w := newSyncWorld(t)
 	c := w.catalogs(CatalogOptions{})
-	_, err := c.Snapshot(CatalogKey{Platform: gamma, ChannelID: "streamer"}, SnapshotOptions{})
+	_, _, err := c.Ensure(CatalogKey{Platform: gamma, ChannelID: "streamer"}, false)
 	var invalid *apierr.Error
 	if !errors.As(err, &invalid) || invalid.Code != apierr.CodeInvalidSourceArg {
 		t.Fatalf("a platform without catalog sync was accepted: %v", err)
 	}
-	if _, err := c.Snapshot(CatalogKey{Platform: "unknown", ChannelID: "x"}, SnapshotOptions{}); err == nil {
+	if _, _, err := c.Ensure(CatalogKey{Platform: "unknown", ChannelID: "x"}, false); err == nil {
 		t.Fatal("an unknown platform was accepted")
 	}
 	channel := w.channel(t, gamma, "streamer", "Streamer", "")
@@ -352,20 +391,16 @@ func TestCatalogQueueIsBoundedAndShutdownJoinsPendingWork(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	// A refusal is a deferral, which the background analysis asks again once a job finished.
 	for _, id := range []string{"one", "two", "three", "four", "five"} {
-		snapshot, err := c.Snapshot(publicKey(id), SnapshotOptions{})
+		status, deferred, err := c.Ensure(publicKey(id), false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		refused := id == "four" || id == "five"
-		if refused != (snapshot.Sync.Status == Failed) {
-			t.Fatalf("%s: unbounded pending work accepted or refused too early: %+v", id, snapshot.Sync)
+		if refused != deferred || status != Pending {
+			t.Fatalf("%s: unbounded pending work accepted or refused too early: %s deferred=%v", id, status, deferred)
 		}
-	}
-	// The same refusal, seen by the background analysis, is a deferral and not a failure.
-	status, deferred, err := c.Ensure(publicKey("six"))
-	if err != nil || !deferred || status != Pending {
-		t.Fatalf("ensure on a full queue: %v %v %v", status, deferred, err)
 	}
 	receive(t, started, "the first synchronization")
 	if running := c.queue.Counts(nil).Running; running != 1 {
@@ -377,7 +412,7 @@ func TestCatalogQueueIsBoundedAndShutdownJoinsPendingWork(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() { w.group.Stop(); close(stopped) }()
 	receive(t, stopped, "shutdown to join the running and queued jobs")
-	if complete, err := w.app.CountRecords("channel_catalogs", dbx.HashExp{"status": string(Complete)}); err != nil || complete != 0 {
+	if complete, err := w.app.CountRecords("jobs", dbx.HashExp{"status": jobComplete}); err != nil || complete != 0 {
 		t.Fatalf("a cancelled catalog was marked complete: %d %v", complete, err)
 	}
 }
@@ -399,16 +434,10 @@ func secretOf(t *testing.T, cookieFile string) string {
 	return strings.TrimSpace(string(data))
 }
 
-func connectedVideos(t *testing.T, c *Catalogs, key CatalogKey) Catalog {
-	t.Helper()
-	snapshot, err := c.Snapshot(key, SnapshotOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return snapshot.Catalog
-}
-
-func TestConnectedCatalogsAreIsolatedAndMemoryOnly(t *testing.T) {
+// A session lists a channel with its own cookie jar and what it finds is stored with the other videos: public,
+// in the channel's catalog, and nothing the session did not list is delisted. A video the public listing
+// delisted stays delisted, whatever a session lists. There is no job row for it.
+func TestConnectedListingsStoreTheirVideosPubliclyWithoutDelisting(t *testing.T) {
 	t.Parallel()
 	w := newSyncWorld(t)
 	c := w.catalogs(CatalogOptions{})
@@ -425,6 +454,14 @@ func TestConnectedCatalogsAreIsolatedAndMemoryOnly(t *testing.T) {
 		}
 		return nil
 	}
+	// The public catalog holds a video no session lists, and the public listing delisted another one.
+	w.video(t, platform.Video{ID: "old-1", Platform: alpha, ChannelID: "chan", ChannelName: "Channel chan", Title: "Old"})
+	hidden := w.video(t, platform.Video{ID: "first-2", Platform: alpha, ChannelID: "chan", ChannelName: "Channel chan", Title: "Members only"})
+	hidden.Set("delisted_at", time.Now())
+	if err := w.app.Save(hidden); err != nil {
+		t.Fatal(err)
+	}
+
 	a, b := w.user(t), w.user(t)
 	connect(t, w, a.Id, "first")
 	connect(t, w, b.Id, "other")
@@ -437,44 +474,42 @@ func TestConnectedCatalogsAreIsolatedAndMemoryOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, key := range []CatalogKey{keyA, keyB} {
-		if snapshot := connectedVideos(t, c, key); !unfinished(snapshot.Sync.Status) {
-			t.Fatalf("first read: %+v", snapshot.Sync)
+		if status := ensure(t, c, key, false); !unfinished(status) {
+			t.Fatalf("first read: %s", status)
 		}
 	}
-	waitCatalog(t, c, mustResolve(t, c, keyA))
-	waitCatalog(t, c, mustResolve(t, c, keyB))
-	for key, prefix := range map[CatalogKey]string{keyA: "first", keyB: "other"} {
-		snapshot := connectedVideos(t, c, key)
-		if snapshot.Sync.Status != Complete || len(snapshot.Videos) != 3 || snapshot.Channel == nil || snapshot.Channel.RecordID == "" {
-			t.Fatalf("connected snapshot: %+v", snapshot.Sync)
-		}
-		for _, v := range snapshot.Videos {
-			if !strings.HasPrefix(v.ID, prefix+"-") || v.Source != alpha || v.RecordID == "" || v.ChannelRecordID == "" {
-				t.Fatalf("one account saw another's video, or one that is not addressable: %+v", v)
-			}
+	for _, key := range []CatalogKey{keyA, keyB} {
+		if entry := waitCatalog(t, c, mustResolve(t, c, key)); entry.Status != Complete {
+			t.Fatalf("job: %+v", entry)
 		}
 	}
-	// Connected results are stored like any video, owned by the account, and never become a public catalog.
-	owned, err := w.store.FindVideo(alpha, "first-1")
-	if err != nil || !slices.Equal(owned.GetStringSlice("owners"), []string{a.Id}) {
-		t.Fatalf("connected video: %v %v", owned, err)
-	}
-	if count, err := w.app.CountRecords("channel_catalogs"); err != nil || count != 0 {
-		t.Fatalf("a connected catalog persisted as public: %d %v", count, err)
-	}
-	// The public catalog of the same channel holds none of what a session listed.
-	if _, err := c.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	waitCatalog(t, c, publicKey("chan"))
-	public, err := c.Stored(alpha, "chan")
-	if err != nil || len(public.Videos) != 3 {
-		t.Fatalf("public catalog: %+v %v", public.Sync, err)
-	}
-	for _, v := range public.Videos {
-		if !strings.HasPrefix(v.ID, "pub-") || v.Source != "" {
-			t.Fatalf("public catalog inherited connected results: %+v", v)
+	for _, id := range []string{"first-1", "first-3", "other-1", "other-3", "old-1"} {
+		record, err := w.store.FindVideo(alpha, id)
+		if err != nil || record.GetString("delisted_at") != "" || record.GetString("channel") == "" {
+			t.Fatalf("%s: %v %v", id, record, err)
 		}
+	}
+	if record, err := w.store.FindVideo(alpha, "first-2"); err != nil || record.GetString("delisted_at") == "" {
+		t.Fatalf("a connected listing relisted a video the public listing delisted: %v %v", record, err)
+	}
+	if count, err := w.app.CountRecords("jobs"); err != nil || count != 0 {
+		t.Fatalf("a connected listing left a job row: %d %v", count, err)
+	}
+	// Everyone reads the same catalog: what the sessions listed and what was there before.
+	if videos := storedVideos(t, c, "chan"); len(videos) != 6 {
+		t.Fatalf("the catalog holds %d videos, want the 6 that are listed", len(videos))
+	}
+	if sync := catalogStatus(t, c, "chan"); sync.Status != Pending {
+		t.Fatalf("a connected listing dated the public listing: %+v", sync)
+	}
+	// A listing is current for a while: asking again does not run it again.
+	runs := w.syncer.calls.Load()
+	if status := ensure(t, c, keyA, false); status != Complete || w.syncer.calls.Load() != runs {
+		t.Fatalf("a current connected listing ran again: %s %d", status, w.syncer.calls.Load())
+	}
+	w.clock.advance(time.Hour)
+	if status := ensure(t, c, keyA, false); !unfinished(status) {
+		t.Fatalf("an old connected listing was not run again: %s", status)
 	}
 }
 
@@ -487,7 +522,7 @@ func mustResolve(t *testing.T, c *Catalogs, key CatalogKey) CatalogKey {
 	return resolved
 }
 
-func TestConnectedCatalogIsBoundToTheConnectionRevision(t *testing.T) {
+func TestConnectedListingIsBoundToTheConnectionRevision(t *testing.T) {
 	t.Parallel()
 	w := newSyncWorld(t)
 	c := w.catalogs(CatalogOptions{})
@@ -506,36 +541,36 @@ func TestConnectedCatalogIsBoundToTheConnectionRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connectedVideos(t, c, old)
+	ensure(t, c, old, false)
 	waitCatalog(t, c, old)
 	if err := c.ScopeCurrent(old); err != nil {
 		t.Fatal(err)
 	}
-	// Reconnecting always makes a new connection: what the previous session listed is neither served nor kept.
+	// Reconnecting always makes a new connection: what the previous session listed stays stored, but that
+	// session cannot list again.
 	connect(t, w, user.Id, "second")
 	var invalid *apierr.Error
 	if err := c.ScopeCurrent(old); !errors.As(err, &invalid) || invalid.Code != apierr.CodeSessionInvalid {
 		t.Fatalf("the replaced connection is still current: %v", err)
 	}
+	runs := w.syncer.calls.Load()
+	w.clock.advance(time.Hour)
+	ensure(t, c, old, false)
+	if entry := waitCatalog(t, c, old); entry.Status != Failed || w.syncer.calls.Load() != runs {
+		t.Fatalf("the replaced connection listed again: %+v %d", entry, w.syncer.calls.Load())
+	}
 	fresh, err := c.ConnectedKey(user.Id, alpha, "chan")
 	if err != nil || fresh.Revision == old.Revision {
 		t.Fatalf("revision did not change: %v %v", fresh, err)
 	}
-	if snapshot := connectedVideos(t, c, fresh); !unfinished(snapshot.Sync.Status) || slices.ContainsFunc(snapshot.Videos, func(v platform.Video) bool { return strings.HasPrefix(v.ID, "first-") }) {
-		t.Fatalf("reconnect reused the previous authorization's catalog: %+v", snapshot.Sync)
+	if status := ensure(t, c, fresh, false); !unfinished(status) {
+		t.Fatalf("reconnect reused the previous authorization's listing: %s", status)
 	}
 	waitCatalog(t, c, fresh)
-	snapshot := connectedVideos(t, c, fresh)
-	for _, v := range snapshot.Videos {
-		if !strings.HasPrefix(v.ID, "second-") {
-			t.Fatalf("previous connection leaked into reconnected results: %+v", v)
+	for _, id := range []string{"first-1", "second-1", "second-3"} {
+		if _, err := w.store.FindVideo(alpha, id); err != nil {
+			t.Fatalf("%s: %v", id, err)
 		}
-	}
-	c.mu.Lock()
-	kept := len(c.connected)
-	c.mu.Unlock()
-	if kept != 1 {
-		t.Fatalf("the catalog of the replaced connection was kept: %d", kept)
 	}
 	if err := w.sources.Disconnect(user.Id, alpha); err != nil {
 		t.Fatal(err)
@@ -564,7 +599,7 @@ func TestConnectedJobIsCancelledWhenItsConnectionEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	connectedVideos(t, c, key)
+	ensure(t, c, key, false)
 	path := receive(t, jar, "the connected listing")
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the job's jar: %v %v", info, err)
@@ -581,12 +616,6 @@ func TestConnectedJobIsCancelledWhenItsConnectionEnds(t *testing.T) {
 	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the jar outlived the job: %v", err)
 	}
-	c.mu.Lock()
-	kept := len(c.connected)
-	c.mu.Unlock()
-	if kept != 0 {
-		t.Fatalf("a catalog of an ended connection stays in memory: %d", kept)
-	}
 }
 
 // unfinished tells whether a synchronization has started and not ended: right after a start, a read finds it
@@ -599,22 +628,5 @@ func (w *syncWorld) withoutFirstPage() {
 	w.list.fakePlatform.listing = func(_ context.Context, id string, _ int) (platform.Channel, []platform.Video, error) {
 		canonical := strings.TrimPrefix(id, "@")
 		return platform.Channel{ID: canonical, Platform: alpha, Name: "Channel " + canonical}, nil, nil
-	}
-}
-
-func TestPageVideosOrdersBeforePagingAndSearch(t *testing.T) {
-	videos := make([]platform.Video, 65)
-	for i := range videos {
-		videos[i] = platform.Video{
-			ID:        fmt.Sprintf("video-%02d", i),
-			Title:     "Été",
-			Published: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i).Format(platform.DayLayout),
-		}
-	}
-	first, total := PageVideos(videos, 1, 30, "ete", true)
-	second, _ := PageVideos(videos, 2, 30, "ete", true)
-	newest, _ := PageVideos(videos, 1, 30, "", false)
-	if total != 65 || first[0].ID != "video-00" || second[0].ID != "video-30" || newest[0].ID != "video-64" {
-		t.Fatalf("incorrect ordered pages: first=%s second=%s newest=%s total=%d", first[0].ID, second[0].ID, newest[0].ID, total)
 	}
 }

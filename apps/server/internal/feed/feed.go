@@ -62,8 +62,10 @@ func New(app core.App, store *catalog.Store, accounts *sources.Service, refreshe
 func failed(message string, cause error) *apierr.Error { return apierr.Internal(message, cause) }
 
 // Feed selects up to fifty relevant videos, interleaving channels rather than sorting by date.
-// Searches use public sessions, even for connected accounts. The caller has checked profile ownership.
-func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platform.Video, error) {
+// Searches use public sessions, even for connected accounts. The caller has checked profile ownership and,
+// when collectionID is set, that it is a collection of the profile; it restricts the subscription candidates
+// to that collection's channels, while discovery keeps using the signals of the whole profile.
+func (s *Service) Feed(ctx context.Context, userID, profileID, collectionID string) ([]platform.Video, error) {
 	const message = "Feed generation failed"
 	liked, err := s.likedVideos(profileID)
 	if err != nil {
@@ -74,7 +76,7 @@ func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platfor
 	if err != nil {
 		return nil, failed(message, err)
 	}
-	seeds, candidates, err := s.homeCandidates(ctx, userID, profileID, visibility)
+	seeds, candidates, err := s.homeCandidates(ctx, userID, profileID, collectionID, visibility)
 	if err != nil {
 		return nil, s.gatherError(ctx, err, message)
 	}
@@ -104,15 +106,19 @@ func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platfor
 		if err != nil {
 			return nil, failed(message, err)
 		}
-		// Reload cached ids: deleted rows and videos no longer visible must not escape a search cache.
+		// Reload cached ids: deleted rows must not escape a search cache.
 		for _, record := range records {
-			if catalog.VisibleTo(record, userID) && active[record.GetString("platform")] {
+			if active[record.GetString("platform")] {
 				discovered = append(discovered, record)
 			}
 		}
 	}
 	candidates = append(candidates, s.store.VideosOf(discovered)...)
 	candidates, err = s.visibleFeedVideos(visibility, candidates)
+	if err != nil {
+		return nil, failed(message, err)
+	}
+	streams, err := s.streamIDs(candidates)
 	if err != nil {
 		return nil, failed(message, err)
 	}
@@ -124,7 +130,9 @@ func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platfor
 			continue
 		}
 		seen[v.RecordID] = true
-		ranked = append(ranked, scored{video: v, score: scoreVideo(v, frequency, nil, now) + bonuses[v.RecordID]})
+		video := v
+		video.Live = streams[v.RecordID]
+		ranked = append(ranked, scored{video: video, score: scoreVideo(v, frequency, nil, now) + bonuses[v.RecordID]})
 	}
 	return topFeed(ranked, feedLimit), ctx.Err()
 }
@@ -133,11 +141,11 @@ func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platfor
 // publication date, bounded queries also retrieve videos near that date, and results retain ranking order.
 //
 // An account that hides subscriber-only videos never sees them here, and a video the profile already watched
-// is not suggested again. An anchor that is not stored (or that the account may not see) anchors nothing:
-// the answer is then the generic ranking. The caller has checked that the profile belongs to the account.
+// is not suggested again. An anchor that is not stored anchors nothing: the answer is then the generic
+// ranking. The caller has checked that the profile belongs to the account.
 func (s *Service) Recommendations(ctx context.Context, userID, profileID, anchorVideoRecordID string) ([]platform.Video, error) {
 	const message = "Recommendations failed"
-	anchor, err := s.anchorOf(userID, anchorVideoRecordID)
+	anchor, err := s.anchorOf(anchorVideoRecordID)
 	if err != nil {
 		return nil, failed(message, err)
 	}
@@ -221,17 +229,14 @@ func (s *Service) gatherError(ctx context.Context, err error, message string) er
 	return failed(message, err)
 }
 
-// anchorOf resolves the video recommendations are for; nil when it is not stored or not visible to the account.
-func (s *Service) anchorOf(userID, recordID string) (*anchor, error) {
+// anchorOf resolves the video recommendations are for; nil when it is not stored.
+func (s *Service) anchorOf(recordID string) (*anchor, error) {
 	record, err := s.store.Video(recordID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
-	}
-	if !catalog.VisibleTo(record, userID) {
-		return nil, nil
 	}
 	video := s.store.VideoOf(record)
 	return &anchor{channelRecordID: record.GetString("channel"), tags: video.Tags, published: platform.ParsePublished(video.Published)}, nil
@@ -289,23 +294,23 @@ type recommendationExclusions struct {
 	hideSubscriberOnly  bool
 }
 
-// subscriptionCandidates lists the cached videos of the profile's subscribed channels that the account may
-// see, from the platforms it uses. The channels whose listing is stale are scheduled for a refresh, in one
-// call; nothing else leaves the database.
+// subscriptionCandidates lists the cached videos of the profile's subscribed channels, from the platforms the
+// account uses. The channels whose listing is stale are scheduled for a refresh, in one call; nothing else
+// leaves the database.
 func (s *Service) subscriptionCandidates(ctx context.Context, userID, profileID string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
-	ids, err := s.subscriptionChannelIDs(ctx, userID, profileID)
+	ids, err := s.subscriptionChannelIDs(ctx, userID, profileID, "")
 	if err != nil {
 		return nil, err
 	}
-	return s.cachedVideos(userID, ids, published, exclusions)
+	return s.cachedVideos(ids, published, exclusions)
 }
 
-func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, profileID string) ([]string, error) {
+func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, profileID, collectionID string) ([]string, error) {
 	active, err := s.accounts.Activations(userID)
 	if err != nil {
 		return nil, err
 	}
-	channels, err := s.subscribedChannels(profileID, active)
+	channels, err := s.subscribedChannels(profileID, collectionID, active)
 	if err != nil {
 		return nil, err
 	}
@@ -318,6 +323,27 @@ func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, profileID 
 		ids[i] = channel.Id
 	}
 	return ids, nil
+}
+
+// streamIDs tells which of the videos are stored as a stream in progress (their metadata says so until the
+// live lookup finds the channel over, see live.Service.Reconcile), by record id.
+func (s *Service) streamIDs(videos []platform.Video) (map[string]bool, error) {
+	ids := make([]any, 0, len(videos))
+	for _, video := range videos {
+		ids = append(ids, video.RecordID)
+	}
+	streams := map[string]bool{}
+	for chunk := range slices.Chunk(ids, queryBatch) {
+		var found []string
+		if err := s.app.RecordQuery("videos").Select("videos.id").
+			AndWhere(dbx.In("videos.id", chunk...)).AndWhere(dbx.NewExp(streamVideo)).Column(&found); err != nil {
+			return nil, err
+		}
+		for _, id := range found {
+			streams[id] = true
+		}
+	}
+	return streams, nil
 }
 
 // anchorChannelCandidates lists the cached videos of the anchor's channel when its platform is on.
@@ -339,13 +365,18 @@ func (s *Service) anchorChannelCandidates(userID, channelRecordID string, publis
 	if !active[channel.GetString("platform")] {
 		return nil, nil
 	}
-	return s.cachedVideos(userID, []string{channel.Id}, published, exclusions)
+	return s.cachedVideos([]string{channel.Id}, published, exclusions)
 }
 
 // subscribedChannels loads the channels the profile subscribes to, with IN queries, keeping those of the
-// platforms the account uses.
-func (s *Service) subscribedChannels(profileID string, active map[string]bool) ([]*core.Record, error) {
-	subscriptions, err := s.app.FindRecordsByFilter("subscriptions", "profile = {:profile}", "", 0, 0, dbx.Params{"profile": profileID})
+// platforms the account uses and, when collectionID is set, those of the subscriptions in that collection.
+func (s *Service) subscribedChannels(profileID, collectionID string, active map[string]bool) ([]*core.Record, error) {
+	filter, params := "profile = {:profile}", dbx.Params{"profile": profileID}
+	if collectionID != "" {
+		filter += " && collections.id ?= {:collection}"
+		params["collection"] = collectionID
+	}
+	subscriptions, err := s.app.FindRecordsByFilter("subscriptions", filter, "", 0, 0, params)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +403,8 @@ func (s *Service) subscribedChannels(profileID string, active map[string]bool) (
 	return channels, nil
 }
 
-// scheduleStale hands the channels whose listing expired (or was never fetched) to the refresher.
+// scheduleStale hands the channels whose metadata is not fresh (or was never fetched) to the refresher, which
+// also looks at the freshness of their videos.
 func (s *Service) scheduleStale(channels []*core.Record) {
 	if s.refresher == nil {
 		return
@@ -380,7 +412,7 @@ func (s *Service) scheduleStale(channels []*core.Record) {
 	now := time.Now()
 	var stale []*core.Record
 	for _, channel := range channels {
-		if !channel.GetDateTime("expires_at").Time().After(now) {
+		if !catalog.MetadataFresh(channel, now) {
 			stale = append(stale, channel)
 		}
 	}
@@ -389,13 +421,13 @@ func (s *Service) scheduleStale(channels []*core.Record) {
 	}
 }
 
-// cachedVideos reads the stored videos of the channels (by record id) that the account may see: the public
-// ones and those it owns. Each batch reads the newest videos, or for dated anchors bounded sets on each
-// side of the anchor date. All records are presented with one batch (see catalog.Store.VideosOf).
-func (s *Service) cachedVideos(userID string, channelIDs []string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
+// cachedVideos reads the stored videos of the channels (by record id). Each batch reads the newest videos, or
+// for dated anchors bounded sets on each side of the anchor date. All records are presented with one batch
+// (see catalog.Store.VideosOf).
+func (s *Service) cachedVideos(channelIDs []string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
 	var records []*core.Record
 	for chunk := range slices.Chunk(channelIDs, queryBatch) {
-		params := dbx.Params{"user": userID}
+		params := dbx.Params{}
 		filter := "("
 		for i, id := range chunk {
 			if i > 0 {
@@ -405,8 +437,7 @@ func (s *Service) cachedVideos(userID string, channelIDs []string, published tim
 			filter += "channel = {:" + name + "}"
 			params[name] = id
 		}
-		// The visibility clause is catalog.VisibleTo, in SQL, so the limit counts visible rows only.
-		filter += ") && (owners:length = 0 || owners.id ?= {:user})"
+		filter += ")"
 		if exclusions != nil {
 			// Plain != requires every related profile to differ; ?!= could match another
 			// profile's history and let an already-watched video consume the limit.

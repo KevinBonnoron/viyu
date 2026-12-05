@@ -114,7 +114,6 @@ func fixtureVideos(channel, prefix string, n int) []platform.Video {
 func newSyncWorld(t *testing.T) *syncWorld {
 	t.Helper()
 	app := testutil.NewApp(t)
-	catalog.RegisterHooks(app)
 	syncer := &scriptedCatalog{run: func(context.Context, int, platform.Channel, string, func(platform.Video) error) error { return nil }}
 	list := &syncPlatform{fakePlatform: &fakePlatform{id: alpha, defaultEnabled: true}, syncer: syncer, connector: fakeConnector{}}
 	list.fakePlatform.listing = func(_ context.Context, id string, limit int) (platform.Channel, []platform.Video, error) {

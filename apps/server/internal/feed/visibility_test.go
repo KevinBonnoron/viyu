@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -34,7 +35,7 @@ func TestFeedKeepsEligibleCacheWhenPublicDiscoveryFails(t *testing.T) {
 	}
 	// With no eligible cache, the outage must remain an error rather than a fabricated successful empty feed.
 	f.save("watch_history", map[string]any{"profile": profile.Id, "video": ids["galaxy-available"], "watched": true, "watched_at": time.Now()})
-	if _, err := f.svc.Feed(context.Background(), user.Id, profile.Id); err == nil {
+	if _, err := f.svc.Feed(context.Background(), user.Id, profile.Id, ""); err == nil {
 		t.Fatal("an outage with no eligible cached videos was reported as successful discovery")
 	}
 }
@@ -56,7 +57,7 @@ func TestFeedCancellationDoesNotFallBackToCache(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := f.svc.Feed(ctx, user.Id, profile.Id)
+		_, err := f.svc.Feed(ctx, user.Id, profile.Id, "")
 		result <- err
 	}()
 	select {
@@ -86,7 +87,7 @@ func TestFeedExcludesHiddenSubscriptionsBeforeCandidateLimit(t *testing.T) {
 					SubscriberOnly: kind == "restricted", SubscriberChecked: true,
 				}
 			}
-			if err := f.store.StoreVideos(newer, ""); err != nil {
+			if err := f.store.StoreVideos(newer); err != nil {
 				t.Fatal(err)
 			}
 			if kind != "restricted" {
@@ -118,18 +119,20 @@ func TestFeedExcludesHiddenSubscriptionsBeforeCandidateLimit(t *testing.T) {
 				}
 			}
 			eligible := f.put(video{id: "older-eligible", title: "Ocean exploration", channel: "UCgalaxy", tags: []string{"ocean"}, published: "2020-01-01"})["older-eligible"]
-			f.save("watch_history", map[string]any{"profile": profile.Id, "video": eligible, "watched": false, "watched_at": time.Now(), "position": 30, "video_duration": 600})
+			f.save("watch_history", map[string]any{"profile": profile.Id, "video": eligible, "watched": false, "watched_at": time.Now(), "position": 30})
 			f.save("watch_history", map[string]any{"profile": sibling.Id, "video": eligible, "watched": true, "watched_at": time.Now()})
 			f.save("video_reactions", map[string]any{"profile": sibling.Id, "video": eligible, "reaction": "not_interested"})
-			live := platform.Video{ID: "older-live", Platform: alpha, Title: "Live", ChannelID: "UCgalaxy", ChannelName: "Galaxy", Published: "2019-01-01", Live: true}
-			if err := f.store.StoreVideo(&live, ""); err != nil {
+			// A stream in progress (the video is stored as one) escapes what this profile watched or
+			// dismissed, but not the subscriber-only preference.
+			onAir := platform.Video{ID: "older-live", Platform: alpha, Title: "Live", ChannelID: "UCgalaxy", ChannelName: "Galaxy", Published: "2019-01-01", Live: true}
+			if err := f.store.StoreVideo(&onAir); err != nil {
 				t.Fatal(err)
 			}
-			f.save("watch_history", map[string]any{"profile": profile.Id, "video": live.RecordID, "watched": true, "watched_at": time.Now()})
-			f.save("video_reactions", map[string]any{"profile": profile.Id, "video": live.RecordID, "reaction": "not_interested"})
+			f.save("watch_history", map[string]any{"profile": profile.Id, "video": onAir.RecordID, "watched": true, "watched_at": time.Now()})
+			f.save("video_reactions", map[string]any{"profile": profile.Id, "video": onAir.RecordID, "reaction": "not_interested"})
 			if kind == "restricted" {
 				restricted := platform.Video{ID: "restricted-live", Platform: alpha, Title: "Restricted live", ChannelID: "UCgalaxy", ChannelName: "Galaxy", Published: "2019-01-01", Live: true, SubscriberOnly: true, SubscriberChecked: true}
-				if err := f.store.StoreVideo(&restricted, ""); err != nil {
+				if err := f.store.StoreVideo(&restricted); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -140,9 +143,53 @@ func TestFeedExcludesHiddenSubscriptionsBeforeCandidateLimit(t *testing.T) {
 				}
 				return platform.SearchPage{}, nil
 			})
-			if got := f.feed(user, profile); !sameSet(got, []string{eligible, live.RecordID}) {
+			if got := f.feed(user, profile); !sameSet(got, []string{eligible, onAir.RecordID}) {
 				t.Fatalf("newer hidden rows consumed the candidate limit, a sibling hid an entry, or live rules changed: %v", got)
 			}
 		})
+	}
+}
+
+func TestFeedPutsStoredStreamsFirstAndMarksOnlyThemLive(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	user := f.user("live-first@example.test")
+	profile := f.profile(user, "Mine")
+	ids := f.put(
+		video{id: "fresh-a", channel: "UCfresh", tags: []string{"galaxy"}, published: time.Now().Format(time.DateOnly)},
+		video{id: "fresh-b", channel: "UCfresh", published: time.Now().Format(time.DateOnly)},
+	)
+	store := func(id, channel string, live bool) string {
+		v := platform.Video{ID: id, Platform: alpha, Title: id, ChannelID: channel, ChannelName: channel, Published: "2019-01-01", Live: live}
+		if err := f.store.StoreVideo(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v.RecordID
+	}
+	onAir := store("on-air", "UConair", true)
+	ended := store("ended", "UCended", true)
+	// The stream is over: storing the video again as an ordinary one clears the mark.
+	store("ended", "UCended", false)
+	for _, channel := range []string{"UCfresh", "UConair", "UCended"} {
+		f.subscribeTo(profile, channel)
+	}
+	f.discover(func(context.Context, platform.Session, string, int) (platform.SearchPage, error) {
+		return platform.SearchPage{}, nil
+	})
+
+	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(videos) != 4 || videos[0].RecordID != onAir || !videos[0].Live {
+		t.Fatalf("the stream in progress is not first: %v", recordIDs(videos))
+	}
+	for _, v := range videos[1:] {
+		if v.Live {
+			t.Fatalf("%s is marked live but is not a stream", v.RecordID)
+		}
+	}
+	if !slices.Contains(recordIDs(videos), ended) || !slices.Contains(recordIDs(videos), ids["fresh-a"]) {
+		t.Fatalf("a video was lost: %v", recordIDs(videos))
 	}
 }

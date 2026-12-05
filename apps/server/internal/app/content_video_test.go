@@ -20,7 +20,7 @@ import (
 func TestVideoAndChannelAreFetchedOnceAndThenServedFromTheStore(t *testing.T) {
 	t.Parallel()
 	option, calls := contentDownloader(t, fixtureDownloaderBody)
-	app, handler := newApp(t, option)
+	app, handler := newApp(t, option, func(o *Options) { o.Jobs.Catalogs.ListingSize = 7 })
 	contentDecode[contentPage](t, request(t, handler, "/api/search?q=fixture", ""))
 	videoID, channelID := recordIDOf(t, app, "videos", "fixture-video", "youtube"), recordIDOf(t, app, "channels", "UCfixture", "youtube")
 
@@ -41,20 +41,18 @@ func TestVideoAndChannelAreFetchedOnceAndThenServedFromTheStore(t *testing.T) {
 	}
 
 	listing := contentDecode[contentListing](t, request(t, handler, "/api/channel/"+channelID, ""))
-	if listing.Channel.ID != channelID || listing.Channel.RecordID != channelID || len(listing.Videos) != 1 {
+	if listing.Channel.ID != channelID || listing.Channel.RecordID != channelID {
 		t.Fatalf("channel: %+v", listing)
 	}
-	for _, listed := range listing.Videos {
-		if listed.ID != videoID || listed.RecordID != videoID || listed.ChannelID != channelID || listed.ChannelRecordID != channelID {
-			t.Fatalf("a listed video lost its record ids: %+v", listed)
-		}
+	if records, err := app.FindRecordsByFilter("videos", "channel = {:channel}", "", 0, 0, map[string]any{"channel": channelID}); err != nil || len(records) != 1 || records[0].Id != videoID {
+		t.Fatalf("the channel's videos are read from the store, not answered: %v %v", records, err)
 	}
-	fetched := calls.count("/channel/UCfixture/videos")
+	fetched := calls.count("/channel/UCfixture/videos", "--playlist-end 30")
 	if fetched != 1 {
 		t.Fatalf("the channel listing was fetched %d times", fetched)
 	}
-	if cached := contentDecode[contentListing](t, request(t, handler, "/api/channel/"+channelID, "")); len(cached.Videos) != 1 || cached.Videos[0].ID != videoID || cached.Channel.ID != channelID || calls.count("/channel/UCfixture/videos") != fetched {
-		t.Fatalf("the cached channel: %+v (%d fetches)", cached, calls.count("/channel/UCfixture/videos"))
+	if cached := contentDecode[contentListing](t, request(t, handler, "/api/channel/"+channelID, "")); cached.Channel.ID != channelID || calls.count("/channel/UCfixture/videos", "--playlist-end 30") != fetched {
+		t.Fatalf("the cached channel: %+v (%d fetches)", cached, calls.count("/channel/UCfixture/videos", "--playlist-end 30"))
 	}
 
 	// Re-running the embedded history must neither reset records nor replay a destructive migration.
@@ -66,89 +64,86 @@ func TestVideoAndChannelAreFetchedOnceAndThenServedFromTheStore(t *testing.T) {
 	}
 }
 
-// A channel stored before its profile was ever fetched is refreshed by the first page view even though its
-// listing is still fresh; once the profile is stored the page is served from the store again.
-func TestChannelPageFetchesTheProfileOnceBeforeServingTheStore(t *testing.T) {
+// A channel stored before its metadata was ever fetched is refreshed by the first page view; once the
+// metadata is stored the page is served from the store again.
+func TestChannelPageFetchesTheMetadataOnceBeforeServingTheStore(t *testing.T) {
 	t.Parallel()
 	option, calls := contentDownloader(t, fixtureDownloaderBody)
-	app, handler := newApp(t, option)
+	app, handler := newApp(t, option, func(o *Options) { o.Jobs.Catalogs.ListingSize = 7 })
 	contentDecode[contentPage](t, request(t, handler, "/api/search?q=fixture", ""))
 	record, err := app.FindFirstRecordByFilter("channels", "platform_id = 'UCfixture'")
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.Set("expires_at", time.Now().Add(time.Hour))
-	if err := app.Save(record); err != nil {
-		t.Fatal(err)
-	}
-	if catalog.ProfileSynced(record) {
-		t.Fatal("a search result must not count as a stored profile")
+	if !catalog.SyncedOf(record).MetadataAt.IsZero() {
+		t.Fatal("a search result must not count as stored metadata")
 	}
 	path := "/api/channel/" + record.Id
 	contentDecode[contentListing](t, request(t, handler, path, ""))
-	if calls.count("/channel/UCfixture/videos") != 1 {
-		t.Fatalf("the unsynced channel was served from a cache that never had its profile: %q", calls.all())
+	if calls.count("/channel/UCfixture/videos", "--playlist-end 30") != 1 {
+		t.Fatalf("the channel whose metadata was never fetched was served from the store: %q", calls.all())
+	}
+	if stored, err := app.FindRecordById("channels", record.Id); err != nil || !catalog.MetadataFresh(stored, time.Now()) {
+		t.Fatalf("the channel's metadata was not dated by the refresh: %v", err)
 	}
 	contentDecode[contentListing](t, request(t, handler, path, ""))
-	if calls.count("/channel/UCfixture/videos") != 1 {
-		t.Fatalf("the stored profile was fetched again: %q", calls.all())
+	if calls.count("/channel/UCfixture/videos", "--playlist-end 30") != 1 {
+		t.Fatalf("the stored metadata was fetched again: %q", calls.all())
 	}
 }
 
-// A channel page that was good must stay good when only the profile lookup fails: the stored page answers,
-// and the profile is tried again later. A channel with nothing usable stored still reports the failure.
-func TestChannelPageServesTheStoreWhenOnlyTheProfileLookupFails(t *testing.T) {
+// A channel page that was good must stay good when only the metadata lookup fails: the stored channel
+// answers, and the lookup is tried again by the next view. A channel with nothing usable stored still reports
+// the failure.
+func TestChannelPageServesTheStoredChannelWhenOnlyTheMetadataLookupFails(t *testing.T) {
 	t.Parallel()
 	down := filepath.Join(t.TempDir(), "down")
 	body := `if [ -e '` + down + `' ]; then case "$*" in *'/channel/UCfixture/videos'*) echo 'ERROR: channel unavailable' >&2; exit 9 ;; esac; fi
 ` + fixtureDownloaderBody
 	option, calls := contentDownloader(t, body)
-	app, handler := newApp(t, option)
+	app, handler := newApp(t, option, func(o *Options) { o.Jobs.Catalogs.ListingSize = 7 })
 	contentDecode[contentPage](t, request(t, handler, "/api/search?q=fixture", ""))
 	record, err := app.FindFirstRecordByFilter("channels", "platform_id = 'UCfixture'")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The listing is fresh and its videos are stored, but the profile was never fetched.
-	record.Set("expires_at", time.Now().Add(time.Hour))
-	if err := app.Save(record); err != nil {
-		t.Fatal(err)
-	}
+	// The channel is stored with its name, but its metadata was never fetched.
 	if err := os.WriteFile(down, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/channel/" + record.Id
 	page := contentDecode[contentListing](t, request(t, handler, path, ""))
-	failedLookups := calls.count("/channel/UCfixture/videos")
-	if page.Channel.ID != record.Id || len(page.Videos) != 1 || failedLookups == 0 {
-		t.Fatalf("the cached page was not served after a failed profile lookup: %+v (%d lookups)", page, failedLookups)
+	failedLookups := calls.count("/channel/UCfixture/videos", "--playlist-end 30")
+	if page.Channel.ID != record.Id || failedLookups == 0 {
+		t.Fatalf("the stored channel was not served after a failed lookup: %+v (%d lookups)", page, failedLookups)
 	}
-	if stored, err := app.FindRecordById("channels", record.Id); err != nil || catalog.ProfileSynced(stored) {
-		t.Fatalf("a failed lookup must leave the profile unsynced: %v", err)
+	if stored, err := app.FindRecordById("channels", record.Id); err != nil || !catalog.SyncedOf(stored).MetadataAt.IsZero() {
+		t.Fatalf("a failed lookup must leave the metadata unfetched: %v", err)
 	}
-	// Tried again by the next view, which now succeeds and settles the profile.
+	// Tried again by the next view, which now succeeds and dates the metadata.
 	if err := os.Remove(down); err != nil {
 		t.Fatal(err)
 	}
 	contentDecode[contentListing](t, request(t, handler, path, ""))
-	if stored, err := app.FindRecordById("channels", record.Id); err != nil || !catalog.ProfileSynced(stored) || calls.count("/channel/UCfixture/videos") <= failedLookups {
-		t.Fatalf("the profile was not fetched once the platform answered: %v (%d lookups after %d)", err, calls.count("/channel/UCfixture/videos"), failedLookups)
+	if stored, err := app.FindRecordById("channels", record.Id); err != nil || !catalog.MetadataFresh(stored, time.Now()) || calls.count("/channel/UCfixture/videos", "--playlist-end 30") <= failedLookups {
+		t.Fatalf("the metadata was not fetched once the platform answered: %v (%d lookups after %d)", err, calls.count("/channel/UCfixture/videos", "--playlist-end 30"), failedLookups)
 	}
 
-	// With no usable cached page (an expired listing), the failure is the answer.
-	expired, err := app.FindRecordById("channels", record.Id)
+	// With no usable stored channel (no name, nothing fetched), the failure is the answer.
+	nameless, err := app.FindRecordById("channels", record.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expired.Set("expires_at", time.Unix(0, 0))
-	if err := app.Save(expired); err != nil {
+	nameless.Set("name", "")
+	catalog.SetSynced(nameless, catalog.Synced{})
+	if err := app.Save(nameless); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(down, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if res := request(t, handler, path, ""); res.Code == http.StatusOK {
-		t.Fatalf("an expired page was served after a failed listing: %s", res.Body)
+		t.Fatalf("an unusable channel was served after a failed lookup: %s", res.Body)
 	}
 }
 

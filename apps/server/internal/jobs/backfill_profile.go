@@ -13,8 +13,8 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/sources"
 )
 
-// ProfileBackfill fills in the profile of cached channels whose listing omitted it: the avatar, the
-// subscriber count, and the channel metadata (a channel with no profile stored yet gets one lookup).
+// ProfileBackfill fills in the profile of cached channels whose listing omitted it: the avatar and the
+// channel metadata (a channel never fetched gets one lookup).
 type ProfileBackfill struct {
 	app       core.App
 	platforms *platform.Registry
@@ -44,12 +44,13 @@ func (b *ProfileBackfill) Run(ctx context.Context) {
 	runBackfill(ctx, b.opts, b.wake, b.pass)
 }
 
-// missing returns cached channels without an avatar, a subscriber count or a stored profile that were not
-// attempted recently: subscribed channels first, then the most recently seen.
+// missing returns cached channels without an avatar or whose metadata was never fetched, that were not
+// attempted recently: subscribed channels first, then the most recently seen. A channel whose metadata was
+// fetched is never missing, whatever it reports (0 subscribers included).
 func (b *ProfileBackfill) missing(limit int) ([]*core.Record, error) {
 	var candidates []*core.Record
 	err := candidateQuery(b.app, "channels",
-		dbx.NewExp("(thumbnail = '' OR thumbnail IS NULL OR subscriber_count IS NULL OR subscriber_count = 0 OR profile_synced_at = '' OR profile_synced_at IS NULL)"),
+		dbx.NewExp("(thumbnail = '' OR thumbnail IS NULL OR CASE WHEN json_valid(synced) THEN COALESCE(json_extract(synced, '$.metadata_at'), '') ELSE '' END = '')"),
 		"id IN (SELECT channel FROM subscriptions)", "updated",
 		platformIDsInUse(b.sources), limit).
 		All(&candidates)
@@ -77,8 +78,8 @@ func (b *ProfileBackfill) pass(ctx context.Context) int {
 	return len(channels)
 }
 
-// fetch lists one entry of the channel and stores its profile. The one-entry listing caches no video, so
-// the channel must not look freshly listed: that is StoreChannelProfile, not StoreChannelListing.
+// fetch lists one entry of the channel and stores its profile. The one-entry listing caches no video, but
+// what it dates is the channel's metadata, not its catalog (synced.listing_at).
 func (b *ProfileBackfill) fetch(ctx context.Context, platformID, nativeID string) {
 	p, ok := b.platforms.Get(platformID)
 	if !ok {
@@ -96,7 +97,7 @@ func (b *ProfileBackfill) fetch(ctx context.Context, platformID, nativeID string
 		}
 		return
 	}
-	if err := b.store.StoreChannelProfile(&info, ""); err != nil {
+	if err := b.store.StoreChannel(&info); err != nil {
 		logging.Of(b.app).Warn("Failed to cache channel profile", "id", nativeID, "error", err)
 	}
 }

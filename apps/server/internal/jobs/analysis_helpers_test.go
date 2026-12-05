@@ -95,9 +95,7 @@ func (w *analysisWorld) synced(t *testing.T, channel string, videos ...platform.
 	t.Helper()
 	w.listing(channel, videos...)
 	key := publicKey(channel)
-	if _, err := w.catalogs.Snapshot(key, SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, w.catalogs, key, false)
 	if entry := waitCatalog(t, w.catalogs, key); entry.Status != Complete {
 		t.Fatalf("catalog of %s: %+v", channel, entry)
 	}

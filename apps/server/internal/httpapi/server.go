@@ -87,28 +87,10 @@ func (rt Routes) PublicGET(path string, h handler) *router.Route[*core.RequestEv
 	return rt.add(http.MethodGet, path, h, true)
 }
 
-// PublicPOST registers a POST route that needs no account.
-func (rt Routes) PublicPOST(path string, h handler) *router.Route[*core.RequestEvent] {
-	return rt.add(http.MethodPost, path, h, true)
-}
-
-// PublicDELETE registers a DELETE route that needs no account.
-func (rt Routes) PublicDELETE(path string, h handler) *router.Route[*core.RequestEvent] {
-	return rt.add(http.MethodDelete, path, h, true)
-}
-
 // requestContext derives the context of a request from the request's own, which also ends when the server
 // shuts down, so a downloader or an upstream fetch started for it is stopped with the application.
 func (s *Server) requestContext(e *core.RequestEvent) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(e.Request.Context())
 	stop := context.AfterFunc(s.Group.Context(), cancel)
 	return ctx, func() { stop(); cancel() }
-}
-
-// viewerID is the id of the account making the request, empty when there is none.
-func viewerID(e *core.RequestEvent) string {
-	if e.Auth == nil {
-		return ""
-	}
-	return e.Auth.Id
 }

@@ -8,13 +8,12 @@ import (
 )
 
 // StoreResults stores every video and channel of a search page, in place, so each result carries the
-// record id that addresses it from then on, and returns the results that were stored, in order. ownerID
-// is the account of a connected search and empty for a public one: see applyOwners.
+// record id that addresses it from then on, and returns the results that were stored, in order.
 //
 // A result that could not be stored is dropped, never returned with its native id: dropped counts them and
 // err says why (one error per failed result). A channel card that names no avatar gets the one the stored
 // channel has; an unknown channel is registered, which asks for its profile to be filled in.
-func (s *Store) StoreResults(results []platform.Result, ownerID string) (kept []platform.Result, dropped int, err error) {
+func (s *Store) StoreResults(results []platform.Result) (kept []platform.Result, dropped int, err error) {
 	var searched []*platform.Video
 	var cards []*platform.ChannelCard
 	for _, result := range results {
@@ -25,7 +24,7 @@ func (s *Store) StoreResults(results []platform.Result, ownerID string) (kept []
 			cards = append(cards, result.Channel)
 		}
 	}
-	errs := []error{s.storeVideos(searched, ownerID), s.storeCards(cards, ownerID)}
+	errs := []error{s.storeVideos(searched), s.storeCards(cards)}
 	kept = make([]platform.Result, 0, len(results))
 	for _, result := range results {
 		if storedResult(result) {
@@ -47,7 +46,7 @@ func storedResult(r platform.Result) bool {
 	return r.Channel == nil || r.Channel.RecordID != ""
 }
 
-func (s *Store) storeCards(cards []*platform.ChannelCard, ownerID string) error {
+func (s *Store) storeCards(cards []*platform.ChannelCard) error {
 	var errs []error
 	var w wanted
 	for _, chunk := range chunks(cards) {
@@ -57,7 +56,7 @@ func (s *Store) storeCards(cards []*platform.ChannelCard, ownerID string) error 
 		err := s.write(func(tx *Store) error {
 			for i, card := range chunk {
 				var cardWanted wanted
-				ids[i], cardWanted, failures[i] = tx.storeCard(card, ownerID)
+				ids[i], cardWanted, failures[i] = tx.storeCard(card)
 				chunkWanted.merge(cardWanted)
 			}
 			return nil
@@ -83,8 +82,8 @@ func (s *Store) storeCards(cards []*platform.ChannelCard, ownerID string) error 
 	return errors.Join(errs...)
 }
 
-// storeCard stores a channel card as a profile: it is not a listing, so the channel's expiry is left alone.
-func (s *Store) storeCard(card *platform.ChannelCard, ownerID string) (string, wanted, error) {
+// storeCard stores a channel card as a stub: it is not a profile, so the channel's metadata is left alone.
+func (s *Store) storeCard(card *platform.ChannelCard) (string, wanted, error) {
 	if card.Thumbnail == "" && card.ID != "" && card.Platform != "" {
 		if known, err := s.find(channels, card.ID, card.Platform); err == nil {
 			if thumbnail := platform.ChannelImageURL(known.GetString("thumbnail")); thumbnail != "" {
@@ -92,7 +91,7 @@ func (s *Store) storeCard(card *platform.ChannelCard, ownerID string) (string, w
 			}
 		}
 	}
-	r, written, err := s.upsertChannelProfile(&platform.Channel{ID: card.ID, Platform: card.Platform, Name: card.Name, Thumbnail: card.Thumbnail}, false, false, ownerID)
+	r, written, err := s.upsertChannelProfile(&platform.Channel{ID: card.ID, Platform: card.Platform, Name: card.Name, Thumbnail: card.Thumbnail}, false)
 	if err != nil {
 		return "", wanted{}, err
 	}

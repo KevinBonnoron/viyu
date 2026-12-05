@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
@@ -30,8 +31,15 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 	firstChannel, firstVideos := serSeedCatalog(t, app, firstNative, "Outer Wilds #1", "Outer Wilds #2")
 	secondChannel, _ := serSeedCatalog(t, app, serChannel("second"), "Outer Wilds #1", "Outer Wilds #2")
 	foreignChannel, _ := serSeedCatalog(t, app, serChannel("foreign"), "Private Series #1", "Private Series #2")
-	// A video that was merely cached is no evidence of catalog membership.
-	storedVideo(t, app, platform.Video{ID: "notamember01", ChannelID: firstNative, ChannelName: firstNative, Title: "Outer Wilds #3"})
+	// A video that a complete listing no longer found is no member of the catalog.
+	missing, err := app.FindRecordById("videos", storedVideo(t, app, platform.Video{ID: "notamember01", ChannelID: firstNative, ChannelName: firstNative, Title: "Outer Wilds #3"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing.Set("delisted_at", time.Now())
+	if err := app.Save(missing); err != nil {
+		t.Fatal(err)
+	}
 	serSubscribe(t, app, first, firstChannel)
 	serSubscribe(t, app, second, secondChannel)
 	serSubscribe(t, app, foreign, foreignChannel)
@@ -132,30 +140,6 @@ func TestSeriesEndpointsScopeToOwnedProfileSubscriptionsAndCatalogMembership(t *
 			t.Fatalf("unsubscribed detail=%+v", detail)
 		}
 	}
-	video, err := app.FindRecordById("videos", firstVideos[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	video.Set("owners", []string{owner.Id})
-	if err := app.Save(video); err != nil {
-		t.Fatal(err)
-	}
-	privateResponse := request(t, handler, "/api/channel/"+firstChannel+"/series", otherToken)
-	acctExpect(t, privateResponse, http.StatusOK, "")
-	var privateSummary serAnswer
-	acctDecode(t, privateResponse, &privateSummary)
-	if len(privateSummary.Series) != 1 || privateSummary.Series[0].VideoCount != 1 {
-		t.Fatalf("private video appeared in public summary: %+v", privateSummary.Series)
-	}
-	channel, err := app.FindRecordById("channels", firstChannel)
-	if err != nil {
-		t.Fatal(err)
-	}
-	channel.Set("owners", []string{owner.Id})
-	if err := app.Save(channel); err != nil {
-		t.Fatal(err)
-	}
-	acctExpect(t, request(t, handler, "/api/channel/"+firstChannel+"/series", otherToken), http.StatusNotFound, "NOT_FOUND")
 }
 
 // A platform without catalog synchronization has no series to analyse: subscribing to such a channel must not
@@ -192,10 +176,7 @@ func TestSeriesCatalogsAreSynchronizedForNewSubscriptions(t *testing.T) {
 	profile := profileOf(t, app, owner)
 	serSubscribe(t, app, profile, storedChannel(t, app, testPlatforms().Default().ID(), "UCfixture", "Fixture channel"))
 
-	waitFor(t, "the catalog of the new subscription", func() bool {
-		row, err := app.FindFirstRecordByFilter("channel_catalogs", "platform_id = 'UCfixture'")
-		return err == nil && row.GetString("status") == string(jobs.Complete)
-	})
+	waitFor(t, "the catalog of the new subscription", func() bool { return serJobStatus(app, "UCfixture") == "complete" })
 	answer := serWaitList(t, handler, token, profile.Id, serComplete)
 	if answer.Sync.Loaded != 1 || len(answer.Analysis.Channels) != 1 || answer.Analysis.Channels[0].Loaded != 1 {
 		t.Fatalf("sync=%+v analysis=%+v", answer.Sync, answer.Analysis)
@@ -209,10 +190,7 @@ func TestSeriesCatalogsOfExistingSubscriptionsAreSynchronizedAtStartup(t *testin
 		owner := testUser(t, app, "series-startup@example.test")
 		serSubscribe(t, app, profileOf(t, app, owner), storedChannel(t, app, testPlatforms().Default().ID(), "UCfixture", "Fixture channel"))
 	}, serQuickAnalysis, withFixtureDownloader(t))
-	waitFor(t, "the catalog of an existing subscription", func() bool {
-		row, err := app.FindFirstRecordByFilter("channel_catalogs", "platform_id = 'UCfixture'")
-		return err == nil && row.GetString("status") == string(jobs.Complete)
-	})
+	waitFor(t, "the catalog of an existing subscription", func() bool { return serJobStatus(app, "UCfixture") == "complete" })
 }
 
 // Reading is a snapshot: a change of the catalog is not inferred by a read, only by the analysis a new
@@ -231,10 +209,12 @@ func TestSeriesAreRecomputedForNewEpisodesWithoutChangingTheirID(t *testing.T) {
 	})
 
 	newcomer := platform.Video{ID: "new-episode", Platform: testPlatforms().Default().ID(), ChannelID: native, ChannelName: native, Title: "Outer Wilds #3", Published: "2026-02-01"}
-	if err := newStore(app).StoreVideo(&newcomer, ""); err != nil {
+	if err := newStore(app).StoreVideo(&newcomer); err != nil {
 		t.Fatal(err)
 	}
-	acctRecord(t, app, "channel_catalog_entries", map[string]any{"catalog": serCatalogRow(t, app, native).Id, "video": newcomer.RecordID, "generation": "fixture"})
+	if unlisted, err := app.CountRecords("videos", dbx.HashExp{"delisted_at": ""}); err != nil || unlisted != 3 {
+		t.Fatalf("the newcomer is not part of the stored catalog: %d %v", unlisted, err)
+	}
 	if unchanged := serList(t, handler, token, profile.Id, ""); len(unchanged.Series) != 1 || unchanged.Series[0].VideoCount != 2 {
 		t.Fatalf("a read recomputed the series: %+v", unchanged)
 	}
@@ -258,11 +238,7 @@ func TestSeriesOfAnExpiredCatalogKeepTheirMembershipWithoutClaimingFreshness(t *
 	profile := profileOf(t, app, owner)
 	native := serChannel("expired")
 	channel, _ := serSeedCatalog(t, app, native, "Outer Wilds #1", "Outer Wilds #2")
-	row := serCatalogRow(t, app, native)
-	row.Set("completed_at", time.Now().Add(-48*time.Hour))
-	if err := app.Save(row); err != nil {
-		t.Fatal(err)
-	}
+	serSetListing(t, app, native, time.Now().Add(-48*time.Hour))
 	serSubscribe(t, app, profile, channel)
 	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
 		return len(a.Series) == 1 && a.Sync.Status != jobs.Complete
@@ -304,11 +280,8 @@ func TestSeriesOfAStoredFailedCatalogAreRetriedInTheBackgroundNeverReportedAsAnE
 	token := tokenOf(t, owner)
 	profile := profileOf(t, app, owner)
 	channel, _ := serSeedCatalog(t, app, "UCfixture", "Outer Wilds #1", "Outer Wilds #2")
-	row := serCatalogRow(t, app, "UCfixture")
-	row.Set("status", string(jobs.Failed))
-	if err := app.Save(row); err != nil {
-		t.Fatal(err)
-	}
+	serSetListing(t, app, "UCfixture", time.Time{})
+	serSetJob(t, app, "UCfixture", "failed")
 	serSubscribe(t, app, profile, channel)
 	// Whatever the poll catches, the stored failure is never an error: the answers are pending until the
 	// synchronization the background started is done. The fixture channel lists one video, so the catalog is
@@ -339,7 +312,7 @@ func TestChannelSeriesResolveWithoutSubscription(t *testing.T) {
 	}
 
 	// The page answers its catalog and wakes the analysis, which stores the series in passing.
-	res := request(t, handler, "/api/channel/"+channelID+"?sync=1", "")
+	res := request(t, handler, "/api/channel/"+channelID, "")
 	acctExpect(t, res, http.StatusOK, "")
 	listing := "/api/collections/series/records?filter=" + url.QueryEscape("channel='"+channelID+"'")
 	var records struct {
@@ -380,7 +353,7 @@ func TestChannelSeriesResolveWithoutSubscription(t *testing.T) {
 	}
 
 	// Ids are stable: another page view that infers the same series keeps its record.
-	acctExpect(t, request(t, handler, "/api/channel/"+channelID+"?sync=1", ""), http.StatusOK, "")
+	acctExpect(t, request(t, handler, "/api/channel/"+channelID, ""), http.StatusOK, "")
 	res = request(t, handler, listing, token)
 	var again struct {
 		Items []struct {

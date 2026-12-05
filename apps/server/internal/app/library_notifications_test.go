@@ -25,10 +25,15 @@ type libNotifications struct {
 }
 
 // libRelease stores a video of the channel, published at the stored date, that the server first stored at
-// created: the notifications count what was stored after the profile last looked.
+// created: the notifications count what was stored after the profile last looked at the subscription. A live
+// one was stored while it was a stream in progress.
 func libRelease(t *testing.T, app core.App, channel *core.Record, id, published string, created time.Time, live bool) {
 	t.Helper()
-	record := libRecord(t, app, "videos", map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published, "expires_at": "2030-01-01 00:00:00.000Z", "live": live})
+	values := map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published}
+	if live {
+		values["metadata"] = map[string]any{"live": true}
+	}
+	record := libRecord(t, app, "videos", values)
 	if _, err := app.DB().NewQuery("UPDATE videos SET created = {:created} WHERE id = {:id}").Bind(dbx.Params{"created": created.UTC().Format(platform.StoredLayout), "id": record.Id}).Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -43,26 +48,27 @@ func libNews(t *testing.T, handler http.Handler, profileID, token string) libNot
 	return libOK[libNotifications](t, res)
 }
 
-// libLookedAt moves the marker of the profile: the notifications count what was released since.
-func libLookedAt(t *testing.T, app core.App, profileID string, at time.Time) {
+// libLookedAt moves the moment the profile last looked at the subscription: the notifications count what was
+// released since.
+func libLookedAt(t *testing.T, app core.App, subscription *core.Record, at time.Time) {
 	t.Helper()
-	profile, err := app.FindRecordById("profiles", profileID)
+	fresh, err := app.FindRecordById("subscriptions", subscription.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile.Set("notifications_seen_at", at.UTC().Format(platform.StoredLayout))
-	if err := app.Save(profile); err != nil {
+	fresh.Set("seen_at", at.UTC().Format(platform.StoredLayout))
+	if err := app.Save(fresh); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func libMarker(t *testing.T, app core.App, profileID string) string {
+func libSeenAt(t *testing.T, app core.App, subscription *core.Record) string {
 	t.Helper()
-	profile, err := app.FindRecordById("profiles", profileID)
+	record, err := app.FindRecordById("subscriptions", subscription.Id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return profile.GetString("notifications_seen_at")
+	return record.GetString("seen_at")
 }
 
 func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T) {
@@ -72,20 +78,18 @@ func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T)
 	profile := profileOf(t, app, owner)
 	token := tokenOf(t, owner)
 
-	// Nothing is new before the first look: the request only starts the count.
 	if first := libNews(t, handler, profile.Id, token); len(first.Items) != 0 || first.AsOf == "" {
 		t.Fatalf("first request: %+v", first)
 	}
-	if libMarker(t, app, profile.Id) == "" {
-		t.Fatal("the first request must set the marker")
-	}
 	marker := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
-	libLookedAt(t, app, profile.Id, marker)
 
 	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("news"), "News Creator")
 	twitch := libSubscribe(t, app, profile, "twitch", "newscreator", "News Creator")
 	solo := libSubscribe(t, app, profile, "youtube", libChannelID("solo"), "Solo")
 	libLink(t, app, profile, "One creator", youtube, twitch)
+	for _, subscription := range []*core.Record{youtube, twitch, solo} {
+		libLookedAt(t, app, subscription, marker)
+	}
 	// Released after the subscription (an exact time), stored after the marker.
 	released := time.Now().UTC().Add(time.Minute).Format(platform.StoredLayout)
 	stored := time.Now().UTC()
@@ -93,7 +97,8 @@ func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T)
 	libRelease(t, app, libChannelOf(t, app, youtube), "y2", released, stored, false)
 	libRelease(t, app, libChannelOf(t, app, twitch), "t1", released, stored, false)
 	libRelease(t, app, libChannelOf(t, app, solo), "s1", released, stored, false)
-	// Not new: a live stream, a back catalog stored just now, and a video stored before the marker.
+	// Not new: a back catalog stored just now, and a video stored before the marker. A stream in progress
+	// counts like a video.
 	libRelease(t, app, libChannelOf(t, app, solo), "s-live", released, stored, true)
 	libRelease(t, app, libChannelOf(t, app, solo), "s-old-release", marker.AddDate(0, 0, -30).Format(platform.StoredLayout), stored, false)
 	libRelease(t, app, libChannelOf(t, app, solo), "s-before", released, marker.Add(-time.Minute), false)
@@ -108,8 +113,8 @@ func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T)
 	if merged.Name != "News Creator" || merged.Count != 3 || merged.Platform != "youtube" || merged.ChannelID != youtubeChannel.Id || merged.ChannelRecordID != youtubeChannel.Id {
 		t.Fatalf("linked creator: %+v", merged)
 	}
-	if soloItem.Name != "Solo" || soloItem.Count != 1 || soloItem.ChannelID != soloChannel.Id {
-		t.Fatalf("solo creator must count only its genuinely new video: %+v", soloItem)
+	if soloItem.Name != "Solo" || soloItem.Count != 2 || soloItem.ChannelID != soloChannel.Id {
+		t.Fatalf("solo creator must count its new video and its stream, not its back catalog: %+v", soloItem)
 	}
 
 	// A platform the account turned off does not notify.
@@ -119,14 +124,32 @@ func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T)
 	}
 	libFail(t, libActivate(t, handler, token, "twitch", true), http.StatusOK, "")
 
-	// Marking one creator seen keeps the others and the profile-wide marker.
-	before := libMarker(t, app, profile.Id)
+	// What a subscription notifies about is the owner's choice, written through the records API: nothing
+	// silences the channel, live keeps only its streams.
+	if res := patchSubscription(t, handler, token, solo.Id, map[string]any{"notify": "none"}); res.Code != http.StatusOK {
+		t.Fatalf("silencing a channel: %d %s", res.Code, res.Body)
+	}
+	if silenced := libNews(t, handler, profile.Id, token); len(silenced.Items) != 1 || silenced.Items[0].Name != "News Creator" {
+		t.Fatalf("a silenced channel notified: %+v", silenced.Items)
+	}
+	if res := patchSubscription(t, handler, token, solo.Id, map[string]any{"notify": "live"}); res.Code != http.StatusOK {
+		t.Fatalf("keeping the streams: %d %s", res.Code, res.Body)
+	}
+	if streams := libNews(t, handler, profile.Id, token); len(streams.Items) != 2 || streams.Items[1].Name != "Solo" || streams.Items[1].Count != 1 {
+		t.Fatalf("only the stream of a live-only channel counts: %+v", streams.Items)
+	}
+	if res := patchSubscription(t, handler, token, solo.Id, map[string]any{"notify": "all"}); res.Code != http.StatusOK {
+		t.Fatalf("notifying about everything again: %d %s", res.Code, res.Body)
+	}
+
+	// Marking one creator seen keeps the others.
+	youtubeSeen := libSeenAt(t, app, youtube)
 	libFail(t, libDo(t, handler, http.MethodPost, "/api/notifications/seen", token, map[string]string{"profile": profile.Id, "asOf": result.AsOf, "channel": soloChannel.Id}), http.StatusOK, "")
 	if remaining := libNews(t, handler, profile.Id, token); len(remaining.Items) != 1 || remaining.Items[0].Name != "News Creator" {
 		t.Fatalf("the solo creator went quiet, the other stays: %+v", remaining.Items)
 	}
-	if libMarker(t, app, profile.Id) != before {
-		t.Fatalf("a per-creator mark moved the profile marker: %q -> %q", before, libMarker(t, app, profile.Id))
+	if got := libSeenAt(t, app, youtube); got != youtubeSeen {
+		t.Fatalf("a per-creator mark moved another subscription: %q -> %q", youtubeSeen, got)
 	}
 	// Marking one half of a grouped creator marks the whole group.
 	twitchChannel := libChannelOf(t, app, twitch)
@@ -136,13 +159,17 @@ func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T)
 	}
 
 	// Marking everything seen up to asOf clears the list, and a later release shows up again.
-	libLookedAt(t, app, profile.Id, marker)
+	for _, subscription := range []*core.Record{youtube, twitch, solo} {
+		libLookedAt(t, app, subscription, marker)
+	}
 	res := libDo(t, handler, http.MethodPost, "/api/notifications/seen", token, map[string]string{"profile": profile.Id, "asOf": result.AsOf})
 	if got := libOK[map[string]bool](t, res); !got["ok"] {
 		t.Fatalf("seen answer: %s", res.Body)
 	}
-	if libMarker(t, app, profile.Id) == libFormat(marker) {
-		t.Fatal("marking everything seen did not move the profile marker")
+	for _, subscription := range []*core.Record{youtube, twitch, solo} {
+		if libSeenAt(t, app, subscription) == libFormat(marker) {
+			t.Fatal("marking everything seen did not move every subscription")
+		}
 	}
 	libRelease(t, app, soloChannel, "s2", time.Now().UTC().Add(time.Minute).Format(platform.StoredLayout), time.Now().UTC().Add(time.Second), false)
 	if later := libNews(t, handler, profile.Id, token); len(later.Items) != 1 || later.Items[0].Count != 1 || later.Items[0].Name != "Solo" {
@@ -152,20 +179,22 @@ func TestNotificationsCountWhatEachCreatorReleasedSinceTheLastLook(t *testing.T)
 
 func libFormat(at time.Time) string { return at.UTC().Format(platform.StoredLayout) }
 
-func TestNotificationsMarkerOnlyMovesForwardAndStaysWithItsOwner(t *testing.T) {
+func TestNotificationsMarkersOnlyMoveForwardAndStayWithTheirOwner(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner, stranger := testUser(t, app, "news-owner@example.test"), testUser(t, app, "news-stranger@example.test")
 	profile := profileOf(t, app, owner)
 	ownerToken, strangerToken := tokenOf(t, owner), tokenOf(t, stranger)
+	subscription := libSubscribe(t, app, profile, "youtube", libChannelID("owned"), "Owned")
+	libLookedAt(t, app, subscription, time.Now().UTC().Add(-time.Hour))
 	first := libNews(t, handler, profile.Id, ownerToken)
-	before := libMarker(t, app, profile.Id)
+	before := libSeenAt(t, app, subscription)
 	seen := func(token string, body map[string]string) *httptest.ResponseRecorder {
 		return libDo(t, handler, http.MethodPost, "/api/notifications/seen", token, body)
 	}
 
-	if res := seen(ownerToken, map[string]string{"profile": profile.Id, "asOf": "2001-01-01 00:00:00.000Z"}); res.Code != http.StatusOK || libMarker(t, app, profile.Id) != before {
-		t.Fatalf("the marker moved backwards: %d %s -> %s (first %s)", res.Code, before, libMarker(t, app, profile.Id), first.AsOf)
+	if res := seen(ownerToken, map[string]string{"profile": profile.Id, "asOf": "2001-01-01 00:00:00.000Z"}); res.Code != http.StatusOK || libSeenAt(t, app, subscription) != before {
+		t.Fatalf("the marker moved backwards: %d %s -> %s (first %s)", res.Code, before, libSeenAt(t, app, subscription), first.AsOf)
 	}
 	for name, test := range map[string]struct {
 		token  string
@@ -185,8 +214,11 @@ func TestNotificationsMarkerOnlyMovesForwardAndStaysWithItsOwner(t *testing.T) {
 			t.Fatal(name)
 		}
 	}
-	if libMarker(t, app, profile.Id) != before {
-		t.Fatalf("a refused request moved the marker: %s -> %s", before, libMarker(t, app, profile.Id))
+	if got := libSeenAt(t, app, subscription); got != before {
+		t.Fatalf("a refused request moved the marker: %s -> %s", before, got)
+	}
+	if res := seen(ownerToken, map[string]string{"profile": profile.Id, "asOf": first.AsOf}); res.Code != http.StatusOK || libSeenAt(t, app, subscription) != first.AsOf {
+		t.Fatalf("the marker did not move forward: %d %s want %s", res.Code, libSeenAt(t, app, subscription), first.AsOf)
 	}
 	libFail(t, request(t, handler, "/api/notifications?profile="+profile.Id, strangerToken), http.StatusNotFound, "NOT_FOUND")
 	libFail(t, request(t, handler, "/api/notifications?profile="+profile.Id, ""), http.StatusUnauthorized, "")

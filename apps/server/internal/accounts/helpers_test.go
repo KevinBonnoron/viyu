@@ -35,7 +35,6 @@ func newEnv(t *testing.T) *env {
 	app := testutil.NewApp(t)
 	RegisterHooks(app)
 	registerRoleGuards(app)
-	catalog.RegisterHooks(app)
 	yt := youtube.New(youtube.Options{Runner: ytdlp.New(ytdlp.Options{Binary: "/nonexistent/yt-dlp"})})
 	registry := platform.NewRegistry(yt)
 	w := &wakes{}
@@ -116,7 +115,7 @@ func (e *env) record(t *testing.T, collection string, values map[string]any) *co
 func (e *env) video(t *testing.T, id string) *core.Record {
 	t.Helper()
 	v := platform.Video{ID: id, Platform: e.platform.ID(), ChannelID: "UCactivity", Title: id}
-	if err := e.store.StoreVideo(&v, ""); err != nil {
+	if err := e.store.StoreVideo(&v); err != nil {
 		t.Fatal(err)
 	}
 	record, err := e.store.FindVideo(e.platform.ID(), id)

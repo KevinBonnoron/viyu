@@ -65,12 +65,14 @@ func (w *world) refresher(t *testing.T, opts RefresherOptions) (*Refresher, *lis
 	return NewRefresher(w.app, w.registry, w.store, w.sources, group.Go, opts), l
 }
 
-// staleChannel stores a subscribed-style channel with a cached video and expires its listing.
+// staleChannel stores a subscribed-style channel with a cached video, both fetched long ago.
 func (w *world) staleChannel(t *testing.T, id string) *core.Record {
 	t.Helper()
 	w.video(t, platform.Video{ID: "kept-" + id, Platform: alpha, Title: "Kept", ChannelID: id, ChannelName: id, Published: "2026-06-01"})
 	w.expire(t, alpha, id)
-	return w.findChannel(t, alpha, id)
+	channel := w.findChannel(t, alpha, id)
+	w.expireVideos(t, channel)
+	return channel
 }
 
 // freshChannel stores a channel whose listing was just cached.
@@ -78,10 +80,18 @@ func (w *world) freshChannel(t *testing.T, id string) *core.Record {
 	t.Helper()
 	w.video(t, platform.Video{ID: "kept-" + id, Platform: alpha, Title: "Kept", ChannelID: id, ChannelName: id, Published: "2026-06-01"})
 	info := platform.Channel{ID: id, Platform: alpha, Name: id}
-	if err := w.store.StoreChannelListing(&info, ""); err != nil {
+	if err := w.store.StoreChannel(&info); err != nil {
 		t.Fatal(err)
 	}
 	return w.findChannel(t, alpha, id)
+}
+
+// expireVideos makes every stored video of the channel look fetched long ago.
+func (w *world) expireVideos(t *testing.T, channel *core.Record) {
+	t.Helper()
+	if _, err := w.app.DB().NewQuery("UPDATE videos SET fetched_at = '2000-01-01 00:00:00.000Z' WHERE channel = {:id}").Bind(map[string]any{"id": channel.Id}).Execute(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestChannelCachesTheListingNewestFirstAndReportsFailuresAsSafeErrors(t *testing.T) {
@@ -94,20 +104,19 @@ func TestChannelCachesTheListingNewestFirstAndReportsFailuresAsSafeErrors(t *tes
 		videos[0].Title = "Canonical"
 	}
 
-	info, videos, err := r.Channel(context.Background(), alpha, "UCone")
+	info, err := r.Channel(context.Background(), alpha, "UCone")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !enriched.Load() || l.sizes[0] != 7 {
 		t.Fatalf("enriched=%v size=%d", enriched.Load(), l.sizes[0])
 	}
-	if info.RecordID == "" || len(videos) != 2 || videos[0].ID != "new-UCone" || videos[1].ID != "old-UCone" {
-		t.Fatalf("listing must be newest first with record ids: %+v %+v", info, videos)
+	videos, err := w.app.FindRecordsByFilter("videos", "channel = {:channel}", "-published", 0, 0, map[string]any{"channel": info.RecordID})
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, v := range videos {
-		if v.RecordID == "" || v.ChannelRecordID != info.RecordID {
-			t.Fatalf("video was not stored under the channel: %+v (channel %s)", v, info.RecordID)
-		}
+	if info.RecordID == "" || len(videos) != 2 || videos[0].GetString("platform_id") != "new-UCone" || videos[1].GetString("platform_id") != "old-UCone" {
+		t.Fatalf("the listing was not stored under the channel: %+v %v", info, ids(videos))
 	}
 	// The listing ran through EnrichListing before it was stored.
 	if title, _ := catalog.TitlesOf(mustVideo(t, w, "old-UCone")); title != "Canonical" {
@@ -117,13 +126,13 @@ func TestChannelCachesTheListingNewestFirstAndReportsFailuresAsSafeErrors(t *tes
 		t.Fatalf("a listed channel must be fresh with its profile: %+v", record.PublicExport())
 	}
 
-	_, _, err = r.Channel(context.Background(), "nowhere", "UCone")
+	_, err = r.Channel(context.Background(), "nowhere", "UCone")
 	var safe *apierr.Error
 	if !errors.As(err, &safe) || safe.Code != apierr.CodeInvalidSourceArg {
 		t.Fatalf("an unknown platform is an invalid input: %v", err)
 	}
 	l.fail["UCbad"] = true
-	_, _, err = r.Channel(context.Background(), alpha, "UCbad")
+	_, err = r.Channel(context.Background(), alpha, "UCbad")
 	if !errors.As(err, &safe) || safe.Code != apierr.CodeRequestFailed || safe.Cause == nil {
 		t.Fatalf("a failing listing is a request failure with its cause attached: %v", err)
 	}
@@ -132,31 +141,63 @@ func TestChannelCachesTheListingNewestFirstAndReportsFailuresAsSafeErrors(t *tes
 	}
 }
 
-func TestNeedsRefreshWhenTheListingExpiredOrNoVideoIsFresh(t *testing.T) {
+func TestNeedsRefreshWhenTheMetadataIsStaleOrNoVideoIsFresh(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 
 	if channel := w.staleChannel(t, "UCexpired"); !NeedsRefresh(w.app, channel) {
-		t.Fatal("a channel whose listing expired must be refreshed")
+		t.Fatal("a channel whose metadata is not fresh must be refreshed")
 	}
 	if channel := w.freshChannel(t, "UCfresh"); NeedsRefresh(w.app, channel) {
 		t.Fatal("a channel listed just now must not be refreshed")
 	}
-	// A live expiry is not enough when every cached video expired.
+	// Fresh metadata is not enough when every cached video was fetched long ago.
 	channel := w.freshChannel(t, "UCstalevideos")
-	if _, err := w.app.DB().NewQuery("UPDATE videos SET expires_at = '2000-01-01 00:00:00.000Z' WHERE channel = {:id}").Bind(map[string]any{"id": channel.Id}).Execute(); err != nil {
-		t.Fatal(err)
-	}
+	w.expireVideos(t, channel)
 	if !NeedsRefresh(w.app, channel) {
 		t.Fatal("a channel with no fresh video must be refreshed")
 	}
+	// One fresh video among old ones is enough.
+	channel = w.freshChannel(t, "UCmixed")
+	w.expireVideos(t, channel)
+	w.video(t, platform.Video{ID: "recent-UCmixed", Platform: alpha, Title: "Recent", ChannelID: "UCmixed", ChannelName: "UCmixed", Published: "2026-06-02"})
+	if NeedsRefresh(w.app, channel) {
+		t.Fatal("a channel with a fresh video must not be refreshed")
+	}
 	// And a channel that never cached a video has nothing usable either.
 	info := platform.Channel{ID: "UCempty", Platform: alpha, Name: "Empty"}
-	if err := w.store.StoreChannelListing(&info, ""); err != nil {
+	if err := w.store.StoreChannel(&info); err != nil {
 		t.Fatal(err)
 	}
 	if !NeedsRefresh(w.app, w.findChannel(t, alpha, "UCempty")) {
 		t.Fatal("a channel without videos must be refreshed")
+	}
+}
+
+// Refresh lists a channel when its metadata is not fresh or when none of its videos was fetched within a day,
+// and leaves it alone otherwise.
+func TestRefreshJudgesFreshnessOnMetadataAndOnVideoFetchDates(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r, l := w.refresher(t, RefresherOptions{})
+	both := w.freshChannel(t, "UCboth")
+	oldVideos := w.freshChannel(t, "UColdvideos")
+	w.expireVideos(t, oldVideos)
+	w.freshChannel(t, "UColdmetadata")
+	w.expire(t, alpha, "UColdmetadata")
+	oldMetadata := w.findChannel(t, alpha, "UColdmetadata")
+	mixed := w.freshChannel(t, "UCmixed")
+	w.expireVideos(t, mixed)
+	w.video(t, platform.Video{ID: "recent-UCmixed", Platform: alpha, Title: "Recent", ChannelID: "UCmixed", ChannelName: "UCmixed", Published: "2026-06-02"})
+
+	refreshed, failed, err := r.Refresh(context.Background(), []*core.Record{both, oldVideos, oldMetadata, mixed})
+	if err != nil || refreshed != 2 || failed != 0 {
+		t.Fatalf("refreshed=%d failed=%d err=%v", refreshed, failed, err)
+	}
+	asked := l.askedIDs()
+	slices.Sort(asked)
+	if !slices.Equal(asked, []string{"UColdmetadata", "UColdvideos"}) {
+		t.Fatalf("listed %v", asked)
 	}
 }
 
@@ -176,27 +217,27 @@ func TestChannelProfileStoresDoNotHideAnExpiredListing(t *testing.T) {
 	}
 
 	// A search result card names the channel; it lists nothing.
-	if _, err := w.store.UpsertChannel(alpha, "UCfixture", "Fixture channel renamed", "", ""); err != nil {
+	if _, err := w.store.UpsertChannel(alpha, "UCfixture", "Fixture channel renamed", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := w.findChannel(t, alpha, "UCfixture").GetString("name"); got != "Fixture channel renamed" || !needsRefresh() {
 		t.Fatalf("a channel card renewed the listing (name=%q, needs refresh=%v)", got, needsRefresh())
 	}
 
-	// The profile backfill lists a single entry and caches no video.
+	// The profile backfill lists a single entry and caches no video: it dates the metadata, not the listing.
 	NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{}).fetch(context.Background(), alpha, "UCfixture")
-	if got := w.findChannel(t, alpha, "UCfixture").GetString("thumbnail"); got != fixtureAvatar || !needsRefresh() {
-		t.Fatalf("the profile backfill renewed the listing (avatar=%q, needs refresh=%v)", got, needsRefresh())
+	if got := w.findChannel(t, alpha, "UCfixture"); got.GetString("thumbnail") != fixtureAvatar || !catalog.MetadataFresh(got, time.Now()) || !needsRefresh() {
+		t.Fatalf("the profile backfill renewed the listing (avatar=%q, needs refresh=%v)", got.GetString("thumbnail"), needsRefresh())
 	}
 
-	// A channel first seen by one of these stores starts expired, like one created by a video.
+	// A channel first seen by one of these stores was never fetched, like one created by a video.
 	w.channel(t, alpha, "UCbrandnew", "Brand new", "")
-	if year := w.findChannel(t, alpha, "UCbrandnew").GetDateTime("expires_at").Time().Year(); year >= 2000 {
-		t.Fatalf("a channel created by a card must start expired: %d", year)
+	if !catalog.SyncedOf(w.findChannel(t, alpha, "UCbrandnew")).MetadataAt.IsZero() {
+		t.Fatal("a channel created by a card must start with no metadata")
 	}
 
 	// A real listing renews it.
-	if _, _, err := r.Channel(context.Background(), alpha, "UCfixture"); err != nil {
+	if _, err := r.Channel(context.Background(), alpha, "UCfixture"); err != nil {
 		t.Fatal(err)
 	}
 	if needsRefresh() {
@@ -212,7 +253,7 @@ func TestRefreshOnlyRefreshesStaleChannelsAndToleratesFailures(t *testing.T) {
 	stale := w.staleChannel(t, "UCstale")
 	broken := w.staleChannel(t, "UCbroken")
 	other := w.staleChannel(t, "UCother")
-	unknown := w.record(t, "channels", map[string]any{"platform": "peertube", "platform_id": "UCunknown", "expires_at": time.Unix(0, 0)})
+	unknown := w.record(t, "channels", map[string]any{"platform": "peertube", "platform_id": "UCunknown"})
 	l.fail["UCbroken"] = true
 	ctx := context.Background()
 

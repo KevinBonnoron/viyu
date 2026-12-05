@@ -8,6 +8,7 @@ package platform
 import (
 	"context"
 	"net/url"
+	"strings"
 )
 
 // Platform is one video service Viyu can browse and play. Every platform implements all of it; what a
@@ -121,9 +122,21 @@ type CatalogSyncer interface {
 
 // Collection is a list of videos a channel put together and named, in the order it gave them.
 type Collection struct {
-	Title string `json:"title"`
+	// ID is the platform's id of the collection, empty when the platform gives none.
+	ID    string
+	Title string
+	// Thumbnail is the collection's picture, empty when the platform gives none.
+	Thumbnail string
 	// VideoIDs are the native ids of its videos, in the collection's order.
-	VideoIDs []string `json:"videoIds"`
+	VideoIDs []string
+}
+
+// Key tells collections of one channel apart: the platform's id, or the title when it gives none.
+func (c Collection) Key() string {
+	if c.ID != "" {
+		return c.ID
+	}
+	return "title:" + strings.ToLower(strings.TrimSpace(c.Title))
 }
 
 // Chat is a platform's conversation followed live or replayed with a video.

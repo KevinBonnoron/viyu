@@ -7,6 +7,14 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
+// The ways a series is ordered (Summary.Order).
+const (
+	// OrderEpisode: every video has its own episode number.
+	OrderEpisode = "episode"
+	// OrderPublication: by date, where the titles do not number every video.
+	OrderPublication = "publication"
+)
+
 // publication reads a Video.Published value; the zero time when it is unknown.
 func publication(value string) time.Time { return platform.ParsePublished(value) }
 

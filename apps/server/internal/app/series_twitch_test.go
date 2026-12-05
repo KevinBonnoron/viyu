@@ -159,11 +159,7 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 
 	// The first episodes expire: the next synchronization no longer sees them.
 	channel.set(serTwitchVOD{"1005", "Balatro #2"}, serTwitchVOD{"1003", "Outer Wilds #3"}, serTwitchVOD{"1002", "Outer Wilds #2"}, serTwitchVOD{"1000", "Just chatting tonight"})
-	row := serCatalogRow(t, app, "streamer")
-	row.Set("completed_at", time.Now().Add(-48*time.Hour))
-	if err := app.Save(row); err != nil {
-		t.Fatal(err)
-	}
+	serSetListing(t, app, "streamer", time.Now().Add(-48*time.Hour))
 	serSubscribe(t, app, acctRecord(t, app, "profiles", map[string]any{"user": owner.Id, "name": "Another"}), record)
 	after := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
 		return serComplete(a) && a.Sync.Loaded == 4 && len(a.Series) == 1
@@ -180,9 +176,9 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 	}
 }
 
-// The collections a Twitch channel made are series called what the streamer called them, in the streamer's
-// order, and their videos leave the series the titles name.
-func TestTwitchCollectionsAreSeriesInTheStreamersOrder(t *testing.T) {
+// The collections a Twitch channel made are playlists, called what the streamer called them and in the
+// streamer's order; the series still come from the titles alone.
+func TestTwitchCollectionsArePlaylistsAndNameNoSeries(t *testing.T) {
 	t.Parallel()
 	channel := &serTwitchChannel{}
 	channel.set(
@@ -201,21 +197,29 @@ func TestTwitchCollectionsAreSeriesInTheStreamersOrder(t *testing.T) {
 	serSubscribe(t, app, profile, record)
 
 	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
-		return serComplete(a) && a.Sync.Loaded == 6 && len(a.Series) >= 1
+		return serComplete(a) && a.Sync.Loaded == 6 && len(a.Series) == 2
 	})
-	// Outer Wilds #2 alone and Balatro #1 alone are no series once their neighbours belong to the collection.
-	if len(answer.Series) != 1 || answer.Series[0].Title != "Marathon" || answer.Series[0].Order != "collection" || answer.Series[0].VideoCount != 4 {
-		t.Fatalf("series=%+v", answer.Series)
-	}
-	detail := serGet(t, handler, token, answer.Series[0].ID, profile.Id)
-	var titles []string
-	for _, item := range detail.Series.Items {
-		if item.Episode != nil || item.Season != nil {
-			t.Fatalf("a collection numbers nothing: %+v", item)
+	for _, s := range answer.Series {
+		if s.Order != "episode" && s.Order != "publication" {
+			t.Fatalf("a series ordered %q: %+v", s.Order, s)
 		}
-		titles = append(titles, item.Video.Title)
+		if s.Title == "Marathon" {
+			t.Fatalf("a collection named a series: %+v", answer.Series)
+		}
 	}
-	if want := []string{"Just chatting tonight", "Outer Wilds #3", "Outer Wilds #1", "Balatro #2"}; !slices.Equal(titles, want) {
-		t.Fatalf("titles=%v, want %v", titles, want)
+	playlists, err := app.FindRecordsByFilter("playlists", "channel = {:channel}", "position", 0, 0, map[string]any{"channel": record})
+	if err != nil || len(playlists) != 1 || playlists[0].GetString("name") != "Marathon" {
+		t.Fatalf("playlists: %v %v", playlists, err)
+	}
+	var natives []string
+	for _, id := range playlists[0].GetStringSlice("videos") {
+		video, err := app.FindRecordById("videos", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		natives = append(natives, video.GetString("platform_id"))
+	}
+	if want := []string{"1000", "1003", "1001", "1005"}; !slices.Equal(natives, want) {
+		t.Fatalf("the playlist holds %v, want %v in the streamer's order", natives, want)
 	}
 }

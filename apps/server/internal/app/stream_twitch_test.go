@@ -45,12 +45,12 @@ func TestTwitchPublicVideoChannelAndPlaybackRoutes(t *testing.T) {
 	if res.Code != http.StatusOK {
 		t.Fatalf("Twitch channel status=%d body=%s", res.Code, res.Body)
 	}
-	var listing struct {
-		Channel platform.Channel `json:"channel"`
-		Videos  []platform.Video `json:"videos"`
-	}
-	if err := json.Unmarshal(res.Body.Bytes(), &listing); err != nil || listing.Channel.Platform != "twitch" || listing.Channel.ID != channelRecord || len(listing.Videos) != 1 || listing.Videos[0].Platform != "twitch" || listing.Videos[0].ID != vod {
+	var listing contentListing
+	if err := json.Unmarshal(res.Body.Bytes(), &listing); err != nil || listing.Channel.Platform != "twitch" || listing.Channel.ID != channelRecord {
 		t.Fatalf("Twitch channel: %+v %v", listing, err)
+	}
+	if stored, err := app.FindRecordById("videos", vod); err != nil || stored.GetString("channel") != channelRecord {
+		t.Fatalf("the VOD does not belong to the channel: %v", err)
 	}
 
 	store := newStore(app)

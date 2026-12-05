@@ -16,7 +16,7 @@ import (
 const collectionsQuery = `query ViyuCollections($login: String!) {
   user(login: $login) {
     collections(first: 100) {
-      edges { node { title items(first: 100) { edges { node { ... on Video { id } } } pageInfo { hasNextPage } } } }
+      edges { node { id title items(first: 100) { edges { node { ... on Video { id } } } pageInfo { hasNextPage } } } }
       pageInfo { hasNextPage }
     }
   }
@@ -37,6 +37,7 @@ func (s catalogSyncer) Collections(ctx context.Context, channel platform.Channel
 					Collections *struct {
 						Edges []struct {
 							Node *struct {
+								ID    string `json:"id"`
 								Title string `json:"title"`
 								Items *struct {
 									Edges []struct {
@@ -67,7 +68,7 @@ func (s catalogSyncer) Collections(ctx context.Context, channel platform.Channel
 			if node == nil || node.Items == nil || node.Items.PageInfo.HasNextPage || strings.TrimSpace(node.Title) == "" {
 				continue
 			}
-			collection := platform.Collection{Title: strings.TrimSpace(node.Title), VideoIDs: []string{}}
+			collection := platform.Collection{ID: node.ID, Title: strings.TrimSpace(node.Title), VideoIDs: []string{}}
 			for _, item := range node.Items.Edges {
 				// What is not a video (an item of another kind) comes without an id.
 				if item.Node != nil && vodIDPattern.MatchString(item.Node.ID) {

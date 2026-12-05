@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"slices"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -96,30 +95,6 @@ func snapshot(r *core.Record) map[string]string {
 		}
 	}
 	return out
-}
-
-// applyOwners records who the cached record belongs to. ownerID is empty for a public fetch (no connected
-// source): the record is public, whoever owned it before. A connected fetch creates the record owned by
-// its account, adds the account to a record that is already owned, and leaves a public record public.
-func applyOwners(r *core.Record, ownerID string) {
-	owners := r.GetStringSlice("owners")
-	switch {
-	case ownerID == "":
-		if len(owners) > 0 {
-			r.Set("owners", []string{})
-		}
-	case r.IsNew():
-		r.Set("owners", []string{ownerID})
-	case len(owners) > 0 && !slices.Contains(owners, ownerID):
-		r.Set("owners", append(owners, ownerID))
-	}
-}
-
-// VisibleTo tells whether the account may see a stored record: a public record (no owners) is visible to
-// everyone, a private one only to its owners. userID is empty for a request with no account.
-func VisibleTo(r *core.Record, userID string) bool {
-	owners := r.GetStringSlice("owners")
-	return len(owners) == 0 || (userID != "" && slices.Contains(owners, userID))
 }
 
 // truncateRunes cuts s to at most max characters without splitting a multi-byte character.

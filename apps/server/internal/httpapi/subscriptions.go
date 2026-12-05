@@ -33,11 +33,12 @@ func (s *Server) groupSubscriptions(e *core.RequestEvent) error {
 	var input struct {
 		Profile         string   `json:"profile"`
 		SubscriptionIDs []string `json:"subscriptionIds"`
+		Name            string   `json:"name"`
 	}
 	if err := e.BindBody(&input); err != nil {
 		return apierr.Invalid("Invalid subscription group")
 	}
-	members, err := s.Subscriptions.Group(e.Auth.Id, input.Profile, input.SubscriptionIDs)
+	members, err := s.Subscriptions.Group(e.Auth.Id, input.Profile, input.SubscriptionIDs, input.Name)
 	if err != nil {
 		return err
 	}
@@ -58,6 +59,41 @@ func (s *Server) ungroupSubscriptions(e *core.RequestEvent) error {
 		return err
 	}
 	return s.respond(e, http.StatusOK, members)
+}
+
+// renameGroup answers POST /api/subscriptions/rename-group: it renames a creator and answers with it. Clients
+// cannot write creators through the records API, so the name goes through here.
+func (s *Server) renameGroup(e *core.RequestEvent) error {
+	var input struct {
+		Profile string `json:"profile"`
+		Creator string `json:"creator"`
+		Name    string `json:"name"`
+	}
+	if err := e.BindBody(&input); err != nil {
+		return apierr.Invalid("Invalid subscription group")
+	}
+	creator, err := s.Subscriptions.RenameGroup(e.Auth.Id, input.Profile, input.Creator, input.Name)
+	if err != nil {
+		return err
+	}
+	return s.respond(e, http.StatusOK, creator)
+}
+
+// detachSubscription answers POST /api/subscriptions/detach: it takes one subscription out of its creator and
+// answers with it and the members the creator keeps.
+func (s *Server) detachSubscription(e *core.RequestEvent) error {
+	var input struct {
+		Profile      string `json:"profile"`
+		Subscription string `json:"subscription"`
+	}
+	if err := e.BindBody(&input); err != nil {
+		return apierr.Invalid("Invalid subscription")
+	}
+	records, err := s.Subscriptions.Detach(e.Auth.Id, input.Profile, input.Subscription)
+	if err != nil {
+		return err
+	}
+	return s.respond(e, http.StatusOK, records)
 }
 
 // moveSubscriptions answers POST /api/subscriptions/move: it moves (or, with copy, copies) subscriptions from

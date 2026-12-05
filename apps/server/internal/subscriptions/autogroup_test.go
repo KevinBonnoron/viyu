@@ -184,7 +184,7 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 	}
 
 	// The user can still link them by hand, which lifts the mark.
-	if _, err := f.service.Group(owner.Id, profile.Id, []string{existing.Id, created.Id}); err != nil || f.creator(t, existing.Id) == "" || f.creator(t, existing.Id) != f.creator(t, created.Id) {
+	if _, err := f.service.Group(owner.Id, profile.Id, []string{existing.Id, created.Id}, ""); err != nil || f.creator(t, existing.Id) == "" || f.creator(t, existing.Id) != f.creator(t, created.Id) {
 		t.Fatalf("manual regrouping of separated channels failed: %v", err)
 	}
 	if f.ungrouped(t, existing.Id) || f.ungrouped(t, created.Id) {

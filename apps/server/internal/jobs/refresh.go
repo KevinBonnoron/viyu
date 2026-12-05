@@ -36,6 +36,14 @@ type RefresherOptions struct {
 // staleBatch bounds the ids of one freshness query.
 const staleBatch = 500
 
+// videoFreshness is how long a stored video counts as fresh (catalog.VideoFresh, in SQL).
+const videoFreshness = 24 * time.Hour
+
+// freshVideoQuery selects the videos stored within videoFreshness before now.
+func freshVideoQuery(now time.Time) dbx.Expression {
+	return dbx.NewExp("fetched_at > {:cutoff}", dbx.Params{"cutoff": now.Add(-videoFreshness).UTC().Format(platform.StoredLayout)})
+}
+
 // refreshTarget is what a background refresh needs to list a channel.
 type refreshTarget struct{ platform, id string }
 
@@ -77,7 +85,7 @@ func NewRefresher(app core.App, platforms *platform.Registry, store *catalog.Sto
 		Spawn:         spawn,
 		Now:           opts.Now,
 		Run: func(ctx context.Context, _ string, target refreshTarget) (struct{}, error) {
-			_, _, err := r.Channel(ctx, target.platform, target.id)
+			_, err := r.Channel(ctx, target.platform, target.id)
 			return struct{}{}, err
 		},
 		OnFinish: func(_ string, entry Entry[refreshTarget, struct{}]) {
@@ -89,64 +97,62 @@ func NewRefresher(app core.App, platforms *platform.Registry, store *catalog.Sto
 	return r
 }
 
-// Channel lists a public channel's latest videos and caches both the channel and its videos. A failure
-// is an *apierr.Error.
-func (r *Refresher) Channel(ctx context.Context, platformID, nativeID string) (platform.Channel, []platform.Video, error) {
+// Channel lists a public channel's latest videos, caches them and the channel (which dates its metadata),
+// and returns the channel. A failure is an *apierr.Error.
+func (r *Refresher) Channel(ctx context.Context, platformID, nativeID string) (platform.Channel, error) {
 	p, ok := r.platforms.Get(platformID)
 	if !ok {
-		return platform.Channel{}, nil, apierr.InvalidInput("Unknown video platform.")
+		return platform.Channel{}, apierr.InvalidInput("Unknown video platform.")
 	}
 	info, videos, err := p.ChannelListing(ctx, nativeID, r.opts.ListingSize, "")
 	if err != nil {
-		return platform.Channel{}, nil, apierr.From(err)
+		return platform.Channel{}, apierr.From(err)
 	}
 	p.EnrichListing(ctx, info.ID, videos)
-	if err := r.store.StoreVideos(videos, ""); err != nil {
+	if err := r.store.StoreVideos(videos); err != nil {
 		logging.Of(r.app).Warn("Failed to cache channel videos", "id", nativeID, "platform", platformID, "error", err)
 	}
-	platform.SortByPublication(videos)
-	if err := r.store.StoreChannelListing(&info, ""); err != nil {
+	if err := r.store.StoreChannel(&info); err != nil {
 		logging.Of(r.app).Warn("Failed to cache channel info", "id", nativeID, "platform", platformID, "error", err)
 	}
-	return info, videos, nil
+	return info, nil
 }
 
-// NeedsRefresh reports whether a subscribed channel has no usable cached listing: its expiry is in the
-// past, or none of its videos is fresh.
+// NeedsRefresh reports whether a subscribed channel has no usable cached listing: its metadata is not
+// fresh, or none of its videos is.
 func NeedsRefresh(app core.App, channel *core.Record) bool {
-	if !channel.GetDateTime("expires_at").Time().After(time.Now()) {
+	now := time.Now()
+	if !catalog.MetadataFresh(channel, now) {
 		return true
 	}
-	now := time.Now().UTC().Format(platform.StoredLayout)
-	fresh, err := app.CountRecords("videos", dbx.HashExp{"channel": channel.Id}, dbx.NewExp("expires_at > {:now}", dbx.Params{"now": now}))
+	fresh, err := app.CountRecords("videos", dbx.HashExp{"channel": channel.Id}, freshVideoQuery(now))
 	return err != nil || fresh == 0
 }
 
 // stale returns the channels of a known platform that need a refresh, in order. The freshness of the
-// videos of the channels with a live expiry is read with one query per batch rather than one each.
+// videos of the channels with fresh metadata is read with one query per batch rather than one each.
 func (r *Refresher) stale(channels []*core.Record) []*core.Record {
 	now := r.now()
 	var known []*core.Record
-	var live []any // channels whose expiry is in the future: only their videos tell
+	var current []any // channels whose metadata is fresh: only their videos tell
 	for _, channel := range channels {
 		if _, ok := r.platforms.Get(channel.GetString("platform")); !ok {
 			continue
 		}
 		known = append(known, channel)
-		if channel.GetDateTime("expires_at").Time().After(now) {
-			live = append(live, channel.Id)
+		if catalog.MetadataFresh(channel, now) {
+			current = append(current, channel.Id)
 		}
 	}
 	// A failed query counts as no fresh video, like NeedsRefresh.
 	hasFresh := map[string]bool{}
-	cutoff := now.UTC().Format(platform.StoredLayout)
-	for chunk := range slices.Chunk(live, staleBatch) {
+	for chunk := range slices.Chunk(current, staleBatch) {
 		var rows []struct {
 			Channel string `db:"channel"`
 		}
 		err := r.app.DB().Select("channel").Distinct(true).From("videos").
 			Where(dbx.In("channel", chunk...)).
-			AndWhere(dbx.NewExp("expires_at > {:now}", dbx.Params{"now": cutoff})).
+			AndWhere(freshVideoQuery(now)).
 			All(&rows)
 		if err != nil {
 			continue
@@ -157,7 +163,7 @@ func (r *Refresher) stale(channels []*core.Record) []*core.Record {
 	}
 	var needing []*core.Record
 	for _, channel := range known {
-		if !channel.GetDateTime("expires_at").Time().After(now) || !hasFresh[channel.Id] {
+		if !catalog.MetadataFresh(channel, now) || !hasFresh[channel.Id] {
 			needing = append(needing, channel)
 		}
 	}
@@ -170,7 +176,7 @@ func (r *Refresher) Refresh(ctx context.Context, channels []*core.Record) (refre
 	var mu sync.Mutex
 	forEachBounded(ctx, r.stale(channels), r.opts.Concurrency, nil, func(channel *core.Record) {
 		id := channel.GetString("platform_id")
-		_, _, refreshErr := r.Channel(ctx, channel.GetString("platform"), id)
+		_, refreshErr := r.Channel(ctx, channel.GetString("platform"), id)
 		mu.Lock()
 		defer mu.Unlock()
 		if refreshErr != nil {

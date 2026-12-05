@@ -102,17 +102,17 @@ func TestSchemaFollowsFieldOrder(t *testing.T) {
 			}
 		}
 	}
-	if checked != 15 {
+	if checked != 14 {
 		t.Fatalf("%d collections checked", checked)
 	}
 }
 
 func TestFinalSchemaShape(t *testing.T) {
 	app := freshApp(t)
-	if got := strings.Join(collection(t, app, "watch_history").Fields.FieldNames(), ","); got != "id,watched_at,duration_watched,video_duration,position,watched,profile,video,series,created,updated" {
+	if got := strings.Join(collection(t, app, "watch_history").Fields.FieldNames(), ","); got != "id,watched_at,duration_watched,position,watched,profile,video,series,created,updated" {
 		t.Errorf("watch_history fields: %s", got)
 	}
-	if got := strings.Join(collection(t, app, "subscriptions").Fields.FieldNames(), ","); got != "id,ungrouped,synced,profile,channel,creator,created,updated" {
+	if got := strings.Join(collection(t, app, "subscriptions").Fields.FieldNames(), ","); got != "id,ungrouped,seen_at,notify,profile,channel,creator,collections,created,updated" {
 		t.Errorf("subscription fields: %s", got)
 	}
 	if got := strings.Join(collection(t, app, "creators").Fields.FieldNames(), ","); got != "id,name,profile,created,updated" {
@@ -125,43 +125,80 @@ func TestFinalSchemaShape(t *testing.T) {
 		t.Errorf("creators.profile must be a required relation that cascades: %#v", profile)
 	}
 	videoFields := collection(t, app, "videos").Fields
-	for _, name := range []string{"titles", "thumbnails", "creators", "published", "metadata", "category", "live", "subscriber_only", "owners"} {
+	for _, name := range []string{"titles", "thumbnails", "credits", "published", "fetched_at", "metadata", "category", "subscriber_only", "delisted_at"} {
 		if videoFields.GetByName(name) == nil {
 			t.Errorf("videos lacks %s", name)
 		}
 	}
-	for _, name := range []string{"title", "original_title", "thumbnail", "published_at", "published_at_time", "original_language", "original_title_verified", "chapters_loaded", "metadata_expires_at", "like_count", "dislike_count", "thumbnail_ocr_url", "task_generation", "result_type"} {
+	for _, name := range []string{"title", "original_title", "thumbnail", "published_at", "published_at_time", "original_language", "original_title_verified", "chapters_loaded", "metadata_expires_at", "like_count", "dislike_count", "thumbnail_ocr_url", "task_generation", "result_type", "creators", "live", "expires_at", "owners"} {
 		if videoFields.GetByName(name) != nil {
 			t.Errorf("videos retains obsolete field %q", name)
 		}
 	}
-	if collection(t, app, "channels").Fields.GetByName("owners") == nil {
-		t.Error("channels lacks owners")
+	if synced, ok := collection(t, app, "channels").Fields.GetByName("synced").(*core.JSONField); !ok || synced.Required {
+		t.Errorf("channels.synced must be an optional json field: %#v", synced)
 	}
-	for _, name := range []string{"profiles", "settings", "source_connections", "source_activations", "companion_devices"} {
+	if delisted, ok := collection(t, app, "videos").Fields.GetByName("delisted_at").(*core.DateField); !ok || delisted.Required {
+		t.Errorf("videos.delisted_at must be an optional date: %#v", delisted)
+	}
+	if got := strings.Join(collection(t, app, "playlists").Fields.FieldNames(), ","); got != "id,platform_id,name,thumbnail,position,channel,videos,created,updated" {
+		t.Errorf("playlists fields: %s", got)
+	}
+	if channel, ok := collection(t, app, "playlists").Fields.GetByName("channel").(*core.RelationField); !ok || !channel.CascadeDelete || !channel.Required || channel.MaxSelect != 1 {
+		t.Errorf("playlists.channel must be a required single relation that cascades: %#v", channel)
+	}
+	if videos, ok := collection(t, app, "playlists").Fields.GetByName("videos").(*core.RelationField); !ok || videos.CascadeDelete || videos.MaxSelect <= 1 {
+		t.Errorf("playlists.videos must be a multi relation that does not cascade: %#v", videos)
+	}
+	if got := strings.Join(collection(t, app, "channels").Fields.FieldNames(), ","); got != "id,platform,platform_id,name,thumbnail,description,platform_created_at,country,totals,synced,created,updated" {
+		t.Errorf("channels fields: %s", got)
+	}
+	for _, name := range []string{"profiles", "settings", "source_connections", "source_activations"} {
 		f, ok := collection(t, app, name).Fields.GetByName("user").(*core.RelationField)
 		if !ok || !f.CascadeDelete {
 			t.Errorf("%s.user must cascade on account deletion", name)
 		}
 	}
 	profile := collection(t, app, "profiles").Fields
-	for _, name := range []string{"icon", "theme", "notifications_seen_at"} {
-		if profile.GetByName(name) == nil {
-			t.Errorf("profiles lacks %s", name)
-		}
+	if profile.GetByName("icon") == nil {
+		t.Error("profiles lacks icon")
+	}
+	if theme, ok := profile.GetByName("theme").(*core.SelectField); !ok || theme.Required || !slices.Contains(theme.Values, "teal") || !slices.Contains(theme.Values, "sky") {
+		t.Errorf("profiles.theme must be an optional select of the accents: %#v", theme)
+	}
+	if profile.GetByName("notifications_seen_at") != nil {
+		t.Error("profiles.notifications_seen_at moved to the subscriptions")
 	}
 	if collection(t, app, "settings").Fields.GetByName("hide_subscriber_only") == nil {
 		t.Error("settings lacks hide_subscriber_only")
+	}
+	if collection(t, app, "settings").Fields.GetByName("accent") != nil {
+		t.Error("settings.accent moved to profiles.theme")
+	}
+	subscriptions := collection(t, app, "subscriptions").Fields
+	if subscriptions.GetByName("origin") != nil {
+		t.Error("subscriptions.origin went with the companion")
+	}
+	if notify, ok := subscriptions.GetByName("notify").(*core.SelectField); !ok || notify.Required || !slices.Equal(notify.Values, []string{"all", "none", "live"}) {
+		t.Errorf("subscriptions.notify must be an optional select of all, none and live: %#v", notify)
+	}
+	if seen, ok := subscriptions.GetByName("seen_at").(*core.DateField); !ok || seen.Required {
+		t.Errorf("subscriptions.seen_at must be an optional date: %#v", seen)
+	}
+	if got := strings.Join(collection(t, app, "collections").Fields.FieldNames(), ","); got != "id,name,icon,position,profile,created,updated" {
+		t.Errorf("collections fields: %s", got)
+	}
+	if profile, ok := collection(t, app, "collections").Fields.GetByName("profile").(*core.RelationField); !ok || !profile.CascadeDelete || !profile.Required || profile.MaxSelect != 1 || profile.CollectionId != collection(t, app, "profiles").Id {
+		t.Errorf("collections.profile must be a required single relation to profiles that cascades: %#v", profile)
+	}
+	if members, ok := collection(t, app, "subscriptions").Fields.GetByName("collections").(*core.RelationField); !ok || members.CascadeDelete || members.Required || members.MaxSelect <= 1 || members.CollectionId != collection(t, app, "collections").Id {
+		t.Errorf("subscriptions.collections must be an optional multi relation to collections that does not cascade: %#v", members)
 	}
 	reaction := collection(t, app, "video_reactions").Fields.GetByName("reaction").(*core.SelectField)
 	if !slices.Contains(reaction.Values, "not_interested") {
 		t.Errorf("reaction values: %v", reaction.Values)
 	}
 	for _, name := range []string{"channels", "videos"} {
-		owners, ok := collection(t, app, name).Fields.GetByName("owners").(*core.RelationField)
-		if !ok || owners.CascadeDelete || owners.MaxSelect <= 1 || owners.CollectionId != collection(t, app, "users").Id {
-			t.Errorf("%s.owners must be a multi relation to users that does not cascade: %#v", name, owners)
-		}
 		description := collection(t, app, name).Fields.GetByName("description").(*core.TextField)
 		if description.Max != DescriptionMax {
 			t.Errorf("%s.description max = %d, want %d", name, description.Max, DescriptionMax)
@@ -173,7 +210,7 @@ func TestFinalSchemaShape(t *testing.T) {
 			t.Errorf("%s singleton: %d %v", name, count, err)
 		}
 	}
-	for _, name := range []string{"likes", "playlist_results"} {
+	for _, name := range []string{"likes", "playlist_results", "channel_catalogs", "channel_catalog_entries", "notification_seen", "companion_devices"} {
 		if _, err := app.FindCollectionByNameOrId(name); err == nil {
 			t.Errorf("%s is not part of the schema", name)
 		}
@@ -185,19 +222,20 @@ type ruleCase struct{ name, list, view, create, update, deleteRule string }
 func TestRuleStrings(t *testing.T) {
 	app := freshApp(t)
 	owned := "@request.auth.id = profile.user"
-	owners := "@request.auth.id != '' && (owners:length = 0 || owners.id ?= @request.auth.id)"
+	public := "@request.auth.id != ''"
 	for _, tc := range []ruleCase{
 		{"watch_history", owned, owned, owned, owned + " && @request.body.profile:changed = false && @request.body.video:changed = false", owned},
-		{"subscriptions", owned, owned, "<nil>", "<nil>", owned},
+		{"subscriptions", owned, owned, "<nil>", owned + " && @request.body.profile:changed = false && @request.body.channel:changed = false && @request.body.creator:changed = false && @request.body.ungrouped:changed = false && @request.body.seen_at:changed = false", owned},
 		{"creators", owned, owned, "<nil>", "<nil>", "<nil>"},
+		{"collections", owned, owned, owned, owned + " && @request.body.profile:changed = false", owned},
 		{"video_reactions", owned, owned, "", "", owned},
-		{"videos", owners, owners, "<nil>", "<nil>", "<nil>"},
-		{"channels", owners, owners, "<nil>", "<nil>", "<nil>"},
+		{"videos", public, public, "<nil>", "<nil>", "<nil>"},
+		{"channels", public, public, "<nil>", "<nil>", "<nil>"},
 		{"series", "@request.auth.id != ''", "@request.auth.id != ''", "<nil>", "<nil>", "<nil>"},
-		{"notification_seen", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 		{"source_activations", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 		{"source_connections", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
-		{"companion_devices", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
+		{"playlists", "@request.auth.id != ''", "@request.auth.id != ''", "<nil>", "<nil>", "<nil>"},
+		{"jobs", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 	} {
 		c := collection(t, app, tc.name)
 		if got := ruleOf(c.ListRule); got != tc.list {
@@ -221,24 +259,18 @@ func TestRuleStrings(t *testing.T) {
 	}
 }
 
-func TestOwnersRuleHidesPrivateRecordsFromOtherAccounts(t *testing.T) {
+func TestChannelsAndVideosAreReadableByEveryAccount(t *testing.T) {
 	app := freshApp(t)
-	owner := saveRecord(t, app, "users", map[string]any{"email": "owner@example.test", "role": "user"})
-	other := saveRecord(t, app, "users", map[string]any{"email": "other@example.test", "role": "user"})
+	user := saveRecord(t, app, "users", map[string]any{"email": "reader@example.test", "role": "user"})
 	for _, name := range []string{"channels", "videos"} {
 		c := collection(t, app, name)
-		public := saveRecord(t, app, name, map[string]any{"platform": "youtube", "platform_id": "public", "expires_at": farFuture})
-		private := saveRecord(t, app, name, map[string]any{"platform": "youtube", "platform_id": "private", "expires_at": farFuture, "owners": []string{owner.Id}})
+		record := saveRecord(t, app, name, map[string]any{"platform": "youtube", "platform_id": "public"})
 		for _, tc := range []struct {
 			label   string
-			record  *core.Record
 			auth    *core.Record
 			allowed bool
-		}{
-			{"public/owner", public, owner, true}, {"public/other", public, other, true}, {"public/anonymous", public, nil, false},
-			{"private/owner", private, owner, true}, {"private/other", private, other, false}, {"private/anonymous", private, nil, false},
-		} {
-			ok, err := app.CanAccessRecord(tc.record, &core.RequestInfo{Auth: tc.auth}, c.ViewRule)
+		}{{"account", user, true}, {"anonymous", nil, false}} {
+			ok, err := app.CanAccessRecord(record, &core.RequestInfo{Auth: tc.auth}, c.ViewRule)
 			if err != nil || ok != tc.allowed {
 				t.Errorf("%s %s view = %v, %v; want %v", name, tc.label, ok, err, tc.allowed)
 			}
@@ -251,7 +283,7 @@ func TestSubscriptionAccessFollowsTheProfileOwner(t *testing.T) {
 	owner := saveRecord(t, app, "users", map[string]any{"email": "owner@example.test", "role": "user"})
 	other := saveRecord(t, app, "users", map[string]any{"email": "other@example.test", "role": "user"})
 	profile := saveRecord(t, app, "profiles", map[string]any{"name": "Owner", "user": owner.Id})
-	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel", "expires_at": farFuture})
+	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel"})
 	sub := saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
 	c := collection(t, app, "subscriptions")
 	for _, tc := range []struct {
@@ -270,14 +302,18 @@ func TestUniqueIndexes(t *testing.T) {
 	user := saveRecord(t, app, "users", map[string]any{"email": "owner@example.test", "role": "user"})
 	p1 := saveRecord(t, app, "profiles", map[string]any{"name": "One", "user": user.Id})
 	p2 := saveRecord(t, app, "profiles", map[string]any{"name": "Two", "user": user.Id})
-	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel", "expires_at": farFuture})
-	video := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "video", "expires_at": farFuture, "channel": channel.Id})
+	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel"})
+	video := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "video", "channel": channel.Id})
 
-	saveFails(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel", "expires_at": farFuture}, "duplicate channel accepted")
-	saveFails(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "video", "expires_at": farFuture}, "duplicate video accepted")
+	saveFails(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel"}, "duplicate channel accepted")
+	saveFails(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "video"}, "duplicate video accepted")
 
 	saveRecord(t, app, "subscriptions", map[string]any{"profile": p1.Id, "channel": channel.Id})
 	saveFails(t, app, "subscriptions", map[string]any{"profile": p1.Id, "channel": channel.Id}, "duplicate subscription accepted")
+
+	saveRecord(t, app, "collections", map[string]any{"profile": p1.Id, "name": "News"})
+	saveFails(t, app, "collections", map[string]any{"profile": p1.Id, "name": "News"}, "a profile has one collection per name")
+	saveRecord(t, app, "collections", map[string]any{"profile": p2.Id, "name": "News"})
 	saveRecord(t, app, "subscriptions", map[string]any{"profile": p2.Id, "channel": channel.Id})
 
 	history := map[string]any{"profile": p1.Id, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z"}
@@ -290,20 +326,15 @@ func TestUniqueIndexes(t *testing.T) {
 	saveRecord(t, app, "video_reactions", map[string]any{"profile": p1.Id, "video": video.Id, "reaction": "like"})
 	saveFails(t, app, "video_reactions", map[string]any{"profile": p1.Id, "video": video.Id, "reaction": "dislike"}, "a profile has one reaction per video")
 
-	saveRecord(t, app, "notification_seen", map[string]any{"profile": p1.Id, "channel": channel.Id, "seen_at": "2026-01-01 00:00:00.000Z"})
-	saveFails(t, app, "notification_seen", map[string]any{"profile": p1.Id, "channel": channel.Id, "seen_at": "2026-01-02 00:00:00.000Z"}, "one seen marker per profile and channel")
-
 	saveRecord(t, app, "source_activations", map[string]any{"user": user.Id, "platform": "twitch", "enabled": false})
 	saveFails(t, app, "source_activations", map[string]any{"user": user.Id, "platform": "twitch", "enabled": true}, "one choice per account and platform")
 
-	device := map[string]any{"name": "Chrome", "token_hash": "hash", "user": user.Id, "profile": p1.Id}
-	saveRecord(t, app, "companion_devices", device)
-	saveFails(t, app, "companion_devices", device, "a device token hash must be unique")
+	saveRecord(t, app, "jobs", map[string]any{"kind": "channel_listing", "key": channel.Id, "status": "pending"})
+	saveFails(t, app, "jobs", map[string]any{"kind": "channel_listing", "key": channel.Id, "status": "running"}, "one job per kind and key")
 
-	catalog := saveRecord(t, app, "channel_catalogs", map[string]any{"platform": "youtube", "platform_id": "channel", "status": "complete"})
-	entry := map[string]any{"catalog": catalog.Id, "video": video.Id, "generation": "generation"}
-	saveRecord(t, app, "channel_catalog_entries", entry)
-	saveFails(t, app, "channel_catalog_entries", entry, "duplicate catalog video accepted")
+	playlist := map[string]any{"channel": channel.Id, "platform_id": "playlist", "name": "Playlist"}
+	saveRecord(t, app, "playlists", playlist)
+	saveFails(t, app, "playlists", playlist, "one playlist per channel and platform id")
 }
 
 func TestHistoryIndexesForListingByProfile(t *testing.T) {
@@ -314,7 +345,7 @@ func TestHistoryIndexesForListingByProfile(t *testing.T) {
 		"creators":        {"idx_creators_profile"},
 		"video_reactions": {"idx_video_reactions_video"},
 		"profiles":        {"idx_profiles_user"},
-		"videos":          {"idx_videos_channel_published"},
+		"videos":          {"idx_videos_channel_published", "idx_videos_channel_delisted ON videos (channel, delisted_at, published)"},
 	} {
 		c := collection(t, app, name)
 		for _, index := range want {
@@ -329,8 +360,8 @@ func TestCascades(t *testing.T) {
 	app := freshApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "owner@example.test", "role": "user"})
 	profile := saveRecord(t, app, "profiles", map[string]any{"name": "One", "user": user.Id})
-	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel", "expires_at": farFuture})
-	video := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "video", "expires_at": farFuture, "channel": channel.Id, "owners": []string{user.Id}})
+	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "channel"})
+	video := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "video", "channel": channel.Id})
 	saveRecord(t, app, "watch_history", map[string]any{"profile": profile.Id, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z"})
 	saveRecord(t, app, "video_reactions", map[string]any{"profile": profile.Id, "video": video.Id, "reaction": "like"})
 	saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
@@ -371,18 +402,32 @@ func TestCascades(t *testing.T) {
 	}
 	saveRecord(t, app, "creators", map[string]any{"profile": profile.Id, "name": "Cascading"})
 
+	// A collection that goes only leaves the subscriptions that were in it; the other collections stay.
+	kept := saveRecord(t, app, "collections", map[string]any{"profile": profile.Id, "name": "Kept"})
+	gone := saveRecord(t, app, "collections", map[string]any{"profile": profile.Id, "name": "Gone"})
+	linked.Set("collections", []string{kept.Id, gone.Id})
+	if err := app.Save(linked); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Delete(gone); err != nil {
+		t.Fatal(err)
+	}
+	if linked, err = app.FindRecordById("subscriptions", linked.Id); err != nil || !slices.Equal(linked.GetStringSlice("collections"), []string{kept.Id}) {
+		t.Fatalf("deleting a collection must only remove it from the subscriptions: %v %v", linked, err)
+	}
+
 	// Deleting the account removes its profiles, subscriptions, creators and choices, but never the shared records.
 	saveRecord(t, app, "source_activations", map[string]any{"user": user.Id, "platform": "twitch", "enabled": true})
-	private := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "private", "expires_at": farFuture, "owners": []string{user.Id}})
+	shared := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "shared"})
 	if err := app.Delete(user); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"profiles", "subscriptions", "creators", "source_activations"} {
+	for _, name := range []string{"profiles", "collections", "subscriptions", "creators", "source_activations"} {
 		if rows, err := app.FindAllRecords(name); err != nil || len(rows) != 0 {
 			t.Errorf("%s outlived its account: %d %v", name, len(rows), err)
 		}
 	}
-	if _, err := app.FindRecordById("videos", private.Id); err != nil {
+	if _, err := app.FindRecordById("videos", shared.Id); err != nil {
 		t.Errorf("deleting an account deleted a cached video: %v", err)
 	}
 }

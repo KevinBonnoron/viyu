@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
@@ -16,7 +17,7 @@ const fixtureAvatar = "https://yt3.googleusercontent.com/fixture-avatar=s176-c"
 func TestSearchResultsGetKnownAvatarsAndUnknownChannelsAskForTheirProfile(t *testing.T) {
 	t.Parallel()
 	s, _, wakes := newStore(t)
-	if _, err := s.UpsertChannel(alpha, "UCknown", "Known", fixtureAvatar, ""); err != nil {
+	if _, err := s.UpsertChannel(alpha, "UCknown", "Known", fixtureAvatar); err != nil {
 		t.Fatal(err)
 	}
 	wakes.profiles.Store(0)
@@ -27,7 +28,7 @@ func TestSearchResultsGetKnownAvatarsAndUnknownChannelsAskForTheirProfile(t *tes
 		{Channel: &platform.ChannelCard{ID: "UCgiven", Platform: alpha, Name: "Given", Thumbnail: given}},
 		{Video: &platform.Video{ID: "video", Platform: alpha, Title: "A video"}},
 	}
-	kept, dropped, err := s.StoreResults(results, "")
+	kept, dropped, err := s.StoreResults(results)
 	if err != nil || dropped != 0 || len(kept) != 4 {
 		t.Fatalf("kept %d dropped %d: %v", len(kept), dropped, err)
 	}
@@ -51,30 +52,44 @@ func TestSearchResultsGetKnownAvatarsAndUnknownChannelsAskForTheirProfile(t *tes
 	if wakes.profiles.Load() == 0 {
 		t.Fatal("registering an unknown channel did not ask for its profile")
 	}
-	// A card is not a listing: the registered channel stays expired.
-	if year := mustFindChannel(t, s, alpha, "UCnew").GetDateTime("expires_at").Time().Year(); year >= 2000 {
-		t.Fatalf("a channel created by a card must start expired: %d", year)
+	// A card is not a profile: the registered channel was never fetched.
+	if registered := mustFindChannel(t, s, alpha, "UCnew"); !SyncedOf(registered).MetadataAt.IsZero() || MetadataFresh(registered, time.Now()) {
+		t.Fatalf("a channel created by a card was never fetched: %+v", SyncedOf(registered))
 	}
 	if _, err := json.Marshal(kept); err != nil {
 		t.Fatalf("stored results must serialize: %v", err)
 	}
 }
 
-func TestSearchResultsRecordWhoSearched(t *testing.T) {
+// A card says little of its channel: it must neither date the metadata of a channel nor erase what a
+// profile stored.
+func TestSearchCardsNeverEraseAStoredProfile(t *testing.T) {
 	t.Parallel()
-	s, app, _ := newStore(t)
-	user := testUser(t, app, "searcher@example.test")
-	results := []platform.Result{
-		{Video: &platform.Video{ID: "found", Platform: alpha, Title: "Found", ChannelID: "UCfound", ChannelName: "Found"}},
-		{Channel: &platform.ChannelCard{ID: "UCcard", Platform: alpha, Name: "Card"}},
-	}
-	if _, _, err := s.StoreResults(results, user.Id); err != nil {
+	s, app, wakes := newStore(t)
+	views := 1000.0
+	profile := platform.Channel{ID: "UCprofiled", Platform: alpha, Name: "Profiled", Thumbnail: fixtureAvatar, SubscriberCount: 100, Country: "FR", ViewCount: &views}
+	if err := s.StoreChannel(&profile); err != nil {
 		t.Fatal(err)
 	}
-	for _, record := range []*core.Record{mustFindVideo(t, s, alpha, "found"), mustFindChannel(t, s, alpha, "UCfound"), mustFindChannel(t, s, alpha, "UCcard")} {
-		if owners := record.GetStringSlice("owners"); len(owners) != 1 || owners[0] != user.Id {
-			t.Errorf("%s owners = %v", record.GetString("platform_id"), owners)
-		}
+	// Dated long ago, so that a card renewing it would be seen.
+	old := time.Now().Add(-3 * recordTTL).Truncate(time.Second)
+	saveSynced(t, app, mustFindChannel(t, s, alpha, "UCprofiled"), func(synced *Synced) { synced.MetadataAt = dateTime(old) })
+	wakes.profiles.Store(0)
+
+	results := []platform.Result{{Channel: &platform.ChannelCard{ID: "UCprofiled", Platform: alpha, Name: "Profiled, renamed"}}}
+	if _, dropped, err := s.StoreResults(results); err != nil || dropped != 0 {
+		t.Fatalf("dropped %d: %v", dropped, err)
+	}
+	record := mustFindChannel(t, s, alpha, "UCprofiled")
+	totals := totalsOf(record)
+	if record.GetString("name") != "Profiled, renamed" || record.GetString("country") != "FR" || totals.Subscribers == nil || *totals.Subscribers != 100 || totals.Views == nil || *totals.Views != 1000 {
+		t.Fatalf("a card erased the profile: name=%q country=%q totals=%+v", record.GetString("name"), record.GetString("country"), totals)
+	}
+	if got := SyncedOf(record).MetadataAt.Time(); !got.Equal(old) {
+		t.Fatalf("a card dated the metadata: %v, want %v", got, old)
+	}
+	if wakes.profiles.Load() != 0 {
+		t.Fatal("a channel with an avatar and stored metadata asked for its profile")
 	}
 }
 
@@ -102,7 +117,7 @@ func TestSearchResultsThatCannotBeStoredAreDropped(t *testing.T) {
 		{Channel: &platform.ChannelCard{ID: "UCgood-card", Platform: alpha, Name: "Good card"}},
 		{},
 	}
-	kept, dropped, err := s.StoreResults(results, "")
+	kept, dropped, err := s.StoreResults(results)
 	if err == nil || dropped != 4 || len(kept) != 2 {
 		t.Fatalf("kept %d dropped %d err %v", len(kept), dropped, err)
 	}
@@ -144,7 +159,7 @@ func TestStoreVideosFailsPerItemAndStoresTheRest(t *testing.T) {
 		return e.Next()
 	})
 	batch := []platform.Video{listing(alpha, "one"), listing(alpha, "bad"), listing(alpha, "two")}
-	err := s.StoreVideos(batch, "")
+	err := s.StoreVideos(batch)
 	if err == nil || !strings.Contains(err.Error(), alpha+"/bad") {
 		t.Fatalf("error = %v", err)
 	}

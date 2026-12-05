@@ -4,7 +4,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/media"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
@@ -79,7 +78,7 @@ func (s *Server) streamKey(e *core.RequestEvent) (media.Key, string, error) {
 	source := e.Request.URL.Query().Get("source")
 	recordID := e.Request.PathValue("videoId")
 	record, err := s.Store.Video(recordID)
-	if err != nil || !catalog.VisibleTo(record, viewerID(e)) {
+	if err != nil {
 		return media.Key{}, source, apierr.StreamUnavailable()
 	}
 	platformID, nativeID := record.GetString("platform"), record.GetString("platform_id")

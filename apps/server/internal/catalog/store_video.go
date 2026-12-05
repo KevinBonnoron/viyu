@@ -10,29 +10,28 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// StoreVideo stores a video and its owner channel, and reports the record ids back through v. ownerID is
-// empty for a public fetch and the account's id for a connected one: see applyOwners. On failure v keeps
-// an empty RecordID (see the package comment).
-func (s *Store) StoreVideo(v *platform.Video, ownerID string) error {
-	return s.storeVideos([]*platform.Video{v}, ownerID)
+// StoreVideo stores a video and its owner channel, and reports the record ids back through v. On failure v
+// keeps an empty RecordID (see the package comment).
+func (s *Store) StoreVideo(v *platform.Video) error {
+	return s.storeVideos([]*platform.Video{v})
 }
 
 // StoreVideos stores a batch of videos and their channels in place: each gets its RecordID and
 // ChannelRecordID. The videos that could not be stored keep an empty RecordID and are reported by the
 // returned error, which joins one error per failed video; the others are stored regardless.
-func (s *Store) StoreVideos(videos []platform.Video, ownerID string) error {
+func (s *Store) StoreVideos(videos []platform.Video) error {
 	pointers := make([]*platform.Video, len(videos))
 	for i := range videos {
 		pointers[i] = &videos[i]
 	}
-	return s.storeVideos(pointers, ownerID)
+	return s.storeVideos(pointers)
 }
 
-func (s *Store) storeVideos(videos []*platform.Video, ownerID string) error {
+func (s *Store) storeVideos(videos []*platform.Video) error {
 	var errs []error
 	var w wanted
 	for _, chunk := range chunks(videos) {
-		chunkWanted, err := s.storeChunk(chunk, ownerID)
+		chunkWanted, err := s.storeChunk(chunk)
 		w.merge(chunkWanted)
 		if err != nil {
 			errs = append(errs, err)
@@ -50,14 +49,14 @@ type stored struct {
 
 // storeChunk stores at most batchSize videos in one transaction. The record ids are handed to the videos
 // only once the transaction committed.
-func (s *Store) storeChunk(chunk []*platform.Video, ownerID string) (wanted, error) {
+func (s *Store) storeChunk(chunk []*platform.Video) (wanted, error) {
 	results := make([]stored, len(chunk))
 	var w wanted
 	err := s.write(func(tx *Store) error {
 		channelOf := map[string]storedChannel{}
 		for i, v := range chunk {
 			var itemWanted wanted
-			results[i], itemWanted = tx.storeVideo(v, channelOf, ownerID)
+			results[i], itemWanted = tx.storeVideo(v, channelOf)
 			w.merge(itemWanted)
 		}
 		return nil
@@ -89,14 +88,14 @@ type storedChannel struct {
 // storeVideo stores one video and, the first time the batch names it, its owner channel. A video whose
 // channel could not be stored fails with it: storing it detached would leave a video that names a channel
 // it has no record of.
-func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel, ownerID string) (stored, wanted) {
+func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel) (stored, wanted) {
 	var w wanted
 	channelID := ""
 	if v.ChannelID != "" {
 		key := v.Platform + "\x00" + v.ChannelID
 		channel, seen := channelOf[key]
 		if !seen {
-			r, written, err := s.upsertChannel(v.Platform, v.ChannelID, v.ChannelName, v.ChannelThumbnail, ownerID)
+			r, written, err := s.upsertChannel(v.Platform, v.ChannelID, v.ChannelName, v.ChannelThumbnail)
 			channel = storedChannel{err: err}
 			if err == nil {
 				channel.id = r.Id
@@ -111,7 +110,7 @@ func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel
 	}
 	// Listings that name no owner (a flat search result) are stored without a channel: the video stays
 	// addressable by record id, and a later listing fills the owner in.
-	r, written, err := s.upsertVideo(v, channelID, ownerID)
+	r, written, err := s.upsertVideo(v, channelID)
 	if err != nil {
 		return stored{err: err}, w
 	}
@@ -119,7 +118,7 @@ func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel
 	return stored{recordID: r.Id, channelRecordID: r.GetString("channel")}, w
 }
 
-func (s *Store) upsertVideo(v *platform.Video, channelID, ownerID string) (*core.Record, bool, error) {
+func (s *Store) upsertVideo(v *platform.Video, channelID string) (*core.Record, bool, error) {
 	return s.upsert(videos, v.Platform, v.ID, func(r *core.Record) error {
 		if len(v.Thumbnails) == 0 && v.Thumbnail != "" {
 			v.Thumbnails = []string{v.Thumbnail}
@@ -141,28 +140,30 @@ func (s *Store) upsertVideo(v *platform.Video, channelID, ownerID string) (*core
 		r.Load(map[string]any{
 			"thumbnails":  v.Thumbnails,
 			"description": truncateDescription(v.Description),
-			"duration":    v.Duration,
 			"view_count":  v.ViewCount,
 			"tags":        v.Tags,
 			"published":   platform.PublishedToStored(v.Published),
 		})
-		if expiry, ok := renewal(r.GetDateTime("expires_at").Time(), now); ok {
-			r.Set("expires_at", expiry)
+		// A listing that does not know the duration leaves the one already stored on the video.
+		if v.Duration > 0 || r.IsNew() {
+			r.Set("duration", v.Duration)
 		}
-		applyOwners(r, ownerID)
+		if at, renewed := stamped(r.GetDateTime("fetched_at").Time(), now); renewed {
+			r.Set("fetched_at", at)
+		}
 		SetTitles(r, v.Title, v.OriginalTitle)
 		if channelID != "" {
 			r.Set("channel", channelID)
 		}
-		if len(v.Creators) > 0 || r.IsNew() {
-			r.Set("creators", v.Creators)
+		if len(v.Credits) > 0 || r.IsNew() {
+			r.Set("credits", v.Credits)
 		}
 		meta := MetadataOf(r)
 		meta.OriginalLanguage = v.OriginalLanguage
 		meta.OriginalTitleVerified = v.OriginalTitleVerified
 		meta.LikeCount = v.LikeCount
 		meta.DislikeCount = v.DislikeCount
-		r.Set("live", v.Live)
+		meta.Live = v.Live
 		if v.SubscriberChecked {
 			r.Set("subscriber_only", v.SubscriberOnly)
 		}

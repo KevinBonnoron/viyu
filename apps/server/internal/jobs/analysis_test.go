@@ -99,7 +99,8 @@ func TestOverviewAnswersFromStorageAndNeverInfers(t *testing.T) {
 	}
 	mu.Lock()
 	for _, statement := range statements {
-		if strings.Contains(statement, "`series`") || strings.Contains(statement, "`videos`") {
+		// The videos are only counted (that is how many are loaded), never read.
+		if strings.Contains(statement, "`series`") || (strings.Contains(statement, "`videos`") && !strings.Contains(statement, "COUNT(*)")) {
 			t.Errorf("a read touched the series or the videos: %s", statement)
 		}
 	}
@@ -125,7 +126,10 @@ func TestOverviewQueryCountDoesNotGrowWithTheChannels(t *testing.T) {
 	records := make([]*core.Record, 63)
 	for i := range records {
 		records[i] = w.channel(t, alpha, fmt.Sprintf("many%d", i), "Many", "")
-		w.record(t, "channel_catalogs", map[string]any{"platform": alpha, "platform_id": records[i].GetString("platform_id"), "status": string(Complete), "completed_at": time.Now(), "channel": records[i].Id})
+		records[i].Set("synced", map[string]any{"listing_at": time.Now()})
+		if err := w.app.Save(records[i]); err != nil {
+			t.Fatal(err)
+		}
 		w.analysis.marks.put(records[i].Id, Complete)
 	}
 	var queries atomic.Int32
@@ -184,9 +188,7 @@ func TestStatusReportsAFailedCatalogAsPendingAndTurnsOffWithThePlatform(t *testi
 		return errors.New("boom")
 	}
 	channel := w.channel(t, alpha, "chan", "Channel chan", "")
-	if _, err := w.catalogs.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, w.catalogs, publicKey("chan"), false)
 	waitUntil(t, "the catalog to fail once", func() bool { e, _ := w.catalogs.queue.Get(publicKey("chan")); return e.Failures == 1 })
 	w.analysis.marks.put(channel.Id, Complete)
 	// The failure is tried again later: until then the channel is pending, never an error.
@@ -222,9 +224,7 @@ func TestStatusDoesNotReportAPermanentCatalogFailure(t *testing.T) {
 		return apierr.NotFound("Channel")
 	}
 	channel := w.channel(t, alpha, "chan", "Channel chan", "")
-	if _, err := w.catalogs.Snapshot(publicKey("chan"), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, w.catalogs, publicKey("chan"), false)
 	if entry := waitCatalog(t, w.catalogs, publicKey("chan")); entry.Status != Failed || entry.Code != "unavailable" {
 		t.Fatalf("catalog: %+v", entry)
 	}

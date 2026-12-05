@@ -7,12 +7,10 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 )
 
 // video answers GET /api/video/{videoId}: the record id of a stored video, never a platform-native id. A
-// verified, fresh public record answers by itself; otherwise the platform is asked and what it says is stored
-// (publicly, or owned by the account when the request names a connected source).
+// verified, fresh record answers by itself; otherwise the platform is asked and what it says is stored.
 func (s *Server) video(e *core.RequestEvent) error {
 	id := e.Request.PathValue("videoId")
 	conn, session, cleanup, err := s.session(e)
@@ -27,7 +25,7 @@ func (s *Server) video(e *core.RequestEvent) error {
 		}
 		return lookupFailure(err, "Video")
 	}
-	if (conn.Connected() && record.GetString("platform") != conn.Source) || !catalog.VisibleTo(record, viewerID(e)) {
+	if conn.Connected() && record.GetString("platform") != conn.Source {
 		if conn.Connected() {
 			return apierr.RequestFailed()
 		}
@@ -61,7 +59,7 @@ func (s *Server) video(e *core.RequestEvent) error {
 		}
 	}
 	if !conn.Connected() {
-		if err = s.Store.StoreVideo(&v, ""); err != nil {
+		if err = s.Store.StoreVideo(&v); err != nil {
 			return apierr.Internal("Failed to get video metadata", err)
 		}
 	} else {
@@ -70,7 +68,7 @@ func (s *Server) video(e *core.RequestEvent) error {
 		stored := v
 		stored.Chapters = nil
 		stored.FullMetadata = false
-		if err = s.Store.StoreVideo(&stored, e.Auth.Id); err != nil {
+		if err = s.Store.StoreVideo(&stored); err != nil {
 			return apierr.Internal("Failed to get video metadata", err)
 		}
 		v.RecordID, v.ChannelRecordID = stored.RecordID, stored.ChannelRecordID
@@ -85,9 +83,6 @@ func (s *Server) videoURL(e *core.RequestEvent) error {
 	record, err := s.Store.Video(e.Request.PathValue("videoId"))
 	if err != nil {
 		return lookupFailure(err, "Video")
-	}
-	if !catalog.VisibleTo(record, viewerID(e)) {
-		return apierr.NotFound("Video")
 	}
 	platformID := record.GetString("platform")
 	if err = s.Sources.RequireEnabled(e.Auth.Id, platformID); err != nil {

@@ -21,7 +21,7 @@ func TestSyncMigrationConvertsARetypedFieldAndKeepsItsValues(t *testing.T) {
 	if err := app.Save(videos); err != nil {
 		t.Fatal(err)
 	}
-	video := saveRecord(t, app, "videos", map[string]any{"platform": "twitch", "platform_id": "v1", "obsolete": "x", "expires_at": "2026-01-01 00:00:00.000Z"})
+	video := saveRecord(t, app, "videos", map[string]any{"platform": "twitch", "platform_id": "v1", "obsolete": "x"})
 
 	if err := syncSnapshot(app); err != nil {
 		t.Fatal(err)
@@ -43,31 +43,31 @@ func TestSyncMigrationConvertsARetypedFieldAndKeepsItsValues(t *testing.T) {
 	}
 }
 
-// A database created from an older snapshot (here: series without its `curated` field and without one
+// A database created from an older snapshot (here: subscriptions without their `notify` field and without one
 // index) is brought up to schema.json by the sync migration, and its records survive it.
 func TestSyncMigrationUpgradesAnOlderDatabaseAndKeepsItsRecords(t *testing.T) {
 	app := freshApp(t)
-	series := collection(t, app, "series")
-	if series.Fields.GetByName("curated") == nil {
-		t.Fatal("the test expects schema.json to define series.curated")
+	subscriptions := collection(t, app, "subscriptions")
+	if subscriptions.Fields.GetByName("notify") == nil {
+		t.Fatal("the test expects schema.json to define subscriptions.notify")
 	}
-	series.Fields.RemoveByName("curated")
-	indexes := len(series.Indexes)
+	subscriptions.Fields.RemoveByName("notify")
+	indexes := len(subscriptions.Indexes)
 	if indexes == 0 {
-		t.Fatal("the test expects series to have an index")
+		t.Fatal("the test expects subscriptions to have an index")
 	}
-	series.Indexes = series.Indexes[:indexes-1]
-	if err := app.Save(series); err != nil {
+	subscriptions.Indexes = subscriptions.Indexes[:indexes-1]
+	if err := app.Save(subscriptions); err != nil {
 		t.Fatal(err)
 	}
-	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "UC0000000000000000000001", "name": "Kept", "expires_at": "2026-01-01 00:00:00.000Z"})
+	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "UC0000000000000000000001", "name": "Kept"})
 
 	if err := syncSnapshot(app); err != nil {
 		t.Fatal(err)
 	}
 
-	synced := collection(t, app, "series")
-	if synced.Fields.GetByName("curated") == nil {
+	synced := collection(t, app, "subscriptions")
+	if synced.Fields.GetByName("notify") == nil {
 		t.Fatal("the missing field was not added back")
 	}
 	if len(synced.Indexes) != indexes {

@@ -210,8 +210,8 @@ func (d ytEntry) video() platform.Video {
 		ChannelID:        platform.First(d.ChannelID, strings.TrimPrefix(d.UploaderID, "@")),
 		ChannelName:      platform.First(d.Channel, d.Uploader), ChannelThumbnail: platform.ChannelImageURL(d.ChannelThumbnail),
 		Thumbnail: thumbnail, Thumbnails: thumbnails, Description: d.Description, Duration: d.Duration,
-		Creators: d.Creators,
-		Tags:     tags, Chapters: chapters, Published: published, ViewCount: d.ViewCount,
+		Credits: d.Creators,
+		Tags:    tags, Chapters: chapters, Published: published, ViewCount: d.ViewCount,
 		LikeCount: d.LikeCount, DislikeCount: d.DislikeCount, Live: d.IsLive || d.LiveStatus == "is_live", Category: platform.First(d.Categories...),
 	}
 }

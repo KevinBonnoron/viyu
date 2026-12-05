@@ -99,7 +99,7 @@ func (f *fixture) profile(t testing.TB, user *core.Record, name string) *core.Re
 
 func (f *fixture) channel(t testing.TB, platformID, id, name string) *core.Record {
 	t.Helper()
-	return f.record(t, channelsCollection, map[string]any{"platform": platformID, "platform_id": id, "name": name, "expires_at": "2030-01-01 00:00:00.000Z"})
+	return f.record(t, channelsCollection, map[string]any{"platform": platformID, "platform_id": id, "name": name})
 }
 
 // subscribe stores a subscription and its channel directly, bypassing the service.

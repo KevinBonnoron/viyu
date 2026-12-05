@@ -90,10 +90,9 @@ type contentPage struct {
 	HasMore bool             `json:"hasMore"`
 }
 
-// contentListing is the answer of the channel route.
+// contentListing is the answer of the channel route: the channel, nothing else.
 type contentListing struct {
 	Channel platform.Channel `json:"channel"`
-	Videos  []platform.Video `json:"videos"`
 }
 
 // contentLive is the answer of the channel live route.

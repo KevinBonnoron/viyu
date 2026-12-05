@@ -35,17 +35,18 @@ func acctRecord(t *testing.T, app core.App, collection string, values map[string
 	return record
 }
 
-// acctTransferFixture gives the profile a subscription, a reaction and a watch entry, and the user settings.
+// acctTransferFixture gives the profile a subscription, a reaction and a watch entry of a video with a duration,
+// and the user settings.
 func acctTransferFixture(t *testing.T, app core.App, user, profile *core.Record) {
 	t.Helper()
-	videoID := storedVideo(t, app, platform.Video{ID: exportVideoID, ChannelID: exportChannelID, ChannelName: "Export channel", Title: "Exported video"})
+	videoID := storedVideo(t, app, platform.Video{ID: exportVideoID, ChannelID: exportChannelID, ChannelName: "Export channel", Title: "Exported video", Duration: 2820})
 	channelID := recordIDOf(t, app, "channels", exportChannelID, testPlatforms().Default().ID())
 	secondID := storedChannel(t, app, testPlatforms().Default().ID(), exportChannelTwo, "Export channel two")
 	creator := acctRecord(t, app, "creators", map[string]any{"profile": profile.Id, "name": "Exported creator"})
-	acctRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channelID, "creator": creator.Id})
+	acctRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channelID, "creator": creator.Id, "notify": "live"})
 	acctRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": secondID, "creator": creator.Id})
 	acctRecord(t, app, "video_reactions", map[string]any{"profile": profile.Id, "video": videoID, "reaction": "like"})
-	acctRecord(t, app, "watch_history", map[string]any{"profile": profile.Id, "video": videoID, "watched_at": "2026-11-01T10:00:00.000Z", "duration_watched": 300, "video_duration": 2820, "position": 250, "watched": true})
+	acctRecord(t, app, "watch_history", map[string]any{"profile": profile.Id, "video": videoID, "watched_at": "2026-11-01T10:00:00.000Z", "duration_watched": 300, "position": 250, "watched": true})
 	acctRecord(t, app, "settings", map[string]any{"user": user.Id, "hide_shorts": true, "use_original_titles": true, "playback_quality": "720", "auto_skip_sponsors": true, "autoplay": false, "hide_watched": true, "hide_subscriber_only": true})
 }
 
@@ -94,7 +95,7 @@ func TestAccountExportImportMergesIntoAnotherAccount(t *testing.T) {
 	if len(payload.Data.Reactions) != 1 || payload.Data.Reactions[0].Reaction != "like" || payload.Data.Reactions[0].Video != (accounts.ExportVideo{Platform: yt, PlatformID: exportVideoID}) {
 		t.Fatalf("reactions: %+v", payload.Data.Reactions)
 	}
-	if len(payload.Data.History) != 1 || payload.Data.History[0].Position != 250 || payload.Data.History[0].VideoDuration != 2820 || !payload.Data.History[0].Watched {
+	if len(payload.Data.History) != 1 || payload.Data.History[0].Position != 250 || !payload.Data.History[0].Watched {
 		t.Fatalf("history: %+v", payload.Data.History)
 	}
 	if payload.Data.Settings == nil || payload.Data.Settings.PlaybackQuality != "720" || payload.Data.Settings.Autoplay {
@@ -124,8 +125,20 @@ func TestAccountExportImportMergesIntoAnotherAccount(t *testing.T) {
 	if err != nil || len(subscriptions) != 2 || subscriptions[0].GetString("creator") == "" || subscriptions[0].GetString("creator") != subscriptions[1].GetString("creator") {
 		t.Fatalf("imported subscriptions: %v %v", subscriptions, err)
 	}
+	var chosen, plain int
+	for _, sub := range subscriptions {
+		switch {
+		case sub.GetString("notify") == "live":
+			chosen++
+		case sub.GetString("notify") == "all":
+			plain++
+		}
+	}
+	if chosen != 1 || plain != 1 {
+		t.Fatalf("the notification choice did not travel: %v", subscriptions)
+	}
 	entry, err := app.FindFirstRecordByFilter("watch_history", "profile = {:profile}", dbx.Params{"profile": targetProfile.Id})
-	if err != nil || entry.GetFloat("position") != 250 || entry.GetFloat("video_duration") != 2820 {
+	if err != nil || entry.GetFloat("position") != 250 {
 		t.Fatalf("imported progress: %v %v", entry, err)
 	}
 	settings, err := app.FindFirstRecordByFilter("settings", "user = {:user}", dbx.Params{"user": target.Id})
@@ -152,7 +165,7 @@ func TestAccountImportRefusesWhatIsNotAnExportAndAnonymousRequests(t *testing.T)
 	app, handler := newApp(t)
 	user := testUser(t, app, "export-invalid@example.test")
 	token := tokenOf(t, user)
-	for _, body := range []string{`{"format":"other","version":1}`, `{"format":"viyu-export","version":2}`, `not-json`, ``} {
+	for _, body := range []string{`{"format":"other","version":1}`, `{"format":"viyu-export","version":4}`, `not-json`, ``} {
 		acctExpect(t, send(t, handler, http.MethodPost, "/api/account/import", token, body), http.StatusBadRequest, "INVALID_REQUEST")
 	}
 	tooLarge := `{"format":"viyu-export","version":1,"padding":"` + strings.Repeat("x", accounts.ImportMaxBytes) + `"}`
@@ -233,15 +246,15 @@ func TestAccountImportCreatesPublicStubsFromValidatedIdentifiersOnly(t *testing.
 	if err != nil {
 		t.Fatalf("channel stub: %v", err)
 	}
-	if channel.GetString("name") != "" || channel.GetString("thumbnail") != "" || len(channel.GetStringSlice("owners")) != 0 {
-		t.Fatalf("an import wrote into a shared channel record: name=%q thumbnail=%q owners=%v", channel.GetString("name"), channel.GetString("thumbnail"), channel.GetStringSlice("owners"))
+	if channel.GetString("name") != "" || channel.GetString("thumbnail") != "" {
+		t.Fatalf("an import wrote into a shared channel record: name=%q thumbnail=%q", channel.GetString("name"), channel.GetString("thumbnail"))
 	}
 	video, err := newStore(app).FindVideo(yt, exportVideoID)
 	if err != nil {
 		t.Fatalf("video stub: %v", err)
 	}
-	if title, _ := catalog.TitlesOf(video); title != "" || len(video.GetStringSlice("owners")) != 0 {
-		t.Fatalf("an import wrote into a shared video record: title=%q owners=%v", title, video.GetStringSlice("owners"))
+	if title, _ := catalog.TitlesOf(video); title != "" {
+		t.Fatalf("an import wrote into a shared video record: title=%q", title)
 	}
 	if count, _ := app.CountRecords("videos"); count != 1 {
 		t.Fatalf("rejected identifiers created records: %d videos", count)
