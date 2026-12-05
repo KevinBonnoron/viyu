@@ -20,10 +20,10 @@ its own InnerTube API.
   (`scripting.executeScript`, main world), exactly as the page does. Cookies are read there to compute YouTube's
   `SAPISIDHASH` and never leave the page; the extension sends Viyu only channel and video identifiers, plus the day,
   progress and length YouTube shows for each history entry.
-- Pairing: a signed-in user asks Viyu for a single-use code (10 minutes, in memory, stored hashed) for one of their profiles
+- Pairing: a signed-in user asks Viyu for a single-use code (10 minutes, in memory, stored hashed) for their account
   and pastes the pairing string (server address + code) into the extension, which exchanges it for a random device token.
   The server stores only the token's SHA-256 in `companion_devices`, a collection no API client can read. The token only
-  reaches the companion routes (`X-Viyu-Companion` header), for that profile; revoking the device in Viyu or unpairing in the
+  reaches the companion routes (`X-Viyu-Companion` header), for that account; revoking the device in Viyu or unpairing in the
   extension deletes it.
 - One way, YouTube to Viyu. Subscriptions the companion creates are marked `synced`; a complete list from YouTube removes
   the synced ones YouTube no longer has, never a subscription made in Viyu, and an empty or partial list removes nothing.
@@ -36,7 +36,7 @@ its own InnerTube API.
 
 ## Consequences
 
-- No cookie reaches the server for this, and the device token is useless outside the companion routes of one profile.
+- No cookie reaches the server for this, and the device token is useless outside the companion routes of one account.
 - The extension depends on youtube.com's private API and page layout. The parser walks the responses for the renderers it
   knows instead of following fixed paths, but a YouTube change can still break it until the extension is updated.
 - YouTube gives the day of a history entry, not its time: entries are placed within their day in YouTube's order.

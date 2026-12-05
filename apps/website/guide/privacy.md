@@ -13,11 +13,13 @@ Rate limits protect the server from bursts, and the administrator can close publ
 
 ## What the server stores
 
-- Your profiles, subscriptions, history, resume positions, likes, notification markers and settings.
+- Your subscriptions, collections, history, resume positions, likes, notification markers and settings.
 - A cache of video and channel metadata fetched on behalf of users.
 - Optionally, your connected-source cookies (below).
 
 The server operator and anyone with access to its data directory can read your viewing data. Export files contain it too.
+A device that remembers your account keeps its session token (never the password) until you forget the account or log
+out.
 
 ## Who can see a video or channel record
 

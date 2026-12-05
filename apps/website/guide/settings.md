@@ -1,41 +1,46 @@
 # Settings and accounts
 
 Open **Settings** from the account menu at the bottom left of the sidebar. On small screens the sidebar becomes a bottom bar
-(Feed, Search, Subscriptions, History, More); **More** opens a sheet with likes, sources, profiles, settings, server selection
+(Feed, Search, Subscriptions, History, More); **More** opens a sheet with likes, sources, accounts, settings, server selection
 and logout. The search field in Settings looks through all tabs, ignoring accents.
 
 ## Account
 
+Everything you do in Viyu belongs to your account: subscriptions, collections, creator groups, history, resume positions,
+likes, notifications, feed, statistics and settings, including the accent colour. Family members each get their own
+account, which an administrator creates in **Settings → Administration**.
+
 - Your display name and avatar (JPEG, PNG, WebP or GIF, up to 5 MiB) appear in the sidebar. The email address is read-only.
 - Changing the password asks for the current one.
-- **Your data** exports your profiles, collections, subscriptions, settings, reactions and watch history as one JSON file, and
-  imports such a file into another Viyu server. Importing merges: profiles match by name, collections by profile and name,
-  subscriptions by profile and channel, reactions and history by profile and video; nothing is deleted. Files exported by
-  older versions (without collections) still import. The file contains your viewing data, so import only into a server
-  you trust.
+- **Your data** exports your collections, subscriptions, settings, reactions and watch history as one JSON file (format
+  version 4), and imports such a file into another Viyu server. Importing merges: collections match by name, subscriptions
+  by channel, reactions and history by video; nothing is deleted. Files exported by older versions still import: those of
+  versions 1 to 3 held profiles, which are all merged into your account, each profile name becoming a collection when the
+  file has several. The file contains your viewing data, so import only into a server you trust.
   An imported entry is marked watched when its saved position or accumulated watch time reaches 90 % of a known duration,
   even if the file says otherwise. Explicit watched marks are kept, and an unknown duration does not imply completion.
 
-## Profiles
+## Accounts on this device
 
-An account can have several profiles for different uses, for example yourself, a child or a guest. Each profile owns its
-subscriptions, collections, likes and dislikes, history, resume positions, notifications, home feed and accent colour.
-Account settings and connected sources are shared. To sort channels by theme inside a profile, use collections (see
-[Library](/guide/library#subscriptions)).
+The login form has **Remember this account on this device**, checked by default; registering always remembers the new
+account. A device can remember several accounts, for example yours and those of the people who share it. The device keeps
+each account's session token, never its password.
 
-The profile switcher at the top left switches profile and links to **Settings → Profiles**, where you create, rename,
-reorder (drag) and delete profiles; each profile has a name, an icon and an accent colour (ten palettes, teal by default).
-Deleting a profile deletes its activity, and the last remaining profile cannot be deleted.
+The account menu (the account popover in the desktop sidebar, **More** on mobile) lists the accounts remembered on this
+device, never the users of the server. Choosing one switches to it without a password and reloads the app. **Add an
+account** opens the login form, and **forget** next to an account removes it from the device. When a remembered session has
+expired or was revoked, choosing it opens the login form with the email address already filled in. **Logout** forgets the
+current account and offers the remaining remembered ones.
 
-Servers updated from a version where profiles were used as themes merge each account's profiles into the first one: every
-former profile becomes a collection of the same name holding its channels, and duplicate history, likes and subscriptions
-are combined.
+Servers updated from a version where accounts had several profiles move that data to the account: every profile becomes a
+collection of the account holding the same channels, duplicate history, likes and subscriptions are merged, and the first
+profile's colour becomes the account's accent colour.
 
 ## Appearance and language
 
-**Appearance** offers light, dark or system theme. The theme is a per-device preference; the accent colour belongs to the
-active profile (see Profiles). **Theme** in the desktop sidebar or in **More** on mobile toggles between light and dark.
-**Language** switches the interface between English and French.
+**Appearance** offers light, dark or system theme. The theme is a per-device preference; the accent colour (ten palettes,
+teal by default) belongs to your account and is chosen in **Settings → Appearance**. **Theme** in the desktop sidebar or in
+**More** on mobile toggles between light and dark. **Language** switches the interface between English and French.
 
 ## Playback preferences
 
@@ -44,8 +49,8 @@ Settings → Playback has two groups:
 - **Player behaviour**: default quality, autoplay, automatic SponsorBlock skipping.
 - **Content and display**: hide Shorts, hide watched videos, hide subscriber-only videos (Twitch) and original titles.
 
-Hiding watched videos applies to feeds, subscriptions and search, never to history or likes, and is based on the active
-profile's Viyu history, not your full YouTube history. Hiding subscriber-only videos also keeps them out of
+Hiding watched videos applies to feeds, subscriptions and search, never to history or likes, and is based on your account's
+Viyu history, not your full YouTube history. Hiding subscriber-only videos also keeps them out of
 **Continue watching** and new-video notifications.
 
 ## Native apps
@@ -59,8 +64,9 @@ Users with the `admin` role see an **Administration** section with two pages:
 
 - **Settings**: switches for public registration (on by default; turning it off rejects new sign-ups without affecting
   existing or administrator-created accounts) and for thumbnail OCR, when the server includes it.
-- **Users**: list, create, edit and delete accounts and roles. Public sign-up and self-service cannot change roles, you
-  cannot delete or demote yourself, and the last administrator is protected.
+- **Users**: list, create, edit and delete accounts and roles; this is where the accounts of family members are created.
+  Public sign-up and self-service cannot change roles, you cannot delete or demote yourself, and the last administrator is
+  protected.
 
 The first administrator is made from the command line (the PocketBase dashboard at `/_/` is a separate superuser account):
 see [Running a server](/guide/self-hosting#first-administrator).
