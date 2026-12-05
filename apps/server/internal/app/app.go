@@ -137,8 +137,9 @@ func printInstallerLink(app core.App, superuser *core.Record, baseURL string) er
 	return nil
 }
 
-// janitor periodically drops what expired in the in-memory caches nobody is asking for any more. The
-// lookups themselves already ignore expired entries; this bounds memory for entries never looked up again.
+// janitor periodically runs housekeeping. For the in-memory caches it drops what expired and nobody is asking
+// for any more: the lookups themselves already ignore expired entries; this bounds memory for entries never
+// looked up again.
 func janitor(ctx context.Context, every time.Duration, purges ...func()) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()

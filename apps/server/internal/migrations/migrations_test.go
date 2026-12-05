@@ -118,6 +118,9 @@ func TestFinalSchemaShape(t *testing.T) {
 	if got := strings.Join(collection(t, app, "creators").Fields.FieldNames(), ","); got != "id,name,user,created,updated" {
 		t.Errorf("creators fields: %s", got)
 	}
+	if got := strings.Join(collection(t, app, "series").Fields.FieldNames(), ","); got != "id,name,thumbnail,latest_published,order,channel,videos,created,updated" {
+		t.Errorf("series fields: %s", got)
+	}
 	if creator, ok := collection(t, app, "subscriptions").Fields.GetByName("creator").(*core.RelationField); !ok || creator.CascadeDelete || creator.Required || creator.MaxSelect != 1 || creator.CollectionId != collection(t, app, "creators").Id {
 		t.Errorf("subscriptions.creator must be an optional single relation to creators that does not cascade: %#v", creator)
 	}

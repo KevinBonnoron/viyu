@@ -42,6 +42,10 @@ type JobOptions struct {
 // janitorEvery is how often the in-memory caches drop what expired.
 const janitorEvery = time.Minute
 
+// analysisEvery is how often the analysis looks at every subscribed channel again, which is what finds the
+// catalogs that came due: no read of the series wakes them any more.
+const analysisEvery = time.Hour
+
 // running is what a started application holds on to.
 type running struct {
 	group     *jobs.Group
@@ -105,6 +109,9 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	catalogs := jobs.NewCatalogs(app, platforms, store, accountSources, group.Go, opts.Jobs.Catalogs)
 	parser := series.NewParser(platformNames(platforms))
 	seriesStore := series.NewStore(app, store, platforms, parser)
+	if err := seriesStore.FillSummaries(); err != nil {
+		return err
+	}
 	reader := opts.OCR
 	if reader == nil {
 		reader = ocr.New(ocr.Options{})
@@ -152,6 +159,9 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	}
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, janitorEvery, mediaProxy.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
+	})
+	group.Go(func(ctx context.Context) {
+		janitor(ctx, analysisEvery, analysis.WakeAll)
 	})
 	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
 	return nil

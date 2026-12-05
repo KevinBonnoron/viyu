@@ -23,9 +23,10 @@ const (
 	queryBatch = 200
 )
 
-// Store persists series as records of the series collection: a name, the channel they belong to and the
-// relation to their videos. Series are public data derived from the public catalog, so the store knows
-// nothing of accounts. It holds no state of its own and is safe for concurrent use.
+// Store persists series as records of the series collection: a name, the channel they belong to, the
+// relation to their videos and what a listing shows of them (see setSummary). Series are public data derived
+// from the public catalog, so the store knows nothing of accounts. It holds no state of its own and is safe
+// for concurrent use.
 type Store struct {
 	app       core.App
 	catalog   *catalog.Store
@@ -44,10 +45,10 @@ func NewStore(app core.App, store *catalog.Store, platforms *platform.Registry, 
 // cannot be stored ends with an empty ID, and so does every series when Save fails.
 //
 // The videos of a series are stored by record id, found with batched queries; a video that is not stored is
-// left out. A series record is written only when its set of videos changed, since every save is a realtime
-// event pushed to all clients. catalogComplete says whether list was inferred from the channel's whole
-// catalog: only then does the list tell which series no longer exist and which videos left one. An
-// incomplete catalog only adds: it never removes a stored member nor a stored series.
+// left out. A series record is written only when its set of videos or its summary changed, since every save
+// is a realtime event pushed to all clients. catalogComplete says whether list was inferred from the
+// channel's whole catalog: only then does the list tell which series no longer exist and which videos left
+// one. An incomplete catalog only adds: it never removes a stored member nor a stored series.
 func (s *Store) Save(channelRecordID string, catalogComplete bool, list []Series) error {
 	ids := make([]string, len(list))
 	err := s.app.RunInTransaction(func(tx core.App) error {
@@ -95,6 +96,7 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 		record := byName[name]
 		videoIDs := memberIDs(entry, records)
 		isNew := record == nil
+		changed := isNew
 		if isNew {
 			record = core.NewRecord(collection)
 			record.Set("channel", channel.Id)
@@ -109,10 +111,14 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 					}
 				}
 			}
-			if sameMembers(stored, videoIDs) {
-				ids[i] = record.Id
-				continue
-			}
+			changed = !sameMembers(stored, videoIDs)
+		}
+		if setSummary(record, entry.Summary) {
+			changed = true
+		}
+		if !changed {
+			ids[i] = record.Id
+			continue
 		}
 		record.Set("videos", videoIDs)
 		if err := tx.Save(record); err != nil {
@@ -160,43 +166,8 @@ func (s *Store) MembershipMatches(channelRecordID string, expected []Series) (bo
 	return true, nil
 }
 
-// ForChannels reads the stored series of the channels, by channel record id, with their videos presented and
-// ordered. It never infers anything: what was stored is what is answered, so reading is cheap however many
-// channels there are (one query for the series, one batch of queries for the channels and one for the
-// videos of all of them). A channel with no series has no entry. Episode numbers read from thumbnails are
-// not part of storage: apply them with Parser.WithEpisodes.
-func (s *Store) ForChannels(channelRecordIDs []string) (map[string][]Series, error) {
-	out := map[string][]Series{}
-	var records []*core.Record
-	for chunk := range slices.Chunk(channelRecordIDs, queryBatch) {
-		values := make([]any, len(chunk))
-		for i, id := range chunk {
-			values[i] = id
-		}
-		var found []*core.Record
-		if err := s.app.RecordQuery(seriesCollection).AndWhere(dbx.In("channel", values...)).OrderBy("name ASC", "id ASC").All(&found); err != nil {
-			return nil, loadFailed(err)
-		}
-		records = append(records, found...)
-	}
-	if len(records) == 0 {
-		return out, nil
-	}
-	channels, err := s.channelRecords(records)
-	if err != nil {
-		return nil, loadFailed(err)
-	}
-	list, err := s.assemble(records, channels)
-	if err != nil {
-		return nil, loadFailed(err)
-	}
-	for _, entry := range list {
-		out[entry.ChannelRecordID] = append(out[entry.ChannelRecordID], entry)
-	}
-	return out, nil
-}
-
-// ChannelSummariesData reads only the fields needed to order and summarize a channel's series.
+// ChannelSummariesData reads only the fields needed to order and summarize a channel's series: FillSummaries
+// summarizes the records stored before their summary was.
 func (s *Store) ChannelSummariesData(channel *core.Record) ([]Series, error) {
 	records, err := s.app.FindRecordsByFilter(seriesCollection, "channel = {:channel}", "name,id", 0, 0, dbx.Params{"channel": channel.Id})
 	if err != nil {
@@ -276,28 +247,6 @@ func (s *Store) Get(seriesRecordID string) (Series, *core.Record, error) {
 
 func loadFailed(err error) error {
 	return apierr.Internal("Failed to load series", err)
-}
-
-func (s *Store) channelRecords(records []*core.Record) (map[string]*core.Record, error) {
-	var ids []string
-	seen := map[string]bool{}
-	for _, record := range records {
-		if id := record.GetString("channel"); !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	channels := make(map[string]*core.Record, len(ids))
-	for chunk := range slices.Chunk(ids, queryBatch) {
-		found, err := s.app.FindRecordsByIds(channelsCollection, chunk)
-		if err != nil {
-			return nil, err
-		}
-		for _, channel := range found {
-			channels[channel.Id] = channel
-		}
-	}
-	return channels, nil
 }
 
 // assemble turns series records into series: every member video of all of them is loaded and presented

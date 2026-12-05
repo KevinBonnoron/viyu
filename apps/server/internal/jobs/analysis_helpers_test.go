@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -130,14 +131,21 @@ func (w *analysisWorld) analyse(channel *core.Record) {
 	w.analysis.analyseChannel(context.Background(), channel, true)
 }
 
-// storedSeries reads the stored series of a channel, with the thumbnails' episodes applied.
+// storedSeries reads the stored series of a channel, by name, with the thumbnails' episodes applied.
 func (w *analysisWorld) storedSeries(t *testing.T, channel *core.Record) []series.Series {
 	t.Helper()
-	all, err := w.series.ForChannels([]string{channel.Id})
+	records, err := w.app.FindRecordsByFilter("series", "channel = {:channel}", "name,id", 0, 0, dbx.Params{"channel": channel.Id})
 	if err != nil {
 		t.Fatal(err)
 	}
-	list := all[channel.Id]
+	list := make([]series.Series, 0, len(records))
+	for _, record := range records {
+		entry, _, err := w.series.Get(record.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list = append(list, entry)
+	}
 	w.analysis.ApplyEpisodes(list)
 	return list
 }
