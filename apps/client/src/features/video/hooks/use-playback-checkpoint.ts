@@ -95,7 +95,7 @@ export function usePlaybackCheckpoint({
     tracker.current ??= {
       id: initialRow.current?.id ?? '',
       stored: initialRow.current?.duration_watched ?? 0,
-      videoDuration: initialRow.current?.video_duration ?? 0,
+      videoDuration: initialRow.current?.expand?.video?.duration ?? 0,
       savedPlayed: 0,
     };
     return tracker.current;
@@ -120,9 +120,6 @@ export function usePlaybackCheckpoint({
           if (watched) {
             draft.watched = true;
           }
-          if (videoDuration > 0) {
-            draft.video_duration = videoDuration;
-          }
           if ((draft.series ?? '') !== (seriesId ?? '')) {
             draft.series = seriesId ?? '';
           }
@@ -136,7 +133,6 @@ export function usePlaybackCheckpoint({
           ...(seriesId ? { series: seriesId } : {}),
           watched_at: checkpoint.watchedAt,
           duration_watched: durationWatched,
-          video_duration: videoDuration,
           position: checkpoint.position,
           watched,
         });
@@ -177,7 +173,6 @@ export function usePlaybackCheckpoint({
         series: seriesId ?? '',
         watched_at: checkpoint.watchedAt,
         duration_watched: durationWatched,
-        video_duration: videoDuration,
         position: checkpoint.position,
         // An existing row is only ever raised to watched, never lowered.
         ...(watched ? { watched } : {}),

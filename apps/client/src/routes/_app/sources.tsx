@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
-import { YoutubeCompanion } from '@/components/youtube-companion';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
 import { canConnectWithCookies, platformPresentation, type SourceStatus, sourceStatus } from '@/lib/platforms';
@@ -170,7 +169,6 @@ function SourceCard({ source, onConnect }: { source: Source; onConnect: () => vo
       {!source.enabled && (
         <p className="text-sm text-muted-foreground">{t(canConnect ? 'sources.enableFirst' : 'sources.enableToUse', { name: source.name })}</p>
       )}
-      {source.platform === 'youtube' && <YoutubeCompanion enabled={source.enabled} />}
       {canConnect && (
         <div className="mt-auto flex flex-wrap gap-2 border-t pt-4">
           <Button disabled={pending || !source.enabled} onClick={onConnect}>

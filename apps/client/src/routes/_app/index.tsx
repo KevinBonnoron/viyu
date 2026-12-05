@@ -1,6 +1,7 @@
 import { createFileRoute, Link, redirect, useLocation } from '@tanstack/react-router';
 import { Play, Search } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CollectionFilters } from '@/components/collection-filters';
 import { ContinueWatching } from '@/components/continue-watching';
 import { EmptyState } from '@/components/empty-state';
 import { FilterSkeleton } from '@/components/filter-skeleton';
@@ -15,8 +16,10 @@ import { useUserSettings } from '@/hooks/useUserSettings';
 import { useLatestLike } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
+import { ALL_SCOPE, type CollectionScope } from '@/lib/collection-scope';
 import { mergeFeedVideos } from '@/lib/feed-results';
 import { isSourceActive } from '@/lib/source-activation';
+import { useCollections } from '@/providers/collections-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
 import { useProfiles } from '@/providers/profiles-provider';
 import { useActiveSource, useSources } from '@/providers/sources-provider';
@@ -70,6 +73,10 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
   const { latest: latestLike, isReady: likesReady, isError: likesError } = useLatestLike();
   const { data: subscriptions, isReady: subscriptionsReady, isError: subscriptionsError } = useSubscriptions();
   const { settings } = useUserSettings();
+  const { collections } = useCollections();
+  const [chosenCollection, setChosenCollection] = useState<CollectionScope>(ALL_SCOPE);
+  // A collection deleted meanwhile no longer narrows the feed.
+  const collection = collections.some((item) => item.id === chosenCollection) ? chosenCollection : ALL_SCOPE;
   const [videos, setVideos] = useState<VideoResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<TranslationKey | null>(null);
@@ -131,7 +138,7 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
       setLoading(true);
       setError(null);
       return api
-        .feed(profileId, { signal })
+        .feed(profileId, collection || undefined, { signal })
         .then((data) => {
           if (!signal.aborted) {
             setVideos(data);
@@ -148,16 +155,18 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
           }
         });
     },
-    [profileId, likesReady, subscriptionsReady, hasActivity, activityKey, retry, settings?.hide_watched, settings?.hide_subscriber_only],
+    [profileId, collection, likesReady, subscriptionsReady, hasActivity, activityKey, retry, settings?.hide_watched, settings?.hide_subscriber_only],
   );
 
   const resume = useContinueWatching();
-  const combined = mergeFeedVideos(hasActivity ? videos : [], remoteFeeds);
+  // The other sources' feeds know nothing of collections: a collection shows the profile's own feed only.
+  const shownFeeds = collection ? [] : remoteFeeds;
+  const combined = mergeFeedVideos(hasActivity ? videos : [], shownFeeds);
   const rest = combined.filter((video) => !resume.ids.has(video.id));
-  const feedPending = loading || (!likesReady && !likesError) || (!subscriptionsReady && !subscriptionsError) || remoteFeeds.some((feed) => feed.loading);
+  const feedPending = loading || (!likesReady && !likesError) || (!subscriptionsReady && !subscriptionsError) || shownFeeds.some((feed) => feed.loading);
   const pending = feedPending || (!resume.isReady && !resume.isError);
-  const hasErrors = !!error || resume.isError || likesError || subscriptionsError || remoteFeeds.some((feed) => feed.error);
-  const more = remoteFeeds.filter((feed) => feed.hasMore && !feed.loading && !feed.error);
+  const hasErrors = !!error || resume.isError || likesError || subscriptionsError || shownFeeds.some((feed) => feed.error);
+  const more = shownFeeds.filter((feed) => feed.hasMore && !feed.loading && !feed.error);
   const loadMore = useCallback(() => {
     const signal = remoteAbort.current?.signal;
     if (!signal || feedPending) {
@@ -184,6 +193,7 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
   }
   return (
     <div className="space-y-4">
+      {collections.length > 0 && <CollectionFilters collections={collections} selected={collection} onSelect={setChosenCollection} />}
       <ContinueWatching items={resume.items} isError={resume.isError} onRetry={resume.retry} />
       {(likesError || subscriptionsError) && (
         <p role="alert" className="text-destructive">
@@ -209,7 +219,7 @@ function LocalFeed({ profileId, sources }: { profileId?: string; sources: Source
         </div>
       )}
       {!pending && !hasErrors && combined.length === 0 && resume.items.length === 0 && (
-        <p className="text-muted-foreground">{remoteFeeds.length ? t('feed.allEmpty') : t('feed.empty')}</p>
+        <p className="text-muted-foreground">{shownFeeds.length ? t('feed.allEmpty') : t('feed.empty')}</p>
       )}
     </div>
   );

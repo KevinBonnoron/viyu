@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef } from 'react';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { VideoLink } from '@/lib/links';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
-import type { Series, SeriesItem, SeriesSync } from '@/types/series.type';
+import type { PlaybackList, SeriesItem, SeriesSync } from '@/types/series.type';
 
 export function SeriesSyncStatus({ sync, error, onRetry }: { sync: SeriesSync | null; error: TranslationKey | null; onRetry: () => void }) {
   const { t } = useI18n();
@@ -46,14 +46,25 @@ export function SeriesItemLabel({ item, inSeason = false, pendingDate = false }:
   );
 }
 
-/** The episodes of the series being played, the current one centred. It is the panel section's own scroller. */
-export function SeriesEpisodeList({ series, index, source }: { series: Series; index: number; source?: string }) {
+/** The episodes of the series or playlist being played, the current one centred. It is the panel section's own scroller. */
+export function SeriesEpisodeList({
+  list,
+  context,
+  index,
+  source,
+}: {
+  list: PlaybackList;
+  /** The list as the player's address names it: the next video is opened in the same one. */
+  context: { series?: string; playlist?: string };
+  index: number;
+  source?: string;
+}) {
   const { t } = useI18n();
-  const list = useRef<HTMLOListElement>(null);
+  const scroller = useRef<HTMLOListElement>(null);
   const current = useRef<HTMLLIElement>(null);
   // Bring the episode being played to the middle of the list, scrolling the list and never the page.
   useEffect(() => {
-    const container = list.current;
+    const container = scroller.current;
     const item = current.current;
     if (container && item) {
       const offset = item.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
@@ -64,8 +75,8 @@ export function SeriesEpisodeList({ series, index, source }: { series: Series; i
   let previousSeason: number | null = null;
   let seasonIndex = 0;
   return (
-    <ol ref={list} aria-label={t('series.playback')} className="min-h-0 flex-1 divide-y overflow-y-auto">
-      {series.items.map((item, itemIndex) => {
+    <ol ref={scroller} aria-label={t('series.playback')} className="min-h-0 flex-1 divide-y overflow-y-auto">
+      {list.items.map((item, itemIndex) => {
         const header = item.season !== null && item.season !== previousSeason;
         if (header) {
           seasonIndex = 0;
@@ -89,7 +100,7 @@ export function SeriesEpisodeList({ series, index, source }: { series: Series; i
             <li ref={itemIndex === index ? current : undefined}>
               <VideoLink
                 video={item.video}
-                series={series.id}
+                {...context}
                 source={source}
                 aria-current={itemIndex === index ? 'page' : undefined}
                 className={`flex items-start gap-3 px-4 py-3 text-sm hover:bg-muted/60 ${itemIndex === index ? 'bg-primary/5 text-primary' : ''}`}

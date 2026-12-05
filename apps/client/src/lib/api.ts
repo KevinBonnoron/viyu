@@ -2,11 +2,8 @@ import type {
   ChannelInfo,
   ChannelLive,
   ChannelResult,
-  ChannelSync,
   ChatReplayPage,
-  CompanionDevice,
-  CompanionPairing,
-  MoveSubscriptionsResult,
+  CreatorRecord,
   NewVideosResponse,
   SearchPage,
   Source,
@@ -33,16 +30,9 @@ export interface ResolvedLink {
   channel?: ChannelResult;
 }
 
-/** A channel page: its identity (null until the source answered), the videos known so far and the state of the catalog crawl. */
-export interface ChannelPage {
-  channel: ChannelInfo | null;
-  videos: VideoResult[];
-  sync?: ChannelSync;
-  page: number;
-  limit: number;
-  hasMore: boolean;
-  total: number;
-  revision?: string;
+/** What a channel page is told: its identity. Asking also makes the server fetch whatever is due (the channel's details, its listing, the connected session's listing); the videos themselves are read from the `videos` collection. */
+export interface ChannelAnswer {
+  channel: ChannelInfo;
 }
 
 export interface VideoUrl {
@@ -125,7 +115,9 @@ interface Aborts {
 export const api = {
   search: (q: string, { source, platform, page = 1, signal }: Aborts & { source?: string; platform?: string; page?: number } = {}) =>
     request<SearchPage>('/search', { query: { q, page, source, platform }, signal }),
-  feed: (profile: string, { signal }: Aborts = {}) => request<VideoResult[]>('/feed', { query: { profile }, signal }),
+  /** The profile's feed, restricted to the channels of one of its collections when `collection` is given. */
+  feed: (profile: string, collection?: string, { signal }: Aborts = {}) =>
+    request<VideoResult[]>('/feed', { query: { profile, collection: collection || undefined }, signal }),
   recommendations: (profile: string, video: string, { signal }: Aborts = {}) =>
     request<VideoResult[]>('/recommendations', { query: { profile, video }, signal }),
   stats: (profile: string, period: StatsPeriod, { signal }: Aborts = {}) => request<Stats>('/stats', { query: { profile, period }, signal, cache: 'no-store' }),
@@ -141,24 +133,9 @@ export const api = {
   },
 
   channels: {
-    get: (
-      channelId: string,
-      {
-        source,
-        sync,
-        retry,
-        page,
-        limit,
-        q,
-        order,
-        signal,
-      }: Aborts & { source?: string; sync?: boolean; retry?: boolean; page?: number; limit?: number; q?: string; order?: 'asc' | 'desc' } = {},
-    ) =>
-      request<ChannelPage>(path`/channel/${channelId}`, {
-        query: { source, sync, retry, page, limit, q, order },
-        signal,
-        cache: sync ? 'no-store' : undefined,
-      }),
+    /** Asks the server to fetch what is due for the channel (`retry` restarts a failed listing); the answer carries its identity only. */
+    get: (channelId: string, { source, retry, signal }: Aborts & { source?: string; retry?: boolean } = {}) =>
+      request<ChannelAnswer>(path`/channel/${channelId}`, { query: { source, retry }, signal, cache: 'no-store' }),
     series: (channelId: string, { signal }: Aborts = {}) =>
       request<{ series: SeriesSummary[]; sync: SeriesSync }>(path`/channel/${channelId}/series`, { signal, cache: 'no-store' }),
     live: (channelId: string, { signal }: Aborts = {}) => request<ChannelLive>(path`/channel/${channelId}/live`, { signal }),
@@ -167,12 +144,13 @@ export const api = {
   subscriptions: {
     create: (profile: string, channelId: string, { creator }: { creator?: string } = {}) =>
       request<SubscriptionRecord>('/subscriptions', { method: 'POST', body: { profile, channelId, creator: creator || undefined } }),
-    group: (profile: string, subscriptionIds: string[]) =>
-      request<SubscriptionRecord[]>('/subscriptions/group', { method: 'POST', body: { profile, subscriptionIds } }),
+    group: (profile: string, subscriptionIds: string[], { name }: { name?: string } = {}) =>
+      request<SubscriptionRecord[]>('/subscriptions/group', { method: 'POST', body: { profile, subscriptionIds, name } }),
     ungroup: (profile: string, creator: string) => request<SubscriptionRecord[]>('/subscriptions/ungroup', { method: 'POST', body: { profile, creator } }),
-    /** Moves subscriptions to another profile of the account, or copies them (the source keeps them). */
-    move: (from: string, to: string, subscriptionIds: string[], { copy }: { copy?: boolean } = {}) =>
-      request<MoveSubscriptionsResult>('/subscriptions/move', { method: 'POST', body: { from, to, subscriptionIds, copy: copy || undefined } }),
+    renameGroup: (profile: string, creator: string, name: string) =>
+      request<CreatorRecord>('/subscriptions/rename-group', { method: 'POST', body: { profile, creator, name } }),
+    detach: (profile: string, subscription: string) =>
+      request<SubscriptionRecord[]>('/subscriptions/detach', { method: 'POST', body: { profile, subscription } }),
     live: (profile: string, { signal }: Aborts = {}) => request<SubscriptionLive[]>('/subscriptions/live', { query: { profile }, signal }),
     /** Concurrent refreshes of one profile share a single call. */
     refresh: (profile: string) =>
@@ -205,13 +183,6 @@ export const api = {
       request<SourceFeed>(path`/sources/${platform}/feed`, { query: { kind, page, limit: 30 }, signal }),
     markWatched: (platform: string, videoId: string, playedSeconds: number, durationSeconds: number) =>
       request<WatchMarked>(path`/sources/${platform}/watch`, { method: 'POST', body: { videoId, playedSeconds, durationSeconds } }),
-  },
-
-  companion: {
-    /** Issues a one-time pairing code for the profile; the extension trades it for a device token. */
-    createPairing: (profile: string) => request<CompanionPairing>('/companion/pairings', { method: 'POST', body: { profile } }),
-    devices: ({ signal }: Aborts = {}) => request<CompanionDevice[]>('/companion/devices', { signal, cache: 'no-store' }),
-    revoke: (id: string) => request<void>(path`/companion/devices/${id}`, { method: 'DELETE' }),
   },
 
   account: {

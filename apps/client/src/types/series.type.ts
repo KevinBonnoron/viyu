@@ -20,7 +20,7 @@ export interface SeriesSummary {
   thumbnail: string;
   videoCount: number;
   latestPublishedAt: string;
-  order: 'episode' | 'publication' | 'collection';
+  order: 'episode' | 'publication';
 }
 
 export interface SeriesItem {
@@ -29,9 +29,14 @@ export interface SeriesItem {
   season: number | null;
 }
 
-export interface Series extends SeriesSummary {
+/** What a player needs of the list a video is played in (a series, or a playlist of the channel): a title and the videos in playing order. */
+export interface PlaybackList {
+  id: string;
+  title: string;
   items: SeriesItem[];
 }
+
+export type Series = SeriesSummary & PlaybackList;
 
 export interface SeriesSync {
   status: 'pending' | 'running' | 'complete';

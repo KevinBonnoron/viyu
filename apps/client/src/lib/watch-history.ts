@@ -49,7 +49,6 @@ export async function markVideoWatched(profileId: string, videoId: string): Prom
     video: videoId,
     watched_at: watchedAt,
     duration_watched: 0,
-    video_duration: 0,
     position: 0,
     watched: true,
   });

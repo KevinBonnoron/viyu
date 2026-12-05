@@ -8,9 +8,7 @@ import { useAuth } from './auth-provider';
 
 export interface ProfileInput {
   name: string;
-  /** Key of a profile icon; empty or omitted for the default. */
   icon?: string;
-  /** Accent palette; empty or omitted for the device palette. */
   theme?: string;
 }
 
@@ -89,7 +87,6 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       user: user.id,
       name: String(user.name ?? '').trim() || 'Profile 1',
       icon: '',
-      theme: '',
     };
     profileCollection.insert(created).isPersisted.promise.catch(() => setCreationFailed(true));
   }, [user, query.isReady, profiles.length]);
@@ -116,7 +113,6 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       if (!user) {
         throw new Error('An account is required');
       }
-      // A new profile goes last.
       const position = profiles.reduce((last, profile) => Math.max(last, (profile.position ?? 0) + 1), 0);
       const profile: ProfileRecord = { id: profileCollection.utils.newId(), ...SYSTEM_FIELDS, user: user.id, ...profileFields(input), position };
       await profileCollection.insert(profile).isPersisted.promise;
@@ -155,7 +151,6 @@ export function ProfilesProvider({ children }: { children: ReactNode }) {
       if (!user || orderedIds.length !== known.size || orderedIds.some((id) => !known.delete(id))) {
         throw new Error('Invalid profile order');
       }
-      // Only the profiles whose place changed are written; the list updates at once and reverts if a write fails.
       const changed = profileOrderChanges(profiles, orderedIds);
       if (changed.length === 0) {
         return;

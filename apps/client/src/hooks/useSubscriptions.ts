@@ -2,13 +2,20 @@ import { useState } from 'react';
 import { subscriptionCollection } from '@/collections/subscription.collection';
 import { api } from '@/lib/api';
 import { useAuth } from '@/providers/auth-provider';
+import { useOpenFiling } from '@/providers/filing-provider';
+import { useI18n } from '@/providers/i18n-provider';
 import { useProfiles } from '@/providers/profiles-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
+import { useSnackbarAction } from '@/providers/undo-provider';
+import type { CreatorRecord, SubscriptionRecord } from '@/types';
 
 export function useChannelSubscription(channel: { id: string; platform: string; name: string; thumbnail?: string } | null) {
+  const { t } = useI18n();
   const { user } = useAuth();
   const { activeProfile } = useProfiles();
   const { byChannel, isReady } = useSubscriptions();
+  const offerAction = useSnackbarAction();
+  const openFiling = useOpenFiling();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
   const existing = channel ? byChannel.get(channel.id) : undefined;
@@ -24,6 +31,7 @@ export function useChannelSubscription(channel: { id: string; platform: string; 
       } else {
         // The server links the creator to a same-name channel on another platform on its own; the new row reaches the collection through realtime.
         await api.subscriptions.create(activeProfile.id, channel.id);
+        offerAction(t('collections.subscribedTo', { name: channel.name }), t('collections.file'), () => openFiling(channel.id));
       }
     } catch {
       setError(true);
@@ -34,11 +42,21 @@ export function useChannelSubscription(channel: { id: string; platform: string; 
   return { subscribed: !!existing, pending, disabled: !user || !activeProfile || !channel?.id || !isReady || pending, error, toggle };
 }
 
-export function useGroupSubscriptions() {
+/** The group changes of the active profile; each resolves with the server's answer, or `undefined` when nothing ran or the request failed (`error` is then set). */
+export interface GroupSubscriptions {
+  /** Links subscriptions into one creator. `key` names the change while it runs (`pendingKey`). */
+  group: (key: string, subscriptionIds: string[]) => Promise<SubscriptionRecord[] | undefined>;
+  ungroup: (creator: string) => Promise<SubscriptionRecord[] | undefined>;
+  rename: (creator: string, name: string) => Promise<CreatorRecord | undefined>;
+  dismissError: () => void;
+  pendingKey: string | undefined;
+  error: boolean;
+}
+
+export function useGroupSubscriptions(): GroupSubscriptions {
   const { activeProfile } = useProfiles();
   const [pendingKey, setPendingKey] = useState<string>();
   const [error, setError] = useState(false);
-  /** Resolves with the server's answer, or `undefined` when nothing ran or the request failed (`error` is then set). */
   const run = async <T>(key: string, request: (profile: string) => Promise<T>): Promise<T | undefined> => {
     if (!activeProfile || pendingKey) {
       return undefined;
@@ -46,7 +64,13 @@ export function useGroupSubscriptions() {
     setPendingKey(key);
     setError(false);
     try {
-      return await request(activeProfile.id);
+      const result = await request(activeProfile.id);
+      try {
+        await subscriptionCollection.utils.refetch();
+      } catch {
+        // Realtime continues to update the collection when no query has started.
+      }
+      return result;
     } catch {
       setError(true);
       return undefined;
@@ -55,8 +79,9 @@ export function useGroupSubscriptions() {
     }
   };
   return {
-    group: (key: string, subscriptionIds: string[]) => run(key, (profile) => api.subscriptions.group(profile, subscriptionIds)),
-    ungroup: (creator: string) => run(creator, (profile) => api.subscriptions.ungroup(profile, creator)),
+    group: (key, subscriptionIds) => run(key, (profile) => api.subscriptions.group(profile, subscriptionIds)),
+    ungroup: (creator) => run(creator, (profile) => api.subscriptions.ungroup(profile, creator)),
+    rename: (creator, name) => run(creator, (profile) => api.subscriptions.renameGroup(profile, creator, name)),
     dismissError: () => setError(false),
     pendingKey,
     error,

@@ -24,6 +24,23 @@ describe('videoTarget', () => {
     });
     expect(videoTarget({ id: 'rec1', source: 'twitch' }, { series: 'ser1' })).toEqual({ kind: 'record', videoId: 'rec1', series: 'ser1', source: 'twitch' });
   });
+
+  test('a playlist is a list to play in, unless a series already is', () => {
+    expect(videoTarget({ id: 'rec1' }, { playlist: 'pl1' })).toEqual({
+      kind: 'record',
+      videoId: 'rec1',
+      series: undefined,
+      playlist: 'pl1',
+      source: undefined,
+    });
+    expect(videoTarget({ id: 'rec1' }, { series: 'ser1', playlist: 'pl1' })).toEqual({
+      kind: 'record',
+      videoId: 'rec1',
+      series: 'ser1',
+      playlist: undefined,
+      source: undefined,
+    });
+  });
 });
 
 describe('channelTarget', () => {
@@ -31,6 +48,7 @@ describe('channelTarget', () => {
     expect(channelTarget({ id: 'chan1', platform: 'youtube' })).toEqual({ channelId: 'chan1', source: undefined, tab: undefined });
     expect(channelTarget({ id: 'chan1', platform: 'youtube' }, 'series')).toEqual({ channelId: 'chan1', source: undefined, tab: 'series' });
     expect(channelTarget({ id: 'chan1', platform: 'youtube' }, 'videos')).toEqual({ channelId: 'chan1', source: undefined, tab: undefined });
+    expect(channelTarget({ id: 'chan1', platform: 'youtube' }, 'playlists')).toEqual({ channelId: 'chan1', source: undefined, tab: 'playlists' });
   });
 
   test('a channel of a connected source opens the same page with its source', () => {

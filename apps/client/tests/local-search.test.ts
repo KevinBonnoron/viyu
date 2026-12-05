@@ -11,8 +11,10 @@ const channel = (id: string, name: string, platform = 'youtube'): ChannelRecord 
   platform_id: id,
   thumbnail: '',
   description: '',
-  subscriber_count: 0,
-  expires_at: '',
+  country: '',
+  platform_created_at: '',
+  totals: null,
+  synced: null,
   created: '',
   updated: '',
 });
@@ -31,7 +33,8 @@ const video = (id: string, title: string, platform = 'youtube', channelId = ''):
   view_count: 0,
   tags: [],
   published: '',
-  expires_at: '',
+  fetched_at: '',
+  delisted_at: '',
   created: '',
   updated: '',
 });

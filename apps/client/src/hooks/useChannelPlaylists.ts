@@ -1,0 +1,46 @@
+import { createLiveQueryCollection, eq, inArray, useLiveQuery } from '@tanstack/react-db';
+import { useMemo } from 'react';
+import { playlistCollection } from '@/collections/playlist.collection';
+import { videoCollection } from '@/collections/video.collection';
+import { videoRecordToResult } from '@/features/video/utils/video-utils';
+import { asRowSource, useChunkedRows } from '@/hooks/useChunkedRows';
+import type { PlaylistRecord, VideoRecord } from '@/types';
+
+const NONE: PlaylistRecord[] = [];
+
+/**
+ * The playlists a channel published, in the order its platform lists them, kept current by realtime updates, with the
+ * cover of each: its own thumbnail, else its first video's.
+ */
+export function useChannelPlaylists(channelId: string): {
+  playlists: PlaylistRecord[];
+  covers: ReadonlyMap<string, string>;
+  isReady: boolean;
+  isError: boolean;
+} {
+  const { data, isReady, isError } = useLiveQuery({
+    query: (q) =>
+      q
+        .from({ playlists: playlistCollection })
+        .where(({ playlists }) => eq(playlists.channel, channelId))
+        .orderBy(({ playlists }) => playlists.position),
+  });
+  const playlists = data ?? NONE;
+  const firstVideos = useMemo(
+    () => [...new Set(playlists.flatMap((playlist) => (playlist.thumbnail || !playlist.videos[0] ? [] : [playlist.videos[0]])))],
+    [playlists],
+  );
+  const videos = useChunkedRows<VideoRecord>(firstVideos, channelId, (chunk) =>
+    asRowSource(
+      createLiveQueryCollection({
+        query: (q) => q.from({ videos: videoCollection }).where(({ videos }) => inArray(videos.id, chunk)),
+        startSync: true,
+      }),
+    ),
+  );
+  const covers = useMemo(() => {
+    const thumbnails = new Map(videos.rows.map((record) => [record.id, videoRecordToResult(record).thumbnail]));
+    return new Map(playlists.map((playlist) => [playlist.id, playlist.thumbnail || thumbnails.get(playlist.videos[0]) || '']));
+  }, [playlists, videos.rows]);
+  return { playlists, covers, isReady, isError };
+}

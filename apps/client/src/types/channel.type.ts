@@ -7,10 +7,12 @@ export interface ChannelRecord extends PocketBaseRecord {
   name: string;
   thumbnail: string;
   description: string;
-  subscriber_count: number;
-  expires_at: string;
-  /** The users whose connected source fetched the record; empty for a public one. Access is enforced by the server, never by the client. */
-  owners?: string[];
+  country: string;
+  /** The provider's channel creation date, never the record's own; empty when unknown. */
+  platform_created_at: string;
+  totals: { subscribers?: number; videos?: number; views?: number } | null;
+  /** What the server has fetched: no `metadata_at` means the channel was never fetched, no `listing_at` that its public listing never completed. */
+  synced: { metadata_at?: string; listing_at?: string } | null;
 }
 
 /** Several subscribed channels of one creator on different platforms, shown as one filter entry. */
@@ -22,9 +24,3 @@ export interface ChannelGroupResult {
 }
 
 export type ChannelFilterItem = ChannelResult | ChannelGroupResult;
-
-/** The background state of a channel catalog crawl (see GET /api/channel/{id}?sync=1). */
-export interface ChannelSync {
-  status: 'pending' | 'running' | 'complete' | 'error';
-  loaded: number;
-}

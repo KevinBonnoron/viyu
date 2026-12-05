@@ -30,13 +30,15 @@ import { useSponsorSegments } from '@/features/video/hooks/use-sponsor-segments'
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelProfile } from '@/hooks/useChannelProfile';
+import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
 import { useUserSettings } from '@/hooks/useUserSettings';
+import { useVideoDuration } from '@/hooks/useVideoDuration';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
 import { type ApiError, requestError } from '@/lib/api-error';
-import { useOpenVideo } from '@/lib/links';
+import { ChannelLink, useOpenVideo } from '@/lib/links';
 import { setReaction } from '@/lib/reactions';
 import { endScreenKind, endScreenSuggestions, videoKey } from '@/lib/recommendations';
 import { seededVideoMeta, type VideoRef } from '@/lib/records';
@@ -75,9 +77,21 @@ export function PlayerSkeleton() {
  * Switching profile on an open video keeps the page but remounts the player for the new profile. That profile did not
  * choose to watch it, so it starts paused and nothing is recorded in its history until it presses play.
  */
-export function PlayerScreen({ video, source, series, startAt }: { video: VideoRef; source?: string; series?: string; startAt?: number }) {
+export function PlayerScreen({
+  video,
+  source,
+  series,
+  playlist,
+  startAt,
+}: {
+  video: VideoRef;
+  source?: string;
+  series?: string;
+  playlist?: string;
+  startAt?: number;
+}) {
   const { activeProfile, isError, retry } = useProfiles();
-  const identity = `${source ?? 'public'}:${video.id}:${series ?? ''}`;
+  const identity = `${source ?? 'public'}:${video.id}:${series ?? ''}:${playlist ?? ''}`;
   const profileId = activeProfile?.id;
   const [context, setContext] = useState({ identity, profile: profileId, switched: false });
   if (context.identity !== identity) {
@@ -99,6 +113,7 @@ export function PlayerScreen({ video, source, series, startAt }: { video: VideoR
       nativeId={video.nativeId}
       source={source}
       seriesId={series}
+      playlistId={playlist}
       holdHistory={context.switched}
       startAt={startAt}
     />
@@ -111,6 +126,7 @@ function VideoPlayer({
   nativeId,
   source,
   seriesId,
+  playlistId,
   holdHistory,
   startAt,
 }: {
@@ -119,13 +135,20 @@ function VideoPlayer({
   nativeId: string;
   source?: string;
   seriesId?: string;
+  playlistId?: string;
   holdHistory: boolean;
   startAt?: number;
 }) {
   const { t } = useI18n();
   const openVideo = useOpenVideo();
   const { privatePlayback } = usePlaybackPrivacy();
-  const { series, error: seriesError, retry: retrySeries } = useSeriesDetails(profileId, seriesId);
+  const seriesDetails = useSeriesDetails(profileId, seriesId);
+  const playlistPlayback = usePlaylistPlayback(seriesId ? undefined : playlistId);
+  // The list the video is played in: a series (which also tags the history row) or a playlist of the channel.
+  const list = seriesId ? seriesDetails.series : playlistPlayback.list;
+  const listError = seriesId ? seriesDetails.error : playlistPlayback.error;
+  const retryList = seriesId ? seriesDetails.retry : playlistPlayback.retry;
+  const listContext = useMemo(() => (seriesId ? { series: seriesId } : playlistId ? { playlist: playlistId } : null), [seriesId, playlistId]);
   const { sources } = useSources();
   const sourceInfo = sources.find((item) => item.platform === source);
   const canMarkWatched = !!(source && sourceInfo?.enabled && sourceInfo.capabilities.includes('history-write'));
@@ -182,7 +205,8 @@ function VideoPlayer({
   const sponsorSegments = useSponsorSegments(videoMeta?.platform === 'youtube' ? nativeId : undefined);
   const channelProfile = useChannelProfile(videoMeta?.channelId || null);
   const channelAvatar = channelProfile?.thumbnail ?? '';
-  const channelSubscriberCount = channelProfile && channelProfile.subscriber_count > 0 ? channelProfile.subscriber_count : null;
+  const channelSubscriberCount = channelProfile?.totals?.subscribers || null;
+  const storedDuration = useVideoDuration(videoId);
   // The audience of a stream moves: it is asked again every minute (the server caches a channel's status that long).
   const liveNow = useChannelLive(videoMeta?.live ? videoMeta.channelId : '', 60_000);
   const [reactionPending, setReactionPending] = useState(false);
@@ -193,26 +217,26 @@ function VideoPlayer({
       ? { id: videoMeta.channelId, platform: videoMeta.platform, name: videoMeta.channelName, thumbnail: videoMeta.channelThumbnail || channelAvatar }
       : null,
   );
-  const seriesIndex = series && videoMeta ? series.items.findIndex((item) => item.video.id === videoId) : -1;
-  const nextEpisode = seriesIndex >= 0 ? series?.items[seriesIndex + 1] : undefined;
-  const contextError = seriesError ?? (series && videoMeta && seriesIndex < 0 ? 'series.invalidContext' : null);
-  const seriesContinuation = useRef<{ video: VideoResult; seriesId: string } | null>(null);
+  const listIndex = list && videoMeta ? list.items.findIndex((item) => item.video.id === videoId) : -1;
+  const nextEpisode = listIndex >= 0 ? list?.items[listIndex + 1] : undefined;
+  const contextError = listError ?? (list && videoMeta && listIndex < 0 ? 'series.invalidContext' : null);
+  const listContinuation = useRef<{ video: VideoResult; context: NonNullable<typeof listContext> } | null>(null);
 
   useEffect(() => {
-    seriesContinuation.current = seriesId && nextEpisode && !contextError ? { video: nextEpisode.video, seriesId } : null;
-  }, [seriesId, nextEpisode, contextError]);
+    listContinuation.current = listContext && nextEpisode && !contextError ? { video: nextEpisode.video, context: listContext } : null;
+  }, [listContext, nextEpisode, contextError]);
 
   // What shows over the video once it ended: the next episode, or a replay with recommendations (never for a stream).
-  const hasNext = !!(seriesId && nextEpisode && !contextError);
+  const hasNext = !!(listContext && nextEpisode && !contextError);
   const endKind = endScreenKind({ live: !!videoMeta?.live, hasNextEpisode: hasNext });
   const autoplayOn = settings?.autoplay ?? true;
-  const seriesKeys = seriesId && series ? new Set(series.items.map((item) => videoKey(item.video))) : undefined;
+  const listKeys = list ? new Set(list.items.map((item) => videoKey(item.video))) : undefined;
   const recommendations = useRecommendations(profileId, videoId, !!videoMeta);
   const recommendationIds = useMemo(() => recommendations.videos.map((video) => video.id), [recommendations.videos]);
   const recommendationStatuses = useVideoStatuses(recommendationIds);
   const endSuggestions =
     ended && endKind === 'suggestions'
-      ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, { exclude: seriesKeys, currentId: videoId })
+      ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, { exclude: listKeys, currentId: videoId })
       : [];
 
   // The player of another video starts from a clean end: no overlay, no pending advance.
@@ -227,9 +251,9 @@ function VideoPlayer({
     }
     advancedOnEnd.current = true;
     void checkpoint.whenSaved().then(() => {
-      const continuation = seriesContinuation.current;
+      const continuation = listContinuation.current;
       if (mounted.current && continuation) {
-        void openVideo(continuation.video, { series: continuation.seriesId, source });
+        void openVideo(continuation.video, { ...continuation.context, source });
       } else {
         advancedOnEnd.current = false;
       }
@@ -390,13 +414,13 @@ function VideoPlayer({
 
   const playerError = streamError ?? metaError;
   const showEndScreen = ended && !playerError && (endKind === 'suggestions' || (endKind === 'next' && !!nextEpisode));
-  const seriesPanel = seriesId ? (
+  const listPanel = listContext ? (
     <>
-      {seriesError && !series && <SeriesSyncStatus sync={null} error={seriesError} onRetry={retrySeries} />}
-      {series && seriesIndex >= 0 ? (
-        <SeriesEpisodeList series={series} index={seriesIndex} source={source} />
+      {listError && !list && <SeriesSyncStatus sync={null} error={listError} onRetry={retryList} />}
+      {list && listIndex >= 0 ? (
+        <SeriesEpisodeList list={list} context={listContext} index={listIndex} source={source} />
       ) : (
-        !seriesError && (
+        !listError && (
           <div className="space-y-3 p-4 text-sm" aria-live="polite">
             {contextError ? (
               <>
@@ -404,13 +428,21 @@ function VideoPlayer({
                   {t(contextError)}
                 </p>
                 <div className="flex flex-wrap gap-3">
-                  <Button variant="outline" onClick={retrySeries}>
+                  <Button variant="outline" onClick={retryList}>
                     {t('common.retry')}
                   </Button>
                   <Button asChild variant="outline">
-                    <Link to="/series/$seriesId" params={{ seriesId }}>
-                      {t('series.open')}
-                    </Link>
+                    {seriesId ? (
+                      <Link to="/series/$seriesId" params={{ seriesId }}>
+                        {t('series.open')}
+                      </Link>
+                    ) : (
+                      videoMeta && (
+                        <ChannelLink channel={{ id: videoMeta.channelId, platform: videoMeta.platform }} tab="playlists">
+                          {t('playlists.open')}
+                        </ChannelLink>
+                      )
+                    )}
                   </Button>
                 </div>
               </>
@@ -427,20 +459,20 @@ function VideoPlayer({
   ) : null;
   // What the side panel offers for this video; the panel is closed unless the user chose a section or the video suggests one.
   const sections: SidePanelSection[] = [];
-  if (seriesId) {
+  if (listContext) {
     sections.push({
       id: 'series',
-      label: series?.title ?? t('nav.series'),
+      label: list?.title ?? t(seriesId ? 'nav.series' : 'playlists.title'),
       icon: <ListVideo aria-hidden="true" className="size-5" />,
       shortcut: 's',
       badge:
-        series && seriesIndex >= 0 ? (
+        list && listIndex >= 0 ? (
           <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-            {t('series.position', { position: seriesIndex + 1, count: series.items.length })}
+            {t('series.position', { position: listIndex + 1, count: list.items.length })}
           </span>
         ) : undefined,
       scroll: false,
-      children: () => seriesPanel,
+      children: () => listPanel,
     });
   }
   if (videoMeta?.description) {
@@ -494,15 +526,15 @@ function VideoPlayer({
           onRetry={recommendations.retry}
           statuses={recommendationStatuses.statuses}
           statusesReady={recommendationStatuses.isReady && !recommendationStatuses.isError}
-          exclude={seriesKeys}
+          exclude={listKeys}
         />
       ),
     });
   }
   const liveChat = isLiveChat(videoMeta);
-  const preferredSection = liveChat ? COMMENTS_SECTION : seriesId ? 'series' : undefined;
-  // A stream, a series episode and a plain video each remember what was open.
-  const panelContext = liveChat ? 'live' : seriesId ? 'series' : 'video';
+  const preferredSection = liveChat ? COMMENTS_SECTION : listContext ? 'series' : undefined;
+  // A stream, an episode of a series or playlist and a plain video each remember what was open.
+  const panelContext = liveChat ? 'live' : listContext ? 'series' : 'video';
   const showSide = videoMeta ? sections.length > 0 : !metaError;
   return (
     <div ref={pageRef} data-player-layout={placement} className="w-full space-y-5">
@@ -637,11 +669,11 @@ function VideoPlayer({
                 loading={!streamUrl || manifestLoading}
                 chapters={videoMeta?.chapters}
                 previewVideoId={videoMeta?.platform === 'youtube' ? nativeId : undefined}
-                knownDuration={videoMeta?.duration ?? 0}
+                knownDuration={videoMeta?.duration || storedDuration}
                 resumePosition={resume.resumePosition}
                 onSeek={seekTo}
                 onPlaybackIntentChange={autoplay.setPlaybackPaused}
-                onNext={seriesId && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { series: seriesId, source }) : undefined}
+                onNext={listContext && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
                 nextTitle={nextEpisode?.video.title}
                 live={videoMeta?.live}
               />
@@ -706,7 +738,13 @@ function VideoPlayer({
                 />
               </div>
               {shareOpen && (
-                <ShareDialog video={videoMeta} series={seriesId} getTime={() => videoRef.current?.currentTime ?? 0} onClose={() => setShareOpen(false)} />
+                <ShareDialog
+                  video={videoMeta}
+                  series={seriesId}
+                  playlist={playlistId}
+                  getTime={() => videoRef.current?.currentTime ?? 0}
+                  onClose={() => setShareOpen(false)}
+                />
               )}
               {subscription.error && (
                 <p role="alert" className="text-sm text-destructive">

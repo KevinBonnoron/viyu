@@ -18,7 +18,6 @@ export interface SavedVideoEntry {
   record?: VideoRecord;
   watched_at?: string;
   position?: number;
-  video_duration?: number;
   series?: string;
 }
 
@@ -54,7 +53,7 @@ export function SavedVideoGrid({
               onRemove={() => setRemovingEntry(entry)}
             />
           ) : undefined;
-          const duration = video?.duration || entry.video_duration || 0;
+          const duration = video?.duration || 0;
           return (
             <div className="min-w-0">
               {video ? (

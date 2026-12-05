@@ -1,12 +1,12 @@
 import { buildVideoStatuses } from '../src/lib/video-status';
 import { expect, test } from 'bun:test';
 
-const history = (video: string, fields: Partial<{ video_duration: number; watched: boolean; position: number }> = {}) => ({
+const history = (video: string, { duration = 600, ...fields }: Partial<{ duration: number; watched: boolean; position: number }> = {}) => ({
   video,
-  video_duration: 600,
   watched: false,
   position: 0,
   ...fields,
+  expand: { video: { duration } },
 });
 
 test('a video the profile never met has no status', () => {
@@ -25,7 +25,7 @@ test('an unfinished video reports the fraction to resume from', () => {
 });
 
 test('no duration or no position means nothing to resume', () => {
-  expect(buildVideoStatuses([history('v1', { video_duration: 0, position: 30 })], []).get('v1')?.progress).toBeUndefined();
+  expect(buildVideoStatuses([history('v1', { duration: 0, position: 30 })], []).get('v1')?.progress).toBeUndefined();
   expect(buildVideoStatuses([history('v2', { position: 0 })], []).get('v2')?.progress).toBeUndefined();
 });
 

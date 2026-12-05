@@ -14,14 +14,21 @@ export interface VideoTargetInput {
   source?: string;
 }
 
-export type VideoTarget = { kind: 'live'; channelId: string } | { kind: 'record'; videoId: string; series?: string; source?: string };
+export type VideoTarget = { kind: 'live'; channelId: string } | { kind: 'record'; videoId: string; series?: string; playlist?: string; source?: string };
 
-export function videoTarget(video: VideoTargetInput, options: { series?: string; source?: string } = {}): VideoTarget {
+/** `series` and `playlist` are the list the video is played in (the next episode follows its order); a video is played in at most one. */
+export function videoTarget(video: VideoTargetInput, options: { series?: string; playlist?: string; source?: string } = {}): VideoTarget {
   const source = options.source || video.source || undefined;
   if (!source && video.live && video.channelId) {
     return { kind: 'live', channelId: video.channelId };
   }
-  return { kind: 'record', videoId: video.id, series: options.series || undefined, source };
+  return {
+    kind: 'record',
+    videoId: video.id,
+    series: options.series || undefined,
+    playlist: options.series ? undefined : options.playlist || undefined,
+    source,
+  };
 }
 
 export interface ChannelTargetInput {
@@ -34,11 +41,11 @@ export interface ChannelTargetInput {
 export interface ChannelTarget {
   channelId: string;
   source?: string;
-  tab?: 'series';
+  tab?: 'series' | 'playlists';
 }
 
-export function channelTarget(channel: ChannelTargetInput, tab?: 'videos' | 'series'): ChannelTarget {
+export function channelTarget(channel: ChannelTargetInput, tab?: 'videos' | 'series' | 'playlists'): ChannelTarget {
   // YouTube has no connected source for channel pages.
   const source = channel.platform === 'youtube' ? undefined : channel.source || undefined;
-  return { channelId: channel.id, source, tab: tab === 'series' ? 'series' : undefined };
+  return { channelId: channel.id, source, tab: tab === 'series' || tab === 'playlists' ? tab : undefined };
 }

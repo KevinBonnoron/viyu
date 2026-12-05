@@ -5,23 +5,20 @@ import { PlatformBadge } from '@/components/platform-badge';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { groupCandidates } from '@/lib/channel-groups';
+import { type GroupableSubscription, groupCandidates } from '@/lib/channel-groups';
 import { platformName } from '@/lib/platforms';
 import { useI18n } from '@/providers/i18n-provider';
-import type { SubscriptionItem } from '@/providers/subscriptions-provider';
 
-/** Lists the subscriptions a single channel can be grouped with by hand and reports the one the viewer picks. */
-export function GroupWithDialog({
+/** Lists the channels a single channel can be grouped with by hand and reports the one the viewer picks. */
+export function GroupWithDialog<T extends GroupableSubscription>({
   subscriptions,
   channel,
-  pending,
   onChoose,
   onClose,
 }: {
-  subscriptions: SubscriptionItem[];
+  subscriptions: T[];
   channel: { name: string; platform: string };
-  pending: boolean;
-  onChoose: (subscription: SubscriptionItem) => void;
+  onChoose: (subscription: T) => void;
   onClose: () => void;
 }) {
   const { t, language } = useI18n();
@@ -30,7 +27,7 @@ export function GroupWithDialog({
   const candidates = useMemo(() => groupCandidates(subscriptions, channel.platform, search, language), [subscriptions, channel.platform, search, language]);
   const hasCandidates = useMemo(() => groupCandidates(subscriptions, channel.platform, '').length > 0, [subscriptions, channel.platform]);
   return (
-    <Dialog aria-labelledby={titleId} busy={pending} closeOnBackdrop onClose={onClose} className="space-y-4">
+    <Dialog aria-labelledby={titleId} closeOnBackdrop onClose={onClose} className="space-y-4">
       <div className="space-y-1">
         <h2 id={titleId} className="text-lg font-semibold">
           {t('subscriptions.groupWith.title', { name: channel.name })}
@@ -47,7 +44,7 @@ export function GroupWithDialog({
             onChange={(event) => setSearch(event.target.value)}
           />
           {candidates.length > 0 ? (
-            <ul className="max-h-80 space-y-1 overflow-y-auto" aria-busy={pending || undefined}>
+            <ul className="max-h-80 space-y-1 overflow-y-auto">
               {candidates.map((subscription) => {
                 const info = subscription.channelInfo;
                 if (!info) {
@@ -57,10 +54,9 @@ export function GroupWithDialog({
                   <li key={subscription.id}>
                     <button
                       type="button"
-                      disabled={pending}
                       aria-label={t('subscriptions.groupWith.choose', { name: info.name, platform: platformName(info.platform), channel: channel.name })}
                       onClick={() => onChoose(subscription)}
-                      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60"
+                      className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
                     >
                       <ChannelAvatar src={info.thumbnail} className="size-10" />
                       <span className="min-w-0 flex-1 truncate font-medium">{info.name}</span>
@@ -82,13 +78,8 @@ export function GroupWithDialog({
           <p className="text-sm text-muted-foreground">{t('subscriptions.groupWith.empty', { name: channel.name })}</p>
         </div>
       )}
-      <div className="flex items-center justify-end gap-3">
-        {pending && (
-          <span role="status" className="text-sm text-muted-foreground">
-            {t('subscriptions.groupWith.pending')}
-          </span>
-        )}
-        <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>
+      <div className="flex justify-end">
+        <Button type="button" variant="ghost" onClick={onClose}>
           {t('common.cancel')}
         </Button>
       </div>
