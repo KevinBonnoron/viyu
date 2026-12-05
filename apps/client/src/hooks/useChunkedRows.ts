@@ -14,50 +14,76 @@ export function asRowSource<T>(collection: unknown): RowSource<T> {
   return collection as RowSource<T>;
 }
 
-const CHUNK_SIZE = 40;
+/** Stays under PocketBase's filter limits (3500 bytes, 200 comparisons) with room for the clauses a query adds around the ids. */
+const CHUNK_SIZE = 80;
 const EMPTY: readonly never[] = [];
+const NO_IDS: ReadonlySet<string> = new Set();
 
 interface ChunkState<T> {
-  key: string;
+  scope: string;
   sources: readonly RowSource<T>[];
+  /** The ids some chunk loads. */
+  covered: ReadonlySet<string>;
   version: number;
+}
+
+interface Chunk<T> {
+  ids: readonly string[];
+  source: RowSource<T>;
+  dispose: () => void;
+}
+
+interface Session {
+  sync: (wanted: readonly string[]) => void;
+  retry: () => void;
 }
 
 /**
  * Live rows for a list of ids of any length, loaded through on-demand collections without ever building a filter over
- * more than `CHUNK_SIZE` ids: the ids are cut into chunks and `build` makes one live query per chunk. The rows of all the
- * chunks are returned together. `scope` names whatever else the queries depend on (the account), so a change of it rebuilds them.
+ * more than `CHUNK_SIZE` ids: `build` makes one live query per chunk, and the rows of all the chunks are returned together.
+ * Chunks are append-only: a chunk is never refilled, so a list that grows loads only its new ids (as new chunks) and the rows
+ * already loaded stay. A chunk is dropped once none of its ids is in the list any more. `scope` names whatever else the
+ * queries depend on (the account), so a change of it starts over.
  */
 export function useChunkedRows<T>(
   ids: readonly string[],
   scope: string,
   build: (chunk: string[]) => RowSource<T>,
 ): { rows: readonly T[]; isReady: boolean; isError: boolean; retry: () => void } {
-  const unique = useMemo(() => [...new Set(ids)].sort(), [ids]);
-  const key = `${scope}|${unique.join(',')}`;
+  const unique = useMemo(() => [...new Set(ids)], [ids]);
+  const wantedKey = unique.join(',');
   const latest = useRef({ unique, build });
-  const currentKey = useRef(key);
   useLayoutEffect(() => {
     latest.current = { unique, build };
-    currentKey.current = key;
   });
-  const retrySession = useRef<{ key: string; retry: () => void } | null>(null);
-  const [state, setState] = useState<ChunkState<T>>({ key: '', sources: EMPTY, version: 0 });
+  const session = useRef<Session | null>(null);
+  const [state, setState] = useState<ChunkState<T>>({ scope: '', sources: EMPTY, covered: NO_IDS, version: 0 });
   useEffect(() => {
-    const { unique: wanted, build: make } = latest.current;
     let active = true;
-    const entries: { chunk: string[]; source: RowSource<T>; dispose: () => void }[] = [];
-    const notify = () => {
-      if (active) {
-        setState((previous) => (previous.key === key ? { ...previous, version: previous.version + 1 } : previous));
+    let chunks: Chunk<T>[] = [];
+    const publish = (rebuilt: boolean) => {
+      if (!active) {
+        return;
       }
+      setState((previous) =>
+        rebuilt
+          ? {
+              scope,
+              sources: chunks.map((chunk) => chunk.source),
+              covered: new Set(chunks.flatMap((chunk) => chunk.ids)),
+              version: previous.scope === scope ? previous.version + 1 : 0,
+            }
+          : previous.scope === scope
+            ? { ...previous, version: previous.version + 1 }
+            : previous,
+      );
     };
-    const attach = (chunk: string[]) => {
-      const source = make(chunk);
-      const stop = source.on('status:change', notify);
-      const subscription = source.subscribeChanges(notify);
+    const attach = (chunk: readonly string[]): Chunk<T> => {
+      const source = latest.current.build([...chunk]);
+      const stop = source.on('status:change', () => publish(false));
+      const subscription = source.subscribeChanges(() => publish(false));
       return {
-        chunk,
+        ids: chunk,
         source,
         dispose: () => {
           stop();
@@ -66,48 +92,64 @@ export function useChunkedRows<T>(
         },
       };
     };
-    for (let offset = 0; offset < wanted.length; offset += CHUNK_SIZE) {
-      entries.push(attach(wanted.slice(offset, offset + CHUNK_SIZE)));
-    }
-    const session = {
-      key,
-      retry: () => {
-        let changed = false;
-        for (let index = 0; index < entries.length; index++) {
-          const entry = entries[index];
-          if (entry.source.status === 'error') {
-            entry.dispose();
-            entries[index] = attach(entry.chunk);
-            changed = true;
+    const controller: Session = {
+      sync: (wanted) => {
+        const needed = new Set(wanted);
+        const kept = chunks.filter((chunk) => chunk.ids.some((id) => needed.has(id)));
+        const covered = new Set(kept.flatMap((chunk) => chunk.ids));
+        const missing = wanted.filter((id) => !covered.has(id));
+        if (kept.length === chunks.length && missing.length === 0) {
+          return;
+        }
+        for (const chunk of chunks) {
+          if (!kept.includes(chunk)) {
+            chunk.dispose();
           }
         }
+        for (let offset = 0; offset < missing.length; offset += CHUNK_SIZE) {
+          kept.push(attach(missing.slice(offset, offset + CHUNK_SIZE)));
+        }
+        chunks = kept;
+        publish(true);
+      },
+      retry: () => {
+        let changed = false;
+        chunks = chunks.map((chunk) => {
+          if (chunk.source.status !== 'error') {
+            return chunk;
+          }
+          chunk.dispose();
+          changed = true;
+          return attach(chunk.ids);
+        });
         if (changed) {
-          const sources = entries.map((entry) => entry.source);
-          setState((previous) => (previous.key === key ? { ...previous, sources, version: previous.version + 1 } : previous));
+          publish(true);
         }
       },
     };
-    retrySession.current = session;
-    setState({ key, sources: entries.map((entry) => entry.source), version: 0 });
+    session.current = controller;
+    // Chunks for the ids of the list as it is now; later changes of the list reach `sync` from the effect below.
+    controller.sync(latest.current.unique);
+    publish(true);
     return () => {
       active = false;
-      if (retrySession.current === session) {
-        retrySession.current = null;
+      if (session.current === controller) {
+        session.current = null;
       }
-      for (const entry of entries) {
-        entry.dispose();
+      for (const chunk of chunks) {
+        chunk.dispose();
       }
     };
-  }, [key]);
-  const retry = useCallback(() => {
-    if (currentKey.current === key && retrySession.current?.key === key) {
-      retrySession.current.retry();
-    }
-  }, [key]);
-  const current = state.key === key ? state : null;
+  }, [scope]);
+  useEffect(() => {
+    session.current?.sync(latest.current.unique);
+  }, [scope, wantedKey]);
+  const retry = useCallback(() => session.current?.retry(), []);
+  const current = state.scope === scope ? state : null;
   // biome-ignore lint/correctness/useExhaustiveDependencies: `version` marks changes inside the sources, which the memo must follow.
   const rows = useMemo(() => (current ? current.sources.flatMap((source) => source.toArray) : (EMPTY as readonly T[])), [current?.sources, current?.version]);
   const isError = !!current?.sources.some((source) => source.status === 'error');
-  const isReady = unique.length === 0 || (!!current && current.sources.every((source) => source.status === 'ready'));
+  const isReady =
+    unique.length === 0 || (!!current && unique.every((id) => current.covered.has(id)) && current.sources.every((source) => source.status === 'ready'));
   return { rows, isReady, isError, retry };
 }

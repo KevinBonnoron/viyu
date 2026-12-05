@@ -1,6 +1,7 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { FolderInput, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { subscribedVideoCollection } from '@/collections/subscribed-video.collection';
 import { ChannelFilters } from '@/components/channel-filters';
 import { ChannelGroupBar } from '@/components/channel-group-bar';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
@@ -28,10 +29,19 @@ import { useHideSubscriberOnly, useUserSettings } from '@/hooks/useUserSettings'
 import { api } from '@/lib/api';
 import { buildChannelFilters, filterChannels, filterIdentity, isChannelGroup, matchesChannels, ungroupedDuplicates } from '@/lib/channel-groups';
 import { buildRows, unclassifiedRows } from '@/lib/collection-rows';
-import { ALL_SCOPE, type CollectionScope, effectiveScope, hasUnclassified, newVideoCounts, scopeSubscriptions } from '@/lib/collection-scope';
+import {
+  ALL_SCOPE,
+  type CollectionScope,
+  effectiveScope,
+  hasUnclassified,
+  newVideoCounts,
+  scopeSubscriptions,
+  UNCLASSIFIED_SCOPE,
+} from '@/lib/collection-scope';
 import { platformName } from '@/lib/platforms';
 import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
 import { foldSearch } from '@/lib/text';
+import { useAuth } from '@/providers/auth-provider';
 import { useCollections } from '@/providers/collections-provider';
 import { useI18n } from '@/providers/i18n-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
@@ -65,6 +75,11 @@ function SubscriptionsPage() {
   const query = foldSearch(search.trim());
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [seriesCount, setSeriesCount] = useState<number | null>(null);
+  // The series are read once their tab has been opened, never before.
+  const [seriesOpened, setSeriesOpened] = useState(series);
+  if (series && !seriesOpened) {
+    setSeriesOpened(true);
+  }
   const known = useMemo(() => new Set(collections.map((collection) => collection.id)), [collections]);
   const anyUnclassified = useMemo(() => hasUnclassified(subscriptions, known), [subscriptions, known]);
   const scope = effectiveScope(chosenScope, known, anyUnclassified);
@@ -256,6 +271,8 @@ function SubscriptionsPage() {
         <>
           <div hidden={series} className="space-y-6">
             <LocalSubscriptions
+              scope={scope}
+              channelSelected={!!selectedFilter}
               selectedChannels={selectedChannels}
               live={live}
               onCountChange={setVideoCount}
@@ -264,9 +281,11 @@ function SubscriptionsPage() {
               order={order}
             />
           </div>
-          <div hidden={!series}>
-            <SeriesPage selectedChannels={selectedChannels} onCountChange={setSeriesCount} query={query} order={order} />
-          </div>
+          {seriesOpened && (
+            <div hidden={!series}>
+              <SeriesPage selectedChannels={selectedChannels} onCountChange={setSeriesCount} query={query} order={order} />
+            </div>
+          )}
         </>
       )}
       {sorting && <TriageDialog queue={sorting} onClose={() => setSorting(undefined)} />}
@@ -274,6 +293,8 @@ function SubscriptionsPage() {
   );
 }
 function LocalSubscriptions({
+  scope,
+  channelSelected,
   selectedChannels,
   live,
   onCountChange,
@@ -281,6 +302,10 @@ function LocalSubscriptions({
   query,
   order,
 }: {
+  /** The collection chip chosen: all, the unclassified channels, or an account collection's id. */
+  scope: CollectionScope;
+  /** A channel (or group) was picked from the bubbles. */
+  channelSelected: boolean;
   selectedChannels?: ChannelResult[];
   live: SubscriptionLive[];
   onCountChange: (count: number | null) => void;
@@ -289,7 +314,8 @@ function LocalSubscriptions({
   order: ChronologicalOrder;
 }) {
   const { t } = useI18n();
-  const { data: subscriptions = [], isReady } = useSubscriptions();
+  const { data: subscriptions = [], isReady, hasHidden } = useSubscriptions();
+  const userId = useAuth().user?.id ?? '';
   const hideSubscriberOnly = useHideSubscriberOnly();
   const { isReady: settingsReady, isError: settingsError } = useUserSettings();
   const searched = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
@@ -336,6 +362,10 @@ function LocalSubscriptions({
     () => [...new Set(scoped.filter((item) => !activePlatform || item.platform === activePlatform).map((item) => item.id))].sort(),
     [scoped, activePlatform],
   );
+  // The timeline is the collection of the chosen scope as PocketBase filters it; it is narrowed to channel ids only where that filter cannot say it:
+  // a selected channel, a platform, the unclassified channels, or subscriptions of a disabled platform.
+  const timelineCollectionId = scope === ALL_SCOPE || scope === UNCLASSIFIED_SCOPE ? undefined : scope;
+  const narrowed = channelSelected || !!activePlatform || scope === UNCLASSIFIED_SCOPE || hasHidden;
   // The shelf is hidden while searching; the videos it shows are left out of the timeline below it, not shown twice.
   const resume = useContinueWatching(channelIds, !searched);
   const resumeReady = resume.isReady || resume.isError;
@@ -453,10 +483,11 @@ function LocalSubscriptions({
         </div>
       )}
       <SubscriptionVideoPages
-        key={`${channelIds.join(',')}|${searched}|${hideSubscriberOnly}|${order}`}
+        key={`${timelineCollectionId}|${narrowed ? channelIds.join(',') : ''}|${searched}|${hideSubscriberOnly}|${order}`}
         order={order}
         hideSubscriberOnly={hideSubscriberOnly}
-        channelIds={channelIds}
+        collection={subscribedVideoCollection(userId, timelineCollectionId)}
+        channelIds={narrowed ? channelIds : undefined}
         channels={channels}
         query={searched}
         liveVideos={liveVideos}

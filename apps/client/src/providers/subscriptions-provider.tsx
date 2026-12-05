@@ -1,5 +1,7 @@
 import { eq, useLiveQuery } from '@tanstack/react-db';
-import { createContext, type ReactNode, useContext, useMemo } from 'react';
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef } from 'react';
+import { refetchSubscribedSeries } from '@/collections/subscribed-series.collection';
+import { refetchSubscribedVideos } from '@/collections/subscribed-video.collection';
 import { subscriptionCollection } from '@/collections/subscription.collection';
 import { filterEnabledPlatforms } from '@/lib/source-activation';
 import type { ChannelRecord, SubscriptionRecord } from '@/types';
@@ -14,6 +16,8 @@ interface SubscriptionsContextValue {
   data: SubscriptionItem[];
   /** The subscription to a channel record by the channel's id: one lookup for any number of cards. */
   byChannel: ReadonlyMap<string, SubscriptionItem>;
+  /** Whether subscriptions of a disabled platform are left out of `data`: the timeline of the account's subscriptions then has to be narrowed to `data`'s channels. */
+  hasHidden: boolean;
   isReady: boolean;
   isError: boolean;
 }
@@ -30,18 +34,42 @@ export function SubscriptionsProvider({ children }: { children: ReactNode }) {
   });
   const value = useMemo<SubscriptionsContextValue>(() => {
     // Subscriptions of a disabled platform stay stored but are not shown; a channel not loaded is kept (nothing is hidden on doubt).
-    const data = filterEnabledPlatforms(
-      (query.data ?? []).map((subscription): SubscriptionItem => ({ ...subscription, channelInfo: subscription.expand?.channel })),
-      (subscription) => subscription.channelInfo?.platform,
-      isEnabled,
-    );
+    const stored = (query.data ?? []).map((subscription): SubscriptionItem => ({ ...subscription, channelInfo: subscription.expand?.channel }));
+    const data = filterEnabledPlatforms(stored, (subscription) => subscription.channelInfo?.platform, isEnabled);
     return {
       data,
       byChannel: new Map(data.map((subscription) => [subscription.channel, subscription])),
+      hasHidden: data.length < stored.length,
       isReady: !!userId && query.isReady,
       isError: query.isError,
     };
   }, [query.data, query.isReady, query.isError, userId, isEnabled]);
+  // The subscriptions of the account (and the collections they are filed in) decide what the subscribed videos and series collections hold.
+  const membership = useMemo(
+    () =>
+      (query.data ?? [])
+        .map((subscription) => `${subscription.id}:${subscription.channel}:${[...(subscription.collections ?? [])].sort().join('+')}`)
+        .sort()
+        .join(','),
+    [query.data],
+  );
+  const knownMembership = useRef<string | null>(null);
+  useEffect(() => {
+    if (!value.isReady) {
+      return;
+    }
+    if (knownMembership.current === null || knownMembership.current === membership) {
+      knownMembership.current = membership;
+      return;
+    }
+    knownMembership.current = membership;
+    // A change shows here optimistically before the server has it, and a burst of changes (filing many channels) is one reload.
+    const timer = setTimeout(() => {
+      void refetchSubscribedVideos();
+      void refetchSubscribedSeries();
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [value.isReady, membership]);
   return <SubscriptionsContext.Provider value={value}>{children}</SubscriptionsContext.Provider>;
 }
 

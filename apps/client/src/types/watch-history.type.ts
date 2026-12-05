@@ -15,3 +15,6 @@ export interface WatchHistoryRecord extends PocketBaseRecord {
     video?: VideoRecord;
   };
 }
+
+/** The part of a history row the statuses of a list read (its collection selects no more). */
+export type WatchStatusRecord = Pick<WatchHistoryRecord, 'id' | 'user' | 'video' | 'watched' | 'position'>;

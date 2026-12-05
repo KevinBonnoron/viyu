@@ -1,27 +1,30 @@
-import type { VideoReaction, VideoReactionRecord, VideoRecord, WatchHistoryRecord } from '@/types';
+import type { ReactionStatusRecord, VideoReaction, WatchStatusRecord } from '@/types';
 
 /** What the account's history and reactions say about one video. */
 export interface VideoStatus {
   watched: boolean;
-  /** The fraction of an unfinished playback, when it can be resumed. */
-  progress?: number;
+  /** Seconds into an unfinished playback, when it can be resumed. */
+  position?: number;
   reaction?: VideoReaction;
 }
 
-/** The statuses of the videos the given history rows and reactions mention, keyed by `videos` record id. A row's progress is read against the duration of its expanded video. */
+/** The statuses of the videos the given history rows and reactions mention, keyed by `videos` record id. */
 export function buildVideoStatuses(
-  histories: readonly (Pick<WatchHistoryRecord, 'video' | 'watched' | 'position'> & { expand?: { video?: Pick<VideoRecord, 'duration'> } })[],
-  reactions: readonly Pick<VideoReactionRecord, 'video' | 'reaction'>[],
+  histories: readonly Pick<WatchStatusRecord, 'video' | 'watched' | 'position'>[],
+  reactions: readonly Pick<ReactionStatusRecord, 'video' | 'reaction'>[],
 ): Map<string, VideoStatus> {
   const statuses = new Map<string, VideoStatus>();
   for (const entry of histories) {
-    const duration = entry.expand?.video?.duration ?? 0;
     const watched = entry.watched;
-    const progress = !watched && duration > 0 && Number.isFinite(entry.position) && entry.position > 0 ? Math.min(1, entry.position / duration) : undefined;
-    statuses.set(entry.video, { watched, progress });
+    statuses.set(entry.video, { watched, position: !watched && Number.isFinite(entry.position) && entry.position > 0 ? entry.position : undefined });
   }
   for (const entry of reactions) {
     statuses.set(entry.video, { ...(statuses.get(entry.video) ?? { watched: false }), reaction: entry.reaction });
   }
   return statuses;
+}
+
+/** The fraction of a video of `duration` seconds an unfinished playback reached; nothing when there is nothing to resume or the duration is unknown. */
+export function resumeProgress(status: VideoStatus | undefined, duration: number): number | undefined {
+  return status?.position !== undefined && duration > 0 ? Math.min(1, status.position / duration) : undefined;
 }

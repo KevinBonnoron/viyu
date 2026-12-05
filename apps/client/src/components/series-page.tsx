@@ -1,18 +1,16 @@
 import { Link } from '@tanstack/react-router';
 import { ListVideo } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import type { ChronologicalOrder } from '@/components/chronological-order-select';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VirtualGrid } from '@/components/virtual-grid';
-import { useSeriesSummaries } from '@/hooks/useSeriesRecords';
+import { useSubscribedSeries } from '@/hooks/useSeriesRecords';
 import { ChannelLink } from '@/lib/links';
-import { filterEnabledPlatforms } from '@/lib/source-activation';
 import { foldSearch } from '@/lib/text';
 import { useI18n } from '@/providers/i18n-provider';
-import { useSources } from '@/providers/sources-provider';
 import type { ChannelResult } from '@/types';
 
 export function SeriesPage({
@@ -27,15 +25,9 @@ export function SeriesPage({
   order: ChronologicalOrder;
 }) {
   const { t, language } = useI18n();
-  const { isEnabled } = useSources();
-  const { result, error, retry } = useSeriesSummaries();
-  const synchronizing = result?.sync.status === 'pending' || result?.sync.status === 'running';
-  const enabledSeries = useMemo(
-    () => (result ? filterEnabledPlatforms(result.series, (series) => series.platform, isEnabled) : undefined),
-    [result, isEnabled],
-  );
+  const { series: stored, synchronizing, failed, retry } = useSubscribedSeries(true);
   const visibleSeries =
-    enabledSeries
+    stored
       ?.filter(
         (series) =>
           (!selectedChannels || selectedChannels.some((channel) => series.platform === channel.platform && series.channelRecordId === channel.id)) &&
@@ -55,12 +47,12 @@ export function SeriesPage({
         return a.title.localeCompare(b.title, language, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id);
       }) ?? [];
   useEffect(() => {
-    onCountChange(result && !error ? visibleSeries.length : null);
-  }, [result, error, visibleSeries.length, onCountChange]);
+    onCountChange(stored && !failed ? visibleSeries.length : null);
+  }, [stored, failed, visibleSeries.length, onCountChange]);
   return (
     <div className="space-y-6">
-      {error && <ErrorSnackbar message={t(error)} action={t('common.retry')} onAction={retry} />}
-      {!result && !error && <SeriesGridSkeleton />}
+      {failed && <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={retry} />}
+      {!stored && !failed && <SeriesGridSkeleton />}
       {visibleSeries.length > 0 && (
         <VirtualGrid
           items={visibleSeries}
@@ -101,9 +93,9 @@ export function SeriesPage({
           }}
         />
       )}
-      {result && visibleSeries.length === 0 && query && <output className="block text-sm text-muted-foreground">{t('series.noSearchResults')}</output>}
-      {selectedChannels && result && visibleSeries.length === 0 && !query && <p className="text-sm text-muted-foreground">{t('series.noChannelSeries')}</p>}
-      {enabledSeries?.length === 0 && !query && !selectedChannels && !synchronizing && !error && result?.sync.status === 'complete' && (
+      {stored && visibleSeries.length === 0 && query && <output className="block text-sm text-muted-foreground">{t('series.noSearchResults')}</output>}
+      {selectedChannels && stored && visibleSeries.length === 0 && !query && <p className="text-sm text-muted-foreground">{t('series.noChannelSeries')}</p>}
+      {stored?.length === 0 && !query && !selectedChannels && !synchronizing && !failed && (
         <EmptyState icon={ListVideo} title={t('series.emptyTitle')} description={t('series.emptyDescription')}>
           <Button asChild variant="outline">
             <Link to="/subscriptions" search={{ tab: 'videos' }}>

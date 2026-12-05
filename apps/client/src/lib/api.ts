@@ -16,7 +16,6 @@ import type {
   VideoCommentsPage,
   VideoResult,
 } from '@/types';
-import type { SeriesSummary, SeriesSync } from '@/types/series.type';
 import { type ApiError, apiErrorFrom } from './api-error';
 import { path, queryString, type RequestOptions, readResponse, requestInit } from './api-request';
 import { apiUrl, pb } from './pocketbase';
@@ -133,8 +132,6 @@ export const api = {
     /** Asks the server to fetch what is due for the channel (`retry` restarts a failed listing); the answer carries its identity only. */
     get: (channelId: string, { source, retry, signal }: Aborts & { source?: string; retry?: boolean } = {}) =>
       request<ChannelAnswer>(path`/channel/${channelId}`, { query: { source, retry }, signal, cache: 'no-store' }),
-    series: (channelId: string, { signal }: Aborts = {}) =>
-      request<{ series: SeriesSummary[]; sync: SeriesSync }>(path`/channel/${channelId}/series`, { signal, cache: 'no-store' }),
     live: (channelId: string, { signal }: Aborts = {}) => request<ChannelLive>(path`/channel/${channelId}/live`, { signal }),
   },
 

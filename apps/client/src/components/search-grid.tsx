@@ -1,6 +1,7 @@
 import { MediaGrid } from '@/components/media-grid';
 import { VideoCard } from '@/features/video';
 import { useVisibleVideos } from '@/hooks/useVisibleVideos';
+import { resumeProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import { isChannelResult, type SearchResult } from '@/types';
 import { ChannelCard } from './channel-card';
@@ -24,7 +25,7 @@ export function SearchGrid({ results, onEndReached }: { results: SearchResult[];
           return <ChannelCard channel={result} />;
         }
         const status = statuses.get(result.id);
-        return <VideoCard video={result} watched={!!status?.watched} liked={status?.reaction === 'like'} progress={status?.progress} />;
+        return <VideoCard video={result} watched={!!status?.watched} liked={status?.reaction === 'like'} progress={resumeProgress(status, result.duration)} />;
       }}
     />
   );

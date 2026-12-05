@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { ListVideo, UserCheck, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { videoCollection } from '@/collections/video.collection';
 import { ChannelAvatar } from '@/components/channel-avatar';
 import { ChannelCollectionsButton } from '@/components/channel-collections-button';
 import { ChannelNotify } from '@/components/channel-notify';
@@ -30,7 +31,7 @@ import { cn, formatCompactNumber } from '@/lib/utils';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { PlaylistRecord, VideoResult } from '@/types';
-import type { SeriesSummary, SeriesSync } from '@/types/series.type';
+import type { SeriesSummary } from '@/types/series.type';
 
 export type ChannelTab = 'videos' | 'series' | 'playlists';
 
@@ -67,7 +68,12 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
   const [order, setOrder] = useState<ChronologicalOrder>('desc');
   const youtube = platform === 'youtube';
   const videosQuery = useDebouncedValue(searches.videos.trim(), 300);
-  const channelSeries = useChannelSeries(channelId, youtube);
+  // The series records are read once the Series tab has been opened, never before.
+  const [seriesOpened, setSeriesOpened] = useState(tab === 'series');
+  if (tab === 'series' && !seriesOpened) {
+    setSeriesOpened(true);
+  }
+  const channelSeries = useChannelSeries(channelId, youtube && seriesOpened);
   const playlists = useChannelPlaylists(channelId);
   const storedVideos = useChannelVideoCount(channelId);
   const subscription = useChannelSubscription(channel ? { id: channelId, platform: channel.platform, name: channel.name, thumbnail: channel.thumbnail } : null);
@@ -264,6 +270,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
           </p>
         )}
         <SubscriptionVideoPages
+          collection={videoCollection}
           channelIds={channelIds}
           channels={channels}
           query={videosQuery}
@@ -283,7 +290,6 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
           <div hidden={activeTab !== 'series'}>
             <ChannelSeries
               series={channelSeries.series}
-              seriesSync={channelSeries.sync}
               failed={channelSeries.failed}
               retry={channelSeries.retry}
               syncing={syncing}
@@ -406,7 +412,6 @@ function CountBadge({ count, label }: { count: number; label: string }) {
 
 function ChannelSeries({
   series: channelSeries,
-  seriesSync,
   failed,
   retry,
   syncing,
@@ -414,7 +419,6 @@ function ChannelSeries({
   order,
 }: {
   series: SeriesSummary[] | null;
-  seriesSync: SeriesSync | null;
   failed: boolean;
   retry: () => void;
   syncing: boolean;
@@ -432,8 +436,6 @@ function ChannelSeries({
   if (!channelSeries) {
     return <VideoGridSkeleton fillViewport={false} />;
   }
-  const analysing = seriesSync?.status === 'pending' || seriesSync?.status === 'running';
-  const synchronizing = syncing || analysing;
   const needle = foldSearch(query.trim());
   const visibleSeries = (needle ? channelSeries.filter((series) => foldSearch(series.title).includes(needle)) : [...channelSeries]).sort((a, b) => {
     if (!a.latestPublishedAt || !b.latestPublishedAt) {
@@ -453,7 +455,6 @@ function ChannelSeries({
   });
   return (
     <div className="space-y-4">
-      {analysing && <p className="text-sm text-muted-foreground">{t('series.syncing', { count: seriesSync?.loaded ?? 0 })}</p>}
       {visibleSeries.length > 0 ? (
         <VirtualGrid
           items={visibleSeries}
@@ -492,7 +493,7 @@ function ChannelSeries({
         />
       ) : channelSeries.length > 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">{t('series.noSearchResults')}</p>
-      ) : !synchronizing ? (
+      ) : !syncing ? (
         <p className="text-muted-foreground">{t('series.noChannelSeries')}</p>
       ) : null}
     </div>

@@ -12,7 +12,7 @@ import { useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { ChannelLink, VideoLink } from '@/lib/links';
 import { groupBySeason } from '@/lib/series-seasons';
 import { cn } from '@/lib/utils';
-import type { VideoStatus } from '@/lib/video-status';
+import { resumeProgress, type VideoStatus } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import type { SeriesItem } from '@/types/series.type';
 
@@ -167,7 +167,7 @@ function SeriesEpisodeRow({
   status?: VideoStatus;
 }) {
   const watched = status?.watched ?? false;
-  const progress = status?.progress;
+  const progress = resumeProgress(status, item.video.duration);
   return (
     <VideoLink video={item.video} series={seriesId} className="flex items-center gap-4 border-b p-4 last:border-b-0 hover:bg-muted/50">
       <span className="w-8 shrink-0 text-right text-sm text-muted-foreground">{number}</span>

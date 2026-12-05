@@ -1,17 +1,20 @@
-import { and, eq, gt, useLiveInfiniteQuery } from '@tanstack/react-db';
+import { and, createCollection, eq, gt, localOnlyCollectionOptions, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { watchHistoryCollection } from '@/collections/watch-history.collection';
 import { videoRecordToResult } from '@/features/video/utils/video-utils';
 import { useUserSettings } from '@/hooks/useUserSettings';
-import { useVideoReactions } from '@/hooks/useVideoStatuses';
+import { useReactions } from '@/hooks/useVideoStatuses';
 import { pickResumable, type ResumableRow } from '@/lib/continue-watching';
 import { useAuth } from '@/providers/auth-provider';
 import { useSources } from '@/providers/sources-provider';
-import type { VideoResult } from '@/types';
+import type { VideoResult, WatchHistoryRecord } from '@/types';
 
 /** Read unfinished history incrementally until the scoped, visible selection is full or history is exhausted. */
 const PAGE_SIZE = 36;
 const SHOWN = 12;
+
+// Stands in for the history until the account is known (or while the shelf is off): a query over the real one would ask the server for the rows of nobody.
+const noHistory = createCollection(localOnlyCollectionOptions<WatchHistoryRecord, string>({ id: 'no-watch-history', getKey: (row) => row.id }));
 
 export interface Resumable {
   row: ResumableRow;
@@ -38,7 +41,7 @@ export function useContinueWatching(
   const { data, isReady, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useLiveInfiniteQuery(
     (q) =>
       q
-        .from({ history: watchHistoryCollection })
+        .from({ history: scopedUserId ? watchHistoryCollection : noHistory })
         .where(({ history }) => and(eq(history.user, scopedUserId), eq(history.watched, false), gt(history.position, 0)))
         .orderBy(({ history }) => history.watched_at, 'desc')
         .orderBy(({ history }) => history.id),
@@ -52,8 +55,7 @@ export function useContinueWatching(
       })),
     [settingsSettled, scopedUserId, data, channelIds, isEnabled, hideSubscriberOnly],
   );
-  const videoIds = useMemo(() => candidates.map((item) => item.video.id), [candidates]);
-  const { rows: reactions, isReady: visibilityReady, isError: visibilityError, retry: retryVisibility } = useVideoReactions(videoIds);
+  const { rows: reactions, isReady: visibilityReady, isError: visibilityError, retry: retryVisibility } = useReactions(!!scopedUserId);
   const visible = useMemo(() => {
     const dismissed = new Set(reactions.filter((row) => row.reaction === 'not_interested').map((row) => row.video));
     return candidates.filter((item) => !dismissed.has(item.video.id));

@@ -11,3 +11,6 @@ export interface VideoReactionRecord extends PocketBaseRecord {
     video?: VideoRecord;
   };
 }
+
+/** The part of a reaction the statuses read (its collection selects no more). */
+export type ReactionStatusRecord = Pick<VideoReactionRecord, 'id' | 'user' | 'video' | 'reaction' | 'created'>;

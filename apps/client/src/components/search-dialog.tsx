@@ -27,6 +27,7 @@ import { pastedLink } from '@/lib/pasted-link';
 import { shortcutModifierLabel } from '@/lib/platform-shortcut';
 import { searchPlatformOrAll } from '@/lib/source-activation';
 import { cn, formatDuration, formatRelativePublication } from '@/lib/utils';
+import { resumeProgress } from '@/lib/video-status';
 import { useAuth } from '@/providers/auth-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
 import { useActiveSource, useSources } from '@/providers/sources-provider';
@@ -383,7 +384,11 @@ export function SearchDialog({
                       preferOriginal={preferOriginal}
                       ready={isReady}
                       owner={user?.id ?? ''}
-                      local={choice.video ? { watched: status?.watched ?? false, liked: status?.reaction === 'like', progress: status?.progress } : undefined}
+                      local={
+                        choice.video
+                          ? { watched: status?.watched ?? false, liked: status?.reaction === 'like', progress: resumeProgress(status, choice.video.duration) }
+                          : undefined
+                      }
                     />
                   </Fragment>
                 );

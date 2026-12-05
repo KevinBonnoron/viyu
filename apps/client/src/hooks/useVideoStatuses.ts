@@ -1,18 +1,22 @@
 import { and, createLiveQueryCollection, eq, inArray, useLiveQuery } from '@tanstack/react-db';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { reactionStatusCollection } from '@/collections/reaction-status.collection';
 import { videoReactionCollection } from '@/collections/video-reaction.collection';
 import { watchHistoryCollection } from '@/collections/watch-history.collection';
+import { watchStatusCollection } from '@/collections/watch-status.collection';
 import { asRowSource, useChunkedRows } from '@/hooks/useChunkedRows';
 import { buildVideoStatuses, type VideoStatus } from '@/lib/video-status';
 import { useAuth } from '@/providers/auth-provider';
-import type { VideoReaction, VideoReactionRecord, WatchHistoryRecord } from '@/types';
+import type { ReactionStatusRecord, VideoReaction, WatchHistoryRecord, WatchStatusRecord } from '@/types';
 
 const NO_IDS: readonly string[] = [];
+const NO_REACTIONS: readonly ReactionStatusRecord[] = [];
 
 /**
- * What the account's history and reactions say about the videos of a list, keyed by `videos` record id. Only the
- * rows of these videos are loaded (in chunks, never one query over the whole history), and the answer is live: a video
- * watched or liked while the list is open changes at once. A video the account never met has no entry.
+ * What the account's history and reactions say about the videos of a list, keyed by `videos` record id. The history
+ * rows of these videos are loaded in chunks that only ever grow with the list (never one query over the whole history),
+ * the reactions are all of the account's, loaded once; the answer is live: a video watched or liked while the list is
+ * open changes at once. A video the account never met has no entry.
  */
 export function useVideoStatuses(videoIds: readonly string[]): {
   statuses: ReadonlyMap<string, VideoStatus>;
@@ -21,16 +25,15 @@ export function useVideoStatuses(videoIds: readonly string[]): {
   retry: () => void;
 } {
   const userId = useAuth().user?.id ?? '';
-  const ids = userId ? videoIds : NO_IDS;
-  const histories = useChunkedRows<WatchHistoryRecord>(ids, userId, (chunk) =>
+  const histories = useChunkedRows<WatchStatusRecord>(userId ? videoIds : NO_IDS, userId, (chunk) =>
     asRowSource(
       createLiveQueryCollection({
-        query: (q) => q.from({ history: watchHistoryCollection }).where(({ history }) => and(eq(history.user, userId), inArray(history.video, chunk))),
+        query: (q) => q.from({ history: watchStatusCollection }).where(({ history }) => and(eq(history.user, userId), inArray(history.video, chunk))),
         startSync: true,
       }),
     ),
   );
-  const reactions = useVideoReactions(ids);
+  const reactions = useReactions();
   const statuses = useMemo(() => buildVideoStatuses(histories.rows, reactions.rows), [histories.rows, reactions.rows]);
   const retry = useCallback(() => {
     histories.retry();
@@ -44,28 +47,27 @@ export function useVideoStatuses(videoIds: readonly string[]): {
   };
 }
 
-/** Only the account's reactions, for consumers that already own their history rows. Partial ready chunks stay live. */
-export function useVideoReactions(videoIds: readonly string[]): {
-  rows: readonly VideoReactionRecord[];
+/** All of the account's reactions, read locally from the one collection that loaded them (see `reactionStatusCollection`); nothing is read while `enabled` is false. */
+export function useReactions(enabled = true): {
+  rows: readonly ReactionStatusRecord[];
   isReady: boolean;
   isError: boolean;
   retry: () => void;
 } {
   const userId = useAuth().user?.id ?? '';
-  const reactions = useChunkedRows<VideoReactionRecord>(userId ? videoIds : NO_IDS, userId, (chunk) =>
-    asRowSource(
-      createLiveQueryCollection({
-        query: (q) => q.from({ reactions: videoReactionCollection }).where(({ reactions }) => and(eq(reactions.user, userId), inArray(reactions.video, chunk))),
-        startSync: true,
-      }),
-    ),
-  );
-  return {
-    rows: reactions.rows,
-    isReady: !!userId && reactions.isReady,
-    isError: reactions.isError,
-    retry: reactions.retry,
-  };
+  const [attempt, setAttempt] = useState(0);
+  const query = useLiveQuery({
+    query: (q) => (userId && enabled ? q.from({ reactions: reactionStatusCollection(userId) }) : undefined),
+    queryKey: ['reactions', userId, enabled, attempt],
+  });
+  const retry = useCallback(() => {
+    // A collection whose load failed starts over (the live queries below are rebuilt) the next time it is read.
+    if (userId) {
+      void reactionStatusCollection(userId).cleanup();
+    }
+    setAttempt((value) => value + 1);
+  }, [userId]);
+  return { rows: query.data ?? NO_REACTIONS, isReady: !!userId && enabled && query.isReady, isError: query.isError, retry };
 }
 
 /** The reaction of the account to one video, live. */
@@ -97,11 +99,12 @@ export function useLatestLike(): { latest: string; isReady: boolean; isError: bo
     query: (q) =>
       userId
         ? q
-            .from({ reactions: videoReactionCollection })
-            .where(({ reactions }) => and(eq(reactions.user, userId), eq(reactions.reaction, 'like')))
+            .from({ reactions: reactionStatusCollection(userId) })
+            .where(({ reactions }) => eq(reactions.reaction, 'like'))
             .orderBy(({ reactions }) => reactions.created, 'desc')
             .limit(1)
         : undefined,
+    queryKey: ['latest-like', userId],
   });
   return { latest: query.data?.[0]?.id ?? '', isReady: !!userId && query.isReady, isError: query.isError };
 }

@@ -1,12 +1,11 @@
-import { buildVideoStatuses } from '../src/lib/video-status';
+import { buildVideoStatuses, resumeProgress } from '../src/lib/video-status';
 import { expect, test } from 'bun:test';
 
-const history = (video: string, { duration = 600, ...fields }: Partial<{ duration: number; watched: boolean; position: number }> = {}) => ({
+const history = (video: string, fields: Partial<{ watched: boolean; position: number }> = {}) => ({
   video,
   watched: false,
   position: 0,
   ...fields,
-  expand: { video: { duration } },
 });
 
 test('a video the account never met has no status', () => {
@@ -15,18 +14,26 @@ test('a video the account never met has no status', () => {
 
 test('a watched row is watched and has nothing to resume', () => {
   const status = buildVideoStatuses([history('v1', { watched: true, position: 580 })], []).get('v1');
-  expect(status).toEqual({ watched: true, progress: undefined });
+  expect(status).toEqual({ watched: true, position: undefined });
 });
 
-test('an unfinished video reports the fraction to resume from', () => {
+test('an unfinished video reports where to resume from', () => {
   const status = buildVideoStatuses([history('v1', { position: 150 })], []).get('v1');
   expect(status?.watched).toBe(false);
-  expect(status?.progress).toBe(0.25);
+  expect(status?.position).toBe(150);
 });
 
-test('no duration or no position means nothing to resume', () => {
-  expect(buildVideoStatuses([history('v1', { duration: 0, position: 30 })], []).get('v1')?.progress).toBeUndefined();
-  expect(buildVideoStatuses([history('v2', { position: 0 })], []).get('v2')?.progress).toBeUndefined();
+test('no position means nothing to resume', () => {
+  expect(buildVideoStatuses([history('v2', { position: 0 })], []).get('v2')?.position).toBeUndefined();
+  expect(buildVideoStatuses([history('v3', { position: Number.NaN })], []).get('v3')?.position).toBeUndefined();
+});
+
+test('the progress is the position against the duration of the video shown', () => {
+  const status = buildVideoStatuses([history('v1', { position: 150 })], []).get('v1');
+  expect(resumeProgress(status, 600)).toBe(0.25);
+  expect(resumeProgress(status, 100)).toBe(1);
+  expect(resumeProgress(status, 0)).toBeUndefined();
+  expect(resumeProgress(undefined, 600)).toBeUndefined();
 });
 
 test('a manual mark is watched without playback', () => {
@@ -41,6 +48,6 @@ test('a reaction joins the history of the same video, or stands alone', () => {
       { video: 'v2', reaction: 'not_interested' },
     ],
   );
-  expect(statuses.get('v1')).toEqual({ watched: false, progress: 0.25, reaction: 'like' });
+  expect(statuses.get('v1')).toEqual({ watched: false, position: 150, reaction: 'like' });
   expect(statuses.get('v2')).toEqual({ watched: false, reaction: 'not_interested' });
 });
