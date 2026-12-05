@@ -16,15 +16,13 @@ Rate limits protect the server from bursts, and the administrator can close publ
 - Your profiles, subscriptions, history, resume positions, likes, notification markers and settings.
 - A cache of video and channel metadata fetched on behalf of users.
 - Optionally, your connected-source cookies (below).
-- For each paired YouTube companion extension: its name, profile, last sync time and a hash of its token (below).
 
 The server operator and anyone with access to its data directory can read your viewing data. Export files contain it too.
 
 ## Who can see a video or channel record
 
-Records fetched through a connected source belong to the accounts that fetched them, and other accounts cannot read them. A
-record fetched without a connected source is public: every account on the server can read it. Once public, a record stays
-public.
+Video and channel records are a shared cache: every account on the server can read them, including those fetched through a
+connected source. Your connected-source session itself (cookies) stays private.
 
 ## Connected-source cookies
 
@@ -39,14 +37,6 @@ When you connect YouTube or Twitch, the server stores your session cookies:
 - Using a logged-in session through automated tooling may violate YouTube's or Twitch's terms of service and can lead to the
   account being restricted or banned. Prefer a secondary account.
 - Never share cookie exports, the key file or data-directory backups.
-
-## YouTube companion extension
-
-The extension reads your YouTube subscriptions and history inside a youtube.com tab of your browser, using the session you
-are signed in with there. The cookies stay in the browser; the server receives channel and video identifiers, the day each
-video was watched and the progress YouTube shows. The extension holds a random token for one profile: the server keeps
-only its hash, and the token can do nothing but send YouTube data to that profile. Revoke it from the YouTube card on
-**Sources** if the browser is lost. The extension reads YouTube's own pages and private interface, which YouTube can change.
 
 ## Third parties contacted by your browser
 

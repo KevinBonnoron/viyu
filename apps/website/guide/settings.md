@@ -8,28 +8,34 @@ and logout. The search field in Settings looks through all tabs, ignoring accent
 
 - Your display name and avatar (JPEG, PNG, WebP or GIF, up to 5 MiB) appear in the sidebar. The email address is read-only.
 - Changing the password asks for the current one.
-- **Your data** exports your profiles, subscriptions, settings, reactions and watch history as one JSON file, and imports such
-  a file into another Viyu server. Importing merges: profiles match by name, subscriptions by profile and channel, reactions
-  and history by profile and video; nothing is deleted. The file contains your viewing data, so import only into a server
+- **Your data** exports your profiles, collections, subscriptions, settings, reactions and watch history as one JSON file, and
+  imports such a file into another Viyu server. Importing merges: profiles match by name, collections by profile and name,
+  subscriptions by profile and channel, reactions and history by profile and video; nothing is deleted. Files exported by
+  older versions (without collections) still import. The file contains your viewing data, so import only into a server
   you trust.
   An imported entry is marked watched when its saved position or accumulated watch time reaches 90 % of a known duration,
   even if the file says otherwise. Explicit watched marks are kept, and an unknown duration does not imply completion.
 
 ## Profiles
 
-An account can have several profiles, for example one per person. Each profile owns its subscriptions, likes and dislikes,
-history, resume positions, notifications and home feed. Account settings and connected sources are shared.
+An account can have several profiles for different uses, for example yourself, a child or a guest. Each profile owns its
+subscriptions, collections, likes and dislikes, history, resume positions, notifications, home feed and accent colour.
+Account settings and connected sources are shared. To sort channels by theme inside a profile, use collections (see
+[Library](/guide/library#subscriptions)).
 
-The profile switcher at the top left switches profile and links to **Settings → Profiles**, where you create, rename and delete
-them. Deleting a profile deletes its activity, and the last remaining profile cannot be deleted. Each profile has an icon and
-an optional colour (ten palettes, teal by default) chosen in the profile dialog; the colour tints the whole application while
-that profile is active.
+The profile switcher at the top left switches profile and links to **Settings → Profiles**, where you create, rename,
+reorder (drag) and delete profiles; each profile has a name, an icon and an accent colour (ten palettes, teal by default).
+Deleting a profile deletes its activity, and the last remaining profile cannot be deleted.
+
+Servers updated from a version where profiles were used as themes merge each account's profiles into the first one: every
+former profile becomes a collection of the same name holding its channels, and duplicate history, likes and subscriptions
+are combined.
 
 ## Appearance and language
 
-**Appearance** offers light, dark or system theme. The theme is a per-device preference, whereas the colour belongs to the
-profile. **Theme** in the desktop sidebar or in **More** on mobile toggles between light and dark. **Language** switches the interface between
-English and French.
+**Appearance** offers light, dark or system theme. The theme is a per-device preference; the accent colour belongs to the
+active profile (see Profiles). **Theme** in the desktop sidebar or in **More** on mobile toggles between light and dark.
+**Language** switches the interface between English and French.
 
 ## Playback preferences
 

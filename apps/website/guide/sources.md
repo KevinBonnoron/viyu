@@ -17,31 +17,14 @@ YouTube works without any account connection: search, channel pages, playback, c
 public data. Series are inferred from YouTube channel catalogs, and SponsorBlock and the community dislike estimate are
 YouTube features.
 
-### Importing your YouTube subscriptions and history
-
-The **YouTube companion** browser extension (Chrome or Firefox) copies the subscriptions and the watch history of the
-YouTube account signed in in your browser into one of your profiles. It reads YouTube inside a youtube.com tab and sends
-Viyu only channel and video identifiers: your YouTube cookies stay in the browser, and no connected account is needed.
-
-1. On **Sources**, in the YouTube card, choose **Pair an extension**. The pairing is for the profile in use.
-2. Copy the pairing code (valid 10 minutes, single use) and paste it into the extension's popup.
-3. The first sync starts at once. Later ones run when you click **Sync now**, and on their own at most every 6 hours while
-   YouTube is open in that browser.
-
-The sync goes one way, from YouTube to Viyu. A channel you unsubscribe from on YouTube leaves Viyu too, if the extension
-added it; subscriptions you made in Viyu are never removed. A channel you remove in Viyu but keep on YouTube comes back with
-the next sync. History entries keep YouTube's day (the time within the day is approximate) and the progress YouTube shows;
-what you watched in Viyu keeps Viyu's own progress. Paired extensions are listed in the YouTube card, where you can revoke
-them; **Unpair** in the popup does the same from the extension's side.
-
 ## Twitch
 
 Search, channel catalogs, VOD playback and live streams work without an account. Search returns channels and VODs together.
-Series work like on YouTube: Viyu reads a channel's whole video list (past broadcasts, highlights and uploads), infers series
-from the titles, and uses the collections the streamer made as series in the streamer's own order. Twitch lets VODs expire,
-and a series shrinks with them. The player shows the chat read-only; Viyu cannot post. VODs reserved for a channel's
-subscribers carry a **Subscribers only** badge. If you do not watch those, switch on **Hide subscriber-only videos** in
-Settings → Playback.
+Series work like on YouTube: Viyu reads a channel's whole video list (past broadcasts, highlights and uploads) and infers
+series from the titles; the collections the streamer made appear in the channel's **Playlists** tab, in the streamer's own
+order. Twitch lets VODs expire, and series and playlists shrink with them. The player shows the chat read-only; Viyu cannot
+post. VODs reserved for a channel's subscribers carry a **Subscribers only** badge. If you do not watch those, switch on
+**Hide subscriber-only videos** in Settings → Playback.
 
 Twitch's Comments section is its chat, and Viyu does not synchronise Twitch watch history; Viyu's own subscriptions, likes and resume positions work
 the same as for other platforms.

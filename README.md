@@ -12,25 +12,23 @@ a Viyu server you choose.
 ## Features
 
 - Subscribe to YouTube, Twitch and PeerTube channels; one feed, one subscriptions timeline, history, likes and "not interested". Channel and subscription pages share newest/oldest sorting across their video and series tabs, with undated entries last. Initial loading fills the available viewport; pagination adds one placeholder row matching the grid's columns.
-- Accounts with several profiles; each profile has its own subscriptions, history, reactions, home feed and accent colour. Subscriptions can be moved from one profile to another (to split a catch-all profile), creator groups travelling whole.
+- Accounts with several profiles for different uses (yourself, a child, a guest); each profile has its own subscriptions, history, reactions, home feed, notifications and accent colour. Inside a profile, collections sort channels by theme (a channel can be in several, or unclassified): channels are filed from their channel page, right after subscribing, or one at a time in a sorting dialog, and collection chips filter the subscriptions timeline and the home feed. Notifications are set per channel or per collection (all new videos, live streams only, none). Cross-platform channels can be grouped under a chosen name; groups can be renamed or separated.
 - The Viyu home feed discovers videos outside your subscriptions without connecting a platform account. Up to three searches per enabled platform use liked topics corroborated by the videos' titles, or complete liked titles when no tag is supported; subscriptions provide title-supported topics, provider categories and titles as a fallback. Repeated descriptive tags alone do not establish an interest: a language tag on gaming videos must not turn into a language-learning search. Tags are matched as whole words/phrases, case-insensitively, with one vote per video. Search terms are sent to the platforms without account cookies. Successful public search pages are shared in a bounded, thirty-minute memory cache; concurrent requests share one lookup. The feed selects up to fifty videos by relevance and interleaves channels, applying "not interested" and watched/subscriber-only display preferences before selection. Subscriptions remain a separate chronological timeline; a profile without usable signals is invited to search and like videos rather than shown invented recommendations.
-  Discovery keeps its original unfiltered seed window, but subscription candidates apply dismissal, watched and subscriber-only preferences before the bounded query limit; live streams bypass watched/dismissed history, not subscriber restrictions. If public search fails, eligible cached subscriptions still feed the page. Cancellation remains an error, as does an outage with no eligible cache. When connected-source pages overlap the ranked API results, API positions win while the cards retain the connected session; remote-only entries follow in source/page order.
+  Discovery keeps its original unfiltered seed window, but subscription candidates apply dismissal, watched and subscriber-only preferences before the bounded query limit. If public search fails, eligible cached subscriptions still feed the page. Cancellation remains an error, as does an outage with no eligible cache. When connected-source pages overlap the ranked API results, API positions win while the cards retain the connected session; remote-only entries follow in source/page order.
 - Own HLS player: quality, audio language, speed, chapters, resume, SponsorBlock skipping with an in-player confirmation during loading, private playback and uniformly sized compact action buttons; fullscreen shows the video title alongside the controls. Channel, metadata and actions use separate rows when the player is narrow. Details stay beside the player on desktop only when the available area is at least 960px wide and wide enough for its height; touch, narrow and tall layouts stack them below to enlarge the video.
 - Automatic playback quality adapts to bandwidth and shows the resolution actually playing (for example, `Auto · 720p`), including during quality changes; a fixed resolution keeps its selected limit separate from the current rendition.
 - The HLS proxy renews expired or refused signed playback URLs on the server, including refused intermediate playlists, and retries the same resource without restarting the player. Recovery preserves rendition, parent playlist, segment and byte-range identity; encoded path separators remain distinct from real separators, and ambiguous replacements fail safely instead of serving different media.
 - Long videos retain quality/audio playlists and initialization routes independently of segment churn. Ordinary encrypted segment URLs survive eviction of their routing entries; URLs exceeding the token limit use short routes in the bounded cache. VOD recovery indexes are bounded and scoped to the signed-manifest generation; live playlists are never indexed.
 - Player gestures: click to play/pause immediately; rapid native mouse double-clicks (within 250 ms) or touch double taps on the left/right side seek five seconds backward/forward. Mouse seeking restores the initial playback state without flashing the play/pause icon: only that icon waits for the 250 ms window, not playback. Spaced clicks remain separate playback toggles. Hold the video for half a second with a mouse or finger for temporary 2× playback; releasing or cancelling restores the selected speed.
 - Live streams: LIVE badges, jump-to-live, read-only Twitch chat (live and VOD replay).
-- Channel profiles show provider-reported creation dates and public video totals; YouTube also supplies country and total views when available. Unknown metadata stays hidden, and existing profiles are enriched in the background. Loading placeholders match the profile layout and remain visible until the first coherent catalog response. Public and connected catalogs load 30 videos at a time on scroll, and title searches cover the whole indexed catalog. Changes to catalog contents or publication dates reconcile the loaded pages, with a final confirmation pass after synchronization completes. Filtered pages keep their scroll continuation while more results remain. Switching video/series tabs preserves the header and loaded content.
+- Channel profiles show provider-reported creation dates and public video totals; YouTube also supplies country and total views when available. Unknown metadata stays hidden, and existing profiles are enriched in the background. A channel page reads its videos, series and playlists straight from the database with realtime updates: the catalog fills in while the server lists the channel, without polling, and title searches cover every stored video of the channel.
 - Video comments with expandable reply threads; long comments and replies show four lines by default, with controls to read the full message or collapse it again.
-- Series inferred from YouTube and Twitch channel catalogs (and from Twitch collections), with seasons and next-episode playback. Recommendations prioritize the next eligible episode of a known series even outside series mode, without enabling autoplay, then favor videos from the watched video's publication period rather than today's newest uploads.
+- Series inferred from YouTube and Twitch channel catalogs, with seasons and next-episode playback; playlists published by a channel (Twitch collections) are listed and played in their own order. Recommendations prioritize the next eligible episode of a known series even outside series mode, without enabling autoplay, then favor videos from the watched video's publication period rather than today's newest uploads.
 - Recommendations beside a video exclude the current video, videos already watched by the active profile, and hidden subscriber-only videos before applying candidate limits, so excluded entries cannot crowd out eligible suggestions. They remain cache-only and do not change the subscriptions timeline.
 - Search across the sources you enabled; paste a video or channel link to open it.
 - Global command palette (`Ctrl+Alt+P`, or `⌘+Option+P` on Mac): navigation, profile switching, theme, language and private playback; `Ctrl+K` / `⌘+K` opens content search directly.
 - New-video notifications, watch statistics, account export/import as JSON.
 - Optional connected sources (cookie import) for personalised YouTube/Twitch feeds and watch marking.
-- YouTube companion browser extension (Chrome, Firefox): syncs the subscriptions and watch history of the YouTube account
-  signed in in your browser into a profile, without sending cookies to the server (see [YouTube companion](#youtube-companion)).
 - Per-account source switches; PeerTube is off until you turn it on.
 - Administration: public registration switch, user and role management, thumbnail OCR switch.
 - English and French interface; light, dark or system theme.
@@ -133,8 +131,8 @@ Server flags are PocketBase's: `viyu serve --http=127.0.0.1:8090 --dir=db/pb_dat
   use. The server operator can read your session by design: connect only to a server you trust.
 - **Terms-of-service risk.** Using a logged-in YouTube or Twitch session through automated tooling may violate their terms
   and can get the account restricted or banned. Viyu cannot prevent that; prefer a secondary account.
-- **Owners privacy.** Videos and channels fetched through a connected source belong to the accounts that fetched them
-  (`owners`) and are invisible to others. A fetch without a connected source makes the record public.
+- **Shared cache.** Videos and channels fetched through a connected source are stored like any other and visible to every
+  account on the server; the session itself (cookies) stays private to its owner.
 - **Third parties contacted by the browser** (allowed by the Content-Security-Policy, nothing else is):
   [SponsorBlock](https://sponsor.ajay.app) receives the YouTube video id for skip segments;
   [Return YouTube Dislike](https://returnyoutubedislike.com) receives the id when YouTube hides the dislike count;
@@ -164,22 +162,6 @@ Each GitHub release attaches:
   Binaries built in the Nix shell keep Nix runtime references; the released archives are built against the system
   libraries. Not an AppImage. The Windows and macOS builds come from CI only.
 - **Android.** Locally: `bun run --cwd apps/client build:android`, then `./gradlew assembleDebug` in `apps/android`.
-
-## YouTube companion
-
-The YouTube companion is a Manifest V3 extension for Chrome (and Chromium browsers) and Firefox 140+, not distributed in
-this repository. It reads the subscriptions and the watch history of the YouTube account signed in in the browser, inside
-a youtube.com tab, and sends them one way to a Viyu profile. Viyu receives channel and video identifiers (plus the day and
-progress YouTube shows for each history entry), never cookies.
-
-- **Pair.** In Viyu, **Sources** → YouTube card → **Pair an extension** (for the active profile), copy the pairing string
-  (single use, 10 minutes) and paste it into the extension popup. Paired extensions are listed there and can be revoked.
-- **Sync.** Right after pairing, on **Sync now**, and automatically at most every 6 hours while a YouTube tab is open. Manual
-  syncs open YouTube in a background tab when none is open. The first sync reads up to 50 pages of history; later ones stop
-  at the first page with nothing new.
-- **Rules.** Subscriptions the extension created are removed when YouTube no longer lists them (complete lists only);
-  subscriptions made in Viyu are never removed. History entries are added, or moved forward on a later re-watch; Viyu's own
-  progress is kept. YouTube's day is kept, the time within it is approximate. See [ADR 0008](docs/adr/0008-youtube-companion-extension.md).
 
 ## Data and backups
 
@@ -267,10 +249,9 @@ Stack: Go 1.27, PocketBase 0.41, Wails 3 (`v3.1.0`, GTK4 build), React 19 with T
   - `internal/ytdlp`: the single yt-dlp runner (global concurrency budget, process-group kill, typed errors).
   - `internal/safehttp`: outbound HTTP client that refuses private/reserved addresses, redirects included.
   - `internal/cache`: generic TTL cache with single-flight.
-  - `internal/catalog`: video/channel records (upsert, `owners` privacy, presentation, history identity).
+  - `internal/catalog`: video/channel records (upsert, freshness, presentation, history identity).
   - `internal/media`: HLS proxy (manifest cache, playlist rewrite, resource type whitelist).
   - `internal/sources`: connected sessions (encrypted cookies) and per-account source activation.
-  - `internal/companion`: browser companion pairing, device tokens and the YouTube subscriptions/history sync.
   - `internal/accounts`, `subscriptions`, `feed`, `search`, `stats`, `comments`, `live`, `chat`: features.
   - `internal/jobs`: background queues and workers (catalog sync, metadata and profile backfills).
   - `internal/series`: series inference and storage; `series/ocr` is compiled only with `-tags ocr`.

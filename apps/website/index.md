@@ -15,7 +15,7 @@ from an empty data directory.
 - **Watch live streams** with a LIVE badge, a jump-to-live button and the Twitch chat next to the video.
 - **Search** the platforms you enabled, or paste a video link.
 - **Binge series**: Viyu groups episodes of a YouTube or Twitch channel into series and plays the next one for you.
-- **Keep profiles** under one account, each with its own subscriptions, history, likes and colour.
+- **Keep profiles** under one account, each with its own subscriptions, history and likes, and sort channels into collections.
 - **Stay informed** with notifications of new videos and statistics about what you watch.
 - **Connect a YouTube or Twitch session** (optional) for personalised feeds. Read [Privacy and security](/guide/privacy)
   first.

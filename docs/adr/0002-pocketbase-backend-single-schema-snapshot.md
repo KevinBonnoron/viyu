@@ -17,7 +17,7 @@ schema change would only preserve history nobody needs.
 - The server is a Go program that embeds PocketBase (SQLite, auth, collection rules, realtime, dashboard) and adds its own
   routes (`/api/search`, `/api/stream/…` and the rest) next to PocketBase's. The web UI is embedded in the same binary and
   served from the same origin.
-- Per-user data is protected by PocketBase collection rules (`profile.user`, `owners`, `@request.auth.id`), not by ad-hoc
+- Per-user data is protected by PocketBase collection rules (`profile.user`, `@request.auth.id`), not by ad-hoc
   checks in each handler. Writes that need server logic go through custom routes or hooks.
 - The complete schema is one file, `apps/server/internal/migrations/schema.json`. An initial migration creates a fresh
   database from it; a sync migration named after the snapshot's hash (and a version of the sync code) brings an existing
@@ -26,6 +26,11 @@ schema change would only preserve history nobody needs.
 - A rename is not a sync operation (it would drop the old field's values): it needs the new field and a data copy in the
   same change, or a stable field id kept across the rename. Backups are the operator's responsibility
   ([ADR 0001](0001-pocketbase-field-order.md) keeps the snapshot readable).
+- A change that must move data between records (profiles folded into collections of one profile, see
+  `migrations/profiles_to_collections.go`) is a Go step of the sync, run between the import of the snapshot (new tables and
+  fields exist, removed fields are still stored) and the drop of the fields the snapshot no longer has. It guards itself on
+  the presence of the removed field, which the drop deletes in the same transaction, so it runs once per database and a
+  database created from the snapshot is never touched. Once every installation went through it, delete the step.
 
 ## Consequences
 

@@ -1,6 +1,7 @@
 # ADR 0008: YouTube subscriptions and history arrive through a browser companion
 
-- Status: accepted
+- Status: abandoned. The companion was removed: the server no longer has `companion_devices`, the `/api/companion/*` routes
+  or a subscription origin; subscriptions it had created stay as ordinary subscriptions.
 - Scope: `companion_devices` collection, `subscriptions.synced`, `/api/companion/*` routes
 
 ## Context
