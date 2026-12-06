@@ -68,6 +68,7 @@ type Proxy struct {
 
 	manifests *cache.TTL[Key, *entry]
 	lookups   *cache.Flight[Key, *entry]
+	tokens    resourceTokens
 }
 
 func New(opts Options) *Proxy {
@@ -116,7 +117,7 @@ func (p *Proxy) remember(key Key, m platform.Manifest) *entry {
 		p.manifests.Touch(key, manifestLife)
 		return current
 	}
-	fresh := newEntry(m, p.maxResources)
+	fresh := newEntry(m, p.maxResources, &p.tokens, scopeOf(key))
 	if ok {
 		fresh.resources = current.resources
 	}
@@ -175,7 +176,7 @@ func (p *Proxy) refresh(ctx context.Context, key Key, source string, stale *entr
 		if err != nil {
 			return nil, err
 		}
-		fresh := newEntry(manifest, p.maxResources)
+		fresh := newEntry(manifest, p.maxResources, &p.tokens, scopeOf(key))
 		if stale != nil {
 			fresh.resources = stale.resources
 		}
@@ -214,16 +215,26 @@ func (p *Proxy) ServeManifest(w http.ResponseWriter, r *http.Request, key Key, s
 	return p.proxy(w, r, key, found, found.manifest.URL, "", true, source)
 }
 
+// ServeResource answers a variant playlist, segment or other resource a rewritten playlist pointed at. A
+// manifest that left memory (idle for long, evicted) is looked up again for a resource whose token this process
+// sealed; an address it cannot name (another process sealed it, or it sits in a playlist known only by its
+// address) is expired, which tells the client to start the stream over.
 func (p *Proxy) ServeResource(w http.ResponseWriter, r *http.Request, key Key, resourceID, source string) error {
 	harden(w)
 	found := p.live(key)
-	var item resource
-	var ok bool
-	if found != nil {
-		item, ok = found.resource(resourceID)
+	if found == nil {
+		token, ok := p.tokens.openIn(scopeOf(key), resourceID)
+		if !ok || (token.Parent != "" && token.ParentSemantic == "") {
+			return errResourceExpired()
+		}
+		var err error
+		if found, err = p.manifest(r.Context(), key, source); err != nil {
+			return err
+		}
 	}
+	item, ok := found.resource(resourceID)
 	if !ok {
-		return apierr.New(http.StatusNotFound, apierr.CodeResourceExpired, "Media resource expired.")
+		return errResourceExpired()
 	}
 	remote := item.url
 	if found.expired(p.now()) || (item.generation != nil && item.generation != found.generation) {
@@ -234,6 +245,10 @@ func (p *Proxy) ServeResource(w http.ResponseWriter, r *http.Request, key Key, r
 		}
 	}
 	return p.proxy(w, r, key, found, remote, resourceID, false, source)
+}
+
+func errResourceExpired() error {
+	return apierr.New(http.StatusNotFound, apierr.CodeResourceExpired, "Media resource expired.")
 }
 
 func (p *Proxy) proxy(w http.ResponseWriter, r *http.Request, key Key, found *entry, remote, resourceID string, playlist bool, source string) error {
@@ -650,6 +665,14 @@ func (p *Proxy) rewriteAt(key Key, found *entry, base *url.URL, data []byte, sou
 	var result strings.Builder
 	result.Grow(len(data))
 	var resourceErr error
+	// A variant named by its attributes alone can be found again in a fresh master, so its resources carry the
+	// name and outlive the manifest. Only a variant listed in the master itself qualifies.
+	parentSemantic := ""
+	if parent != "" {
+		if item, ok := found.resources.get(parent); ok && item.parent == "" {
+			parentSemantic = item.semantic
+		}
+	}
 	address := func(raw, semantic string, retained bool) string {
 		parsed, err := url.Parse(raw)
 		if err != nil {
@@ -668,8 +691,8 @@ func (p *Proxy) rewriteAt(key Key, found *entry, base *url.URL, data []byte, sou
 			id = hex.EncodeToString(digest[:16])
 			found.resources.rememberChild(id, remote, parent, semantic, found.generation, true)
 		} else {
-			id, err = found.resources.tokens.seal(resourceToken{
-				URL: remote, Parent: parent, Semantic: semantic, Generation: found.generation.id,
+			id, err = found.tokens.seal(resourceToken{
+				URL: remote, Parent: parent, ParentSemantic: parentSemantic, Semantic: semantic, Scope: found.scope, Generation: found.generation.id,
 			})
 			if errors.Is(err, errResourceTokenTooLarge) {
 				digest := sha256.Sum256([]byte(parent + "\x00" + semantic + "\x00" + remote))

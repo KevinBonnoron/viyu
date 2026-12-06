@@ -309,8 +309,10 @@ function VideoPlayer({
     deactivate();
   };
 
-  const retryStream = () => {
-    moveResumeTo(videoRef.current?.currentTime ?? 0);
+  // Makes the stream again from the server and carries on from where playback is: a retry, or the answer to a resource
+  // the server no longer serves. A live stream has no position to return to; it restarts at its live edge.
+  const restartStream = () => {
+    moveResumeTo(videoMeta?.live ? 0 : (videoRef.current?.currentTime ?? 0));
     startStream();
   };
 
@@ -335,6 +337,7 @@ function VideoPlayer({
     originalLanguage: videoMeta?.originalLanguage ?? '',
     resumeAt: resume.resumeAt,
     onFatal: mediaError,
+    onReload: restartStream,
   });
   const displayedQuality =
     quality === 'auto' || qualities.length === 0 ? 'auto' : String(qualities.find((height) => height <= Number(quality)) ?? qualities.at(-1));
@@ -615,7 +618,7 @@ function VideoPlayer({
                   <CircleAlert aria-hidden="true" className="mx-auto hidden size-9 text-white/70 sm:block" />
                   <h2 className="text-sm font-semibold sm:text-lg">{t('player.errorTitle')}</h2>
                   <p className="text-xs leading-relaxed text-white/70 sm:text-sm">{t(playerError)}</p>
-                  <Button size="sm" onClick={streamError ? retryStream : () => setMetaRetry((value) => value + 1)}>
+                  <Button size="sm" onClick={streamError ? restartStream : () => setMetaRetry((value) => value + 1)}>
                     <RotateCcw aria-hidden="true" className="size-4" />
                     {t(streamError ? 'player.retry' : 'player.retryDetails')}
                   </Button>
