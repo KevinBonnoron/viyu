@@ -230,11 +230,6 @@
           ]
         },
         {
-          "id": "date4020100032",
-          "name": "notifications_seen_at",
-          "type": "date"
-        },
-        {
           "id": "number4020100033",
           "min": 0,
           "name": "position",
@@ -268,6 +263,76 @@
       "createRule": "@request.auth.id = user",
       "updateRule": "@request.auth.id = user && (@request.body.user:isset = false || @request.body.user = @request.auth.id)",
       "deleteRule": "@request.auth.id = user"
+    },
+    {
+      "name": "collections",
+      "id": "pbc_4020100110",
+      "type": "base",
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "id": "text4020100111",
+          "max": 40,
+          "min": 1,
+          "name": "name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "id": "text4020100112",
+          "max": 32,
+          "name": "icon",
+          "pattern": "^[a-z0-9-]*$",
+          "type": "text"
+        },
+        {
+          "id": "number4020100114",
+          "min": 0,
+          "name": "position",
+          "onlyInt": true,
+          "type": "number"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "pbc_3414089001",
+          "id": "relation4020100115",
+          "maxSelect": 1,
+          "name": "profile",
+          "required": true,
+          "type": "relation"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "indexes": [
+        "CREATE INDEX idx_collections_profile ON collections (profile)",
+        "CREATE UNIQUE INDEX idx_unique_collection_profile_name ON collections (profile, name)"
+      ],
+      "listRule": "@request.auth.id = profile.user",
+      "viewRule": "@request.auth.id = profile.user",
+      "createRule": "@request.auth.id = profile.user",
+      "updateRule": "@request.auth.id = profile.user && @request.body.profile:changed = false",
+      "deleteRule": "@request.auth.id = profile.user"
     },
     {
       "name": "creators",
@@ -633,6 +698,18 @@
           "type": "bool"
         },
         {
+          "id": "date4020100154",
+          "name": "seen_at",
+          "type": "date"
+        },
+        {
+          "id": "select4020100155",
+          "maxSelect": 1,
+          "name": "notify",
+          "type": "select",
+          "values": ["all", "none", "live"]
+        },
+        {
           "cascadeDelete": true,
           "collectionId": "pbc_3414089001",
           "id": "relation2170006031",
@@ -659,6 +736,14 @@
           "type": "relation"
         },
         {
+          "cascadeDelete": false,
+          "collectionId": "pbc_4020100110",
+          "id": "relation4020100116",
+          "maxSelect": 100000,
+          "name": "collections",
+          "type": "relation"
+        },
+        {
           "name": "created",
           "type": "autodate",
           "onCreate": true
@@ -678,7 +763,7 @@
       "listRule": "@request.auth.id = profile.user",
       "viewRule": "@request.auth.id = profile.user",
       "createRule": null,
-      "updateRule": null,
+      "updateRule": "@request.auth.id = profile.user && @request.body.profile:changed = false && @request.body.channel:changed = false && @request.body.creator:changed = false && @request.body.ungrouped:changed = false && @request.body.seen_at:changed = false",
       "deleteRule": "@request.auth.id = profile.user"
     },
     {
@@ -1002,68 +1087,6 @@
       "createRule": "@request.auth.id = profile.user && @collection.profiles.id ?= @request.body.profile && @collection.profiles.user ?= @request.auth.id",
       "updateRule": "@request.auth.id = profile.user && (@request.body.profile:isset = false || (@collection.profiles.id ?= @request.body.profile && @collection.profiles.user ?= @request.auth.id))",
       "deleteRule": "@request.auth.id = profile.user"
-    },
-    {
-      "name": "notification_seen",
-      "id": "pbc_4020100070",
-      "type": "base",
-      "fields": [
-        {
-          "autogeneratePattern": "[a-z0-9]{15}",
-          "id": "text3208210256",
-          "max": 15,
-          "min": 15,
-          "name": "id",
-          "pattern": "^[a-z0-9]+$",
-          "primaryKey": true,
-          "required": true,
-          "system": true,
-          "type": "text"
-        },
-        {
-          "id": "date4020100071",
-          "name": "seen_at",
-          "required": true,
-          "type": "date"
-        },
-        {
-          "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation4020100072",
-          "maxSelect": 1,
-          "name": "profile",
-          "required": true,
-          "type": "relation"
-        },
-        {
-          "cascadeDelete": true,
-          "collectionId": "pbc_3009067695",
-          "id": "relation4020100073",
-          "maxSelect": 1,
-          "name": "channel",
-          "required": true,
-          "type": "relation"
-        },
-        {
-          "name": "created",
-          "type": "autodate",
-          "onCreate": true
-        },
-        {
-          "name": "updated",
-          "type": "autodate",
-          "onCreate": true,
-          "onUpdate": true
-        }
-      ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_notification_seen_profile_channel ON notification_seen (profile, channel)"
-      ],
-      "listRule": null,
-      "viewRule": null,
-      "createRule": null,
-      "updateRule": null,
-      "deleteRule": null
     },
     {
       "name": "source_activations",

@@ -5,6 +5,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
 )
@@ -26,8 +27,10 @@ type MoveResult struct {
 //
 // A creator whose members all move goes along with them. When only some of its members move, the moved ones
 // leave the group and the creator that remains on the source is pruned below two members as usual. Copying
-// follows the same rule with a new creator on the target. The notification markers, the series and the watch
-// history belong to the activity of a profile and stay where they are.
+// follows the same rule with a new creator on the target. The series and the watch history belong to the
+// activity of a profile and stay where they are. A moved row keeps its notification choice and its last look;
+// a copy has the same notification choice, seen when it is copied. A row that arrives on the target (moved or
+// copied) is in none of its collections, and a merged twin keeps its own.
 func (s *Service) Move(userID, fromID, toID string, subscriptionIDs []string, copying bool) (*MoveResult, error) {
 	from, err := s.OwnedProfile(userID, strings.TrimSpace(fromID))
 	if err != nil {
@@ -141,7 +144,11 @@ func (s *Service) Move(userID, fromID, toID string, subscriptionIDs []string, co
 				moved = core.NewRecord(collection)
 				moved.Set("channel", subscription.GetString("channel"))
 				moved.Set("ungrouped", subscription.GetBool("ungrouped"))
+				moved.Set("notify", subscription.GetString("notify"))
+				moved.Set("seen_at", types.NowDateTime())
 			}
+			// Collections belong to one profile.
+			moved.Set("collections", []string{})
 			moved.Set("profile", to.Id)
 			moved.Set("creator", creator)
 			if err := tx.Save(moved); err != nil {

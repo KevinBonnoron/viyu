@@ -166,6 +166,53 @@ func TestGroupingSubscriptionsCreatesOneStableCreatorAcrossTwoPlatforms(t *testi
 	}
 }
 
+func TestNamedGroupRenameAndDetachRoutes(t *testing.T) {
+	t.Parallel()
+	app, handler := libApp(t, libDownloaderFailing(t))
+	owner, stranger := testUser(t, app, "named-http@example.test"), testUser(t, app, "named-http-other@example.test")
+	profile := libProfile(t, app, owner, "Mine")
+	sibling := libProfile(t, app, owner, "Sibling")
+	token, otherToken := tokenOf(t, owner), tokenOf(t, stranger)
+	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("named"), "YouTube")
+	twitch := libSubscribe(t, app, profile, "twitch", "named-http", "Twitch")
+	group := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token,
+		map[string]any{"profile": profile.Id, "subscriptionIds": []string{youtube.Id, twitch.Id}, "name": "  Chosen  "}))
+	if len(group) != 2 || group[0].Creator == "" || group[0].Creator != group[1].Creator {
+		t.Fatalf("group response: %+v", group)
+	}
+	creator := group[0].Creator
+	stored, err := app.FindRecordById("creators", creator)
+	if err != nil || stored.GetString("name") != "Chosen" {
+		t.Fatalf("named creator: %v %v", stored, err)
+	}
+	renamed := libOK[struct {
+		ID      string `json:"id"`
+		Profile string `json:"profile"`
+		Name    string `json:"name"`
+	}](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", token,
+		map[string]any{"profile": profile.Id, "creator": creator, "name": "  Renamed  "}))
+	if renamed.ID != creator || renamed.Profile != profile.Id || renamed.Name != "Renamed" {
+		t.Fatalf("rename response: %+v", renamed)
+	}
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", token,
+		map[string]any{"profile": profile.Id, "creator": creator, "name": "  "}), http.StatusBadRequest, "INVALID_REQUEST")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", token,
+		map[string]any{"profile": sibling.Id, "creator": creator, "name": "No"}), http.StatusNotFound, "NOT_FOUND")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/detach", otherToken,
+		map[string]any{"profile": profile.Id, "subscription": youtube.Id}), http.StatusNotFound, "NOT_FOUND")
+	detached := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/detach", token,
+		map[string]any{"profile": profile.Id, "subscription": youtube.Id}))
+	if len(detached) != 2 || detached[0].ID != youtube.Id || detached[0].Creator != "" || !detached[0].Ungrouped ||
+		detached[1].ID != twitch.Id || detached[1].Creator != "" {
+		t.Fatalf("detach response: %+v", detached)
+	}
+	if _, err := app.FindRecordById("creators", creator); err == nil {
+		t.Fatal("the creator left with one member survived")
+	}
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/detach", token,
+		map[string]any{"profile": profile.Id, "subscription": youtube.Id}), http.StatusBadRequest, "INVALID_REQUEST")
+}
+
 func TestGroupingSubscriptionsReusesAnExistingCreatorAndRefusesWhatCannotBeLinked(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))

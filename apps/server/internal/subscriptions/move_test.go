@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -54,6 +55,41 @@ func TestMoveHandsSubscriptionsToAnotherProfileOfTheAccount(t *testing.T) {
 	}
 	if f.profileOf(t, first.Id) != to.Id || f.profileOf(t, second.Id) != to.Id || f.profileOf(t, stay.Id) != from.Id {
 		t.Fatal("only the named subscriptions move")
+	}
+}
+
+func TestMoveKeepsWhatTheSubscriptionCarriesAndACopyStartsSeen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	owner := f.user(t, "move-fields@example.test")
+	from, to := f.profile(t, owner, "From"), f.profile(t, owner, "To")
+	longAgo := time.Now().UTC().AddDate(0, -1, 0).Truncate(time.Millisecond)
+	copying := f.subscribe(t, from, alpha, "fields-a", "Alpha")
+	moving := f.subscribe(t, from, alpha, "fields-b", "Bravo")
+	for _, subscription := range []*core.Record{copying, moving} {
+		f.lookedAt(t, subscription, longAgo)
+		f.setNotify(t, subscription, NotifyLive)
+	}
+
+	before := time.Now().UTC().Add(-time.Second)
+	copied, err := f.service.Move(owner.Id, from.Id, to.Id, []string{copying.Id}, true)
+	if err != nil || len(copied.MovedIDs) != 1 {
+		t.Fatalf("copy: %+v %v", copied, err)
+	}
+	duplicate, err := f.app.FindRecordById(subscriptionsCollection, copied.MovedIDs[0])
+	if err != nil || duplicate.GetString("notify") != NotifyLive || duplicate.GetDateTime("seen_at").Time().Before(before) {
+		t.Fatalf("a copy keeps the notification choice and starts seen: %v %v", duplicate, err)
+	}
+	if source, err := f.app.FindRecordById(subscriptionsCollection, copying.Id); err != nil || source.GetString("seen_at") != stored(longAgo) {
+		t.Fatalf("a copy changed its source: %v %v", source, err)
+	}
+
+	if _, err := f.service.Move(owner.Id, from.Id, to.Id, []string{moving.Id}, false); err != nil {
+		t.Fatal(err)
+	}
+	moved, err := f.app.FindRecordById(subscriptionsCollection, moving.Id)
+	if err != nil || moved.GetString("notify") != NotifyLive || moved.GetString("seen_at") != stored(longAgo) {
+		t.Fatalf("a moved subscription keeps its notification choice and last look: %v %v", moved, err)
 	}
 }
 

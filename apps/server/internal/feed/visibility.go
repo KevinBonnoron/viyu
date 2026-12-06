@@ -44,9 +44,10 @@ func (s *Service) feedVisibility(userID, profileID string) (dbx.Expression, erro
 }
 
 // homeCandidates keeps the original bounded, unfiltered listing as discovery seeds, and separately reads
-// up to candidatesPerQuery eligible videos per batch. Hidden rows never consume that selection limit.
-func (s *Service) homeCandidates(ctx context.Context, userID, profileID string, visibility dbx.Expression) (seeds, candidates []platform.Video, err error) {
-	channels, err := s.subscriptionChannelIDs(ctx, userID, profileID)
+// up to candidatesPerQuery eligible videos per batch. Hidden rows never consume that selection limit. A
+// collectionID restricts both to the channels of that collection of the profile.
+func (s *Service) homeCandidates(ctx context.Context, userID, profileID, collectionID string, visibility dbx.Expression) (seeds, candidates []platform.Video, err error) {
+	channels, err := s.subscriptionChannelIDs(ctx, userID, profileID, collectionID)
 	if err != nil {
 		return nil, nil, err
 	}

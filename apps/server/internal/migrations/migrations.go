@@ -106,6 +106,8 @@ func syncSnapshot(app core.App) error {
 	if err != nil {
 		return err
 	}
+	// Read before anything is imported: the first import (the stage below included) creates the collections.
+	foldProfiles := !hasCollection(app, "collections")
 	if err := applyUsers(app, schema); err != nil {
 		return err
 	}
@@ -123,7 +125,7 @@ func syncSnapshot(app core.App) error {
 		definitions = append(definitions, definition)
 	}
 	if len(retyped) == 0 {
-		return importExact(app, definitions)
+		return importExact(app, definitions, foldProfiles)
 	}
 	// Stage: the old columns renamed aside and kept next to the snapshot's fields, so both exist at once.
 	// The collection's indexes are left out meanwhile (they may name a renamed column); the final import
@@ -186,16 +188,24 @@ func syncSnapshot(app core.App) error {
 			}
 		}
 	}
-	return importExact(app, definitions)
+	return importExact(app, definitions, foldProfiles)
 }
 
 // importExact imports the snapshot, runs the data migrations, then drops the stored fields the snapshot does
 // not define: PocketBase's import keeps fields that are missing from a definition, so without this a removed
 // field would stay forever. The data migrations run in between because they need both the new tables and the
 // old fields and tables.
-func importExact(app core.App, definitions []map[string]any) error {
+func importExact(app core.App, definitions []map[string]any, foldProfiles bool) error {
 	if err := app.ImportCollections(definitions, false); err != nil {
 		return err
+	}
+	if err := reshapeSubscriptions(app); err != nil {
+		return fmt.Errorf("reshape the subscriptions: %w", err)
+	}
+	if foldProfiles {
+		if err := migrateProfilesToCollections(app); err != nil {
+			return fmt.Errorf("merge the profiles into collections: %w", err)
+		}
 	}
 	if err := migrateChannelCatalogs(app); err != nil {
 		return fmt.Errorf("move the channel catalogs: %w", err)
@@ -231,6 +241,11 @@ func importExact(app core.App, definitions []map[string]any) error {
 		}
 	}
 	return nil
+}
+
+func hasCollection(app core.App, name string) bool {
+	_, err := app.FindCollectionByNameOrId(name)
+	return err == nil
 }
 
 // legacySuffix names a column set aside while its field changes type.

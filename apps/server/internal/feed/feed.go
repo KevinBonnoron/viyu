@@ -62,8 +62,10 @@ func New(app core.App, store *catalog.Store, accounts *sources.Service, refreshe
 func failed(message string, cause error) *apierr.Error { return apierr.Internal(message, cause) }
 
 // Feed selects up to fifty relevant videos, interleaving channels rather than sorting by date.
-// Searches use public sessions, even for connected accounts. The caller has checked profile ownership.
-func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platform.Video, error) {
+// Searches use public sessions, even for connected accounts. The caller has checked profile ownership and,
+// when collectionID is set, that it is a collection of the profile; it restricts the subscription candidates
+// to that collection's channels, while discovery keeps using the signals of the whole profile.
+func (s *Service) Feed(ctx context.Context, userID, profileID, collectionID string) ([]platform.Video, error) {
 	const message = "Feed generation failed"
 	liked, err := s.likedVideos(profileID)
 	if err != nil {
@@ -74,7 +76,7 @@ func (s *Service) Feed(ctx context.Context, userID, profileID string) ([]platfor
 	if err != nil {
 		return nil, failed(message, err)
 	}
-	seeds, candidates, err := s.homeCandidates(ctx, userID, profileID, visibility)
+	seeds, candidates, err := s.homeCandidates(ctx, userID, profileID, collectionID, visibility)
 	if err != nil {
 		return nil, s.gatherError(ctx, err, message)
 	}
@@ -290,19 +292,19 @@ type recommendationExclusions struct {
 }
 
 func (s *Service) subscriptionCandidates(ctx context.Context, userID, profileID string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
-	ids, err := s.subscriptionChannelIDs(ctx, userID, profileID)
+	ids, err := s.subscriptionChannelIDs(ctx, userID, profileID, "")
 	if err != nil {
 		return nil, err
 	}
 	return s.cachedVideos(ids, published, exclusions)
 }
 
-func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, profileID string) ([]string, error) {
+func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, profileID, collectionID string) ([]string, error) {
 	active, err := s.accounts.Activations(userID)
 	if err != nil {
 		return nil, err
 	}
-	channels, err := s.subscribedChannels(profileID, active)
+	channels, err := s.subscribedChannels(profileID, collectionID, active)
 	if err != nil {
 		return nil, err
 	}
@@ -361,9 +363,14 @@ func (s *Service) anchorChannelCandidates(userID, channelRecordID string, publis
 }
 
 // subscribedChannels loads the channels the profile subscribes to, with IN queries, keeping those of the
-// platforms the account uses.
-func (s *Service) subscribedChannels(profileID string, active map[string]bool) ([]*core.Record, error) {
-	subscriptions, err := s.app.FindRecordsByFilter("subscriptions", "profile = {:profile}", "", 0, 0, dbx.Params{"profile": profileID})
+// platforms the account uses and, when collectionID is set, those of the subscriptions in that collection.
+func (s *Service) subscribedChannels(profileID, collectionID string, active map[string]bool) ([]*core.Record, error) {
+	filter, params := "profile = {:profile}", dbx.Params{"profile": profileID}
+	if collectionID != "" {
+		filter += " && collections.id ?= {:collection}"
+		params["collection"] = collectionID
+	}
+	subscriptions, err := s.app.FindRecordsByFilter("subscriptions", filter, "", 0, 0, params)
 	if err != nil {
 		return nil, err
 	}

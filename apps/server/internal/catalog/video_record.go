@@ -20,7 +20,9 @@ type Metadata struct {
 	DislikeCount      *float64 `json:"dislike_count"`
 	// Live marks a video stored while it was a stream in progress: its details are only true right now, so
 	// they are fetched again. Never shown: whether a channel is live is what the live lookup says.
-	Live bool `json:"live,omitempty"`
+	Live          bool   `json:"live,omitempty"`
+	LiveSessionID string `json:"live_session_id,omitempty"`
+	LiveStartedAt string `json:"live_started_at,omitempty"`
 }
 
 const StreamFilter = "metadata.live = true"
@@ -53,6 +55,7 @@ func ExpireMetadata(r *core.Record) {
 func EndStream(r *core.Record) {
 	m := MetadataOf(r)
 	m.Live = false
+	m.LiveSessionID, m.LiveStartedAt = "", ""
 	m.MetadataExpiresAt = ""
 	SetMetadata(r, m)
 }

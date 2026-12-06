@@ -27,7 +27,8 @@ schema change would only preserve history nobody needs.
   same change, or a stable field id kept across the rename. Backups are the operator's responsibility
   ([ADR 0001](0001-pocketbase-field-order.md) keeps the snapshot readable).
 - A change that must move data between records (the channel catalogs folded into `videos.delisted_at`, `playlists` and
-  `jobs`, see `migrations/channel_catalogs.go`) is a Go step of the sync, run between the import of the snapshot (new tables
+  `jobs`, see `migrations/channel_catalogs.go`; the profiles of an account merged into its first one as collections, see
+  `migrations/profiles_to_collections.go`) is a Go step of the sync, run between the import of the snapshot (new tables
   and fields exist, removed fields are still stored) and the drop of the fields the snapshot no longer has. It guards itself
   on the presence of the removed field or collection, which the drop deletes in the same transaction, so it runs once per
   database and a database created from the snapshot is never touched. Once every installation went through it, delete the

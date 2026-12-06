@@ -71,7 +71,7 @@ func sync(t *testing.T, app core.App) {
 
 func legacyApp(t *testing.T) core.App {
 	t.Helper()
-	app := freshApp(t)
+	app := previousApp(t)
 	users := collection(t, app, "users")
 	for _, name := range []string{"playlists", "jobs"} {
 		if err := app.Delete(collection(t, app, name)); err != nil {
