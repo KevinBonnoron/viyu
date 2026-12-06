@@ -1,6 +1,7 @@
 # Library
 
-Everything here is **per profile**: switching profile changes your subscriptions, history, likes, feed and statistics.
+Everything here belongs to **your account**: your subscriptions, history, likes, feed and statistics follow you across
+devices and are never mixed with another account's.
 
 ## Feed
 
@@ -11,19 +12,19 @@ and a retry on failure. Videos you marked **Not interested** are hidden from the
 player, but not from search or history. Collection chips limit the feed's subscribed channels to the selected collection.
 Discovery can still suggest videos from other channels. Connected-source feeds are left out while a collection is selected.
 
-Unfinished videos show the active profile's saved playback progress on their thumbnail in **Feed** and **Subscriptions**, as
+Unfinished videos show your saved playback progress on their thumbnail in **Feed** and **Subscriptions**, as
 in **History**. Live streams do not show a resume bar.
 
-Above the local feed, **Continue watching** lists the videos the profile started and did not finish, the last one played
+Above the local feed, **Continue watching** lists the videos you started and did not finish, the last one played
 first, up to twelve.
 A video leaves the row when a saved checkpoint reaches 90 % of its duration (including after seeking there), when its
 accumulated watch time reaches 90 %, or when it is marked **Watched** or **Not interested**.
 The shelf is hidden when there is nothing to resume. A video shown there is not repeated in the list below it.
 History loads in batches until twelve eligible videos are found or it is exhausted. Disabled platforms, videos marked
 **Not interested**, and subscriber-only videos when **Hide subscriber-only videos** is enabled do not occupy those twelve
-slots. The row also works for a profile with only watch history, without likes, subscriptions or connected sources.
+slots. The row also works for an account with only watch history, without likes, subscriptions or connected sources.
 The row waits for display settings before showing cards; if settings cannot be loaded, it uses the normal defaults
-instead of staying in a loading state. If loading fails, **Retry** retries the failed profile, reaction queries or history
+instead of staying in a loading state. If loading fails, **Retry** retries the failed reaction queries or history
 page without discarding unrelated loaded data. Existing cards keep their current progress and order while reactions load,
 and a known **Not interested** reaction removes a card immediately.
 Only the local **All** feed skips pages whose remaining cards are hidden; connected-source feeds keep their scroll-based
@@ -66,7 +67,7 @@ Either shortcut switches to its mode; pressing the shortcut for the current mode
 The command shortcut uses Alt (Option on Mac) instead, without changing the quick-search shortcut.
 
 Commands open the feed, subscriptions, series, history, likes, statistics, sources and settings sections.
-They also switch profiles, set the light/dark/system theme or interface language, toggle private playback, collapse
+They also set the light/dark/system theme or interface language, toggle private playback, collapse
 or expand the sidebar, and log out. Administration entries appear only for administrators.
 Typing filters translated action names and their categories, ignoring case and accents; it never starts a content
 search or runs an action on its own. Use `↑` / `↓` to select, `Enter` to run, and `Esc` or the backdrop to close.
@@ -78,7 +79,7 @@ The palette does not open over another modal form or confirmation.
 each collection with its count of new videos, **Unclassified**) narrow the avatars, the timeline and the series tab to one
 collection; the last chip, **Organize**, opens the collections screen (**Create collections** while there are none). Channel
 avatars toggle a filter; selecting a channel narrows the timeline and the search field filters titles
-and creators. The sidebar counts the profile's subscriptions.
+and creators. The sidebar counts your subscriptions.
 
 - The server refreshes the channels you follow in the background, once an hour when they went stale; cached videos show
   immediately and new ones appear as they are stored.
@@ -94,7 +95,7 @@ and creators. The sidebar counts the profile's subscriptions.
 - **Same creator on several platforms**: Viyu links matching channels automatically, and the filter shows one creator with
   platform badges. Selecting a creator shows a bar to rename it or **Separate** its channels; selecting a lone channel
   offers **Group with…** a channel of another platform. Suggested duplicate groups appear above the timeline.
-- **Collections** sort the channels of a profile by theme. A channel can be in several collections (a creator doing two
+- **Collections** sort your channels by theme. A channel can be in several collections (a creator doing two
   different things), or in none: **Unclassified** collects channels you subscribed to but did not file yet.
   A creator group is always filed as a whole.
 - **Filing a channel**: on a channel page, the **Collections** button next to **Subscribed** shows where the channel is
@@ -136,7 +137,7 @@ Playlists tabs of a channel page fill in as the listing and the analysis finish.
 ## History and likes
 
 **History** lists what you watched, most recent first, with a progress bar from your resume position. The card menu has
-**Remove from history** and **Mark as watched/unwatched**, and **Clear all** empties the profile's history (and its resume
+**Remove from history** and **Mark as watched/unwatched**, and **Clear all** empties your history (and its resume
 positions) after confirmation. **Likes** lists the videos you liked. Likes, dislikes and **Not interested** stay in Viyu and
 are not sent to the platforms; with a connected YouTube source, only the _watched_ mark is.
 
@@ -150,6 +151,6 @@ channel of a collection at once.
 
 ## Statistics
 
-**Stats** shows what the active profile watched: total watch time and distinct videos, the most watched tags, categories and
+**Stats** shows what your account watched: total watch time and distinct videos, the most watched tags, categories and
 channels, a month-by-month chart and the split between platforms, for all time, 30 days, 90 days or a year. Time is taken
 from your Viyu history; platforms you turned off are left out.

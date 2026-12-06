@@ -31,4 +31,4 @@ avatar arrives, a background job adds videos) and consistent optimistic writes f
 - Infinite scroll means totals are only exact once every page is loaded; the subscriptions timeline, for example, shows its
   count only then.
 - Optimistic writes roll back when the server refuses them, so server rules and client queries must agree on the key of a
-  row (history rows are identified by profile and video).
+  row (history rows are identified by video within the account).
