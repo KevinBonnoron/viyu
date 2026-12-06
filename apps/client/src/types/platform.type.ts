@@ -18,7 +18,7 @@ export interface VideoResult {
   channelId: string;
   channelName: string;
   channelThumbnail: string;
-  creators?: string[];
+  credits?: string[];
   thumbnail: string;
   thumbnails?: string[];
   duration: number;

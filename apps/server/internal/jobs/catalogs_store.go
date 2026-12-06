@@ -1,293 +1,361 @@
 package jobs
 
 import (
-	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"slices"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/logging"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// Public catalogs are persisted in two collections: channel_catalogs (one row per channel: its status, the
-// time it completed, the generation being written) and channel_catalog_entries (one row per video of a
-// catalog, tagged with the generation that last saw it). A synchronization writes the new generation next to
-// the old one and drops the entries of every other generation in the very transaction that marks the
-// catalog complete: a catalog is never smaller than its last complete listing while it loads, and a video
-// row deleted from the cache cannot make a complete catalog look shorter without the catalog noticing.
+// The public catalog of a channel is its videos: those of the channel that no complete listing has found
+// missing (videos.delisted_at empty). A public listing clears delisted_at of every video it stores, and only when it
+// completes does it mark the videos it did not see, in the very transaction that dates it
+// (channels.synced.listing_at), replaces the channel's playlists and completes its job: a catalog never
+// shrinks while it loads, and an interrupted listing changes nothing but what it added. The state of the
+// listing itself (status, attempts, next attempt, failure code) is the row of the channel in jobs.
 
 const (
-	catalogsCollection = "channel_catalogs"
-	entriesCollection  = "channel_catalog_entries"
+	jobsCollection      = "jobs"
+	playlistsCollection = "playlists"
+	listingKind         = "channel_listing"
+	idBatch             = 500
 )
 
-// row returns the stored catalog of a public key, nil when there is none. app is the application or a
-// transaction.
-func (c *Catalogs) row(app core.App, key CatalogKey) (*core.Record, error) {
-	row, err := app.FindFirstRecordByFilter(catalogsCollection, "platform = {:platform} && platform_id = {:id}", dbx.Params{"platform": key.Platform, "id": key.ChannelID})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	return row, err
+const (
+	jobPending  = "pending"
+	jobRunning  = "running"
+	jobComplete = "complete"
+	jobFailed   = "failed"
+)
+
+type listingPayload struct {
+	Platform  string `json:"platform"`
+	ChannelID string `json:"channelId"`
 }
 
-// rowOrNew is row, or a new record that carries the identity.
-func (c *Catalogs) rowOrNew(app core.App, key CatalogKey) (*core.Record, error) {
-	row, err := c.row(app, key)
-	if err != nil || row != nil {
-		return row, err
-	}
-	collection, err := app.FindCollectionByNameOrId(catalogsCollection)
-	if err != nil {
-		return nil, err
-	}
-	row = core.NewRecord(collection)
-	row.Set("platform", key.Platform)
-	row.Set("platform_id", key.ChannelID)
-	return row, nil
+func catalogVideos(app core.App, channelID string) *dbx.SelectQuery {
+	return app.RecordQuery("videos").AndWhere(dbx.HashExp{"videos.channel": channelID, "videos.delisted_at": ""})
 }
 
-// storedStatus is what a stored row says: complete only while it is current, and pending for everything
-// else (no row, a synchronization that was running when the process stopped, one that failed and has to be
-// tried again, a complete catalog that grew old). A failure is never reported as such: whether it is final
-// is known only to the process that saw it (see statusOf).
-func (c *Catalogs) storedStatus(row *core.Record) Status {
-	if row == nil {
-		return Pending
+func listingAt(channel *core.Record) time.Time {
+	if channel == nil {
+		return time.Time{}
 	}
-	switch Status(row.GetString("status")) {
-	case Complete:
-		if completed := row.GetDateTime("completed_at").Time(); !completed.IsZero() && c.opts.Now().Sub(completed) < c.opts.PublicLifetime {
-			return Complete
-		}
+	return catalog.SyncedOf(channel).ListingAt.Time()
+}
+
+// storedStatus is what the channel says of its catalog: complete only while its last listing is current,
+// pending for everything else (never listed, listed too long ago). Whether a failure is final is known only
+// to the process that saw it (see statusOf).
+func (c *Catalogs) storedStatus(channel *core.Record) Status {
+	if at := listingAt(channel); !at.IsZero() && c.opts.Now().Sub(at) < c.opts.PublicLifetime {
+		return Complete
 	}
 	return Pending
 }
 
 // statusOf is the status of a public catalog: the job that is working on it (a failed job waiting for its
 // next attempt included), a failure that is final (Failed: nothing will change), or else what is stored.
-func (c *Catalogs) statusOf(key CatalogKey, row *core.Record) Status {
+func (c *Catalogs) statusOf(key CatalogKey, channel *core.Record) Status {
 	if entry, ok := c.queue.Get(key); ok && (!entry.Status.Terminal() || entry.Status == Failed) {
 		return entry.Status
 	}
-	return c.storedStatus(row)
+	return c.storedStatus(channel)
 }
 
-// reported is the status of a catalog as clients are told: a failure that is final is not an error they
-// can act on, so the catalog counts as settled with what it holds.
-func reported(status Status) Status {
-	if status == Failed {
-		return Complete
+func (c *Catalogs) findChannel(app core.App, key CatalogKey) (*core.Record, error) {
+	channel, err := c.store.In(app).FindChannel(key.Platform, key.ChannelID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
 	}
-	return status
+	return channel, err
 }
 
-// ensurePublic starts the synchronization of a public catalog unless it is current; false means the queue
-// refused it.
-func (c *Catalogs) ensurePublic(key CatalogKey, retry bool) (admitted bool) {
+func (c *Catalogs) ensurePublic(key CatalogKey, retry bool) (channel *core.Record, admitted bool) {
+	c.ensureMu.Lock()
+	defer c.ensureMu.Unlock()
+	channel, err := c.findChannel(c.app, key)
+	if err == nil && channel == nil {
+		if stub, ensureErr := c.store.EnsureChannel(key.Platform, key.ChannelID); ensureErr == nil {
+			channel = stub
+		} else {
+			err = ensureErr
+		}
+	}
+	if err != nil {
+		logging.Of(c.app).Warn("Failed to read a channel catalog", "platform", key.Platform, "error", err)
+		return nil, true
+	}
+	if channel == nil {
+		return nil, true
+	}
 	if entry, ok := c.queue.Get(key); ok {
 		switch {
 		case !entry.Status.Terminal():
-			return true
+			return channel, true
 		case entry.Status == Failed && !retry:
 			// It failed for good: asking again would fail again.
-			return true
+			return channel, true
 		}
 	}
-	row, err := c.row(c.app, key)
-	if err != nil {
-		logging.Of(c.app).Warn("Failed to read a channel catalog", "platform", key.Platform, "error", err)
-		return true
+	if c.storedStatus(channel) == Complete {
+		return channel, true
 	}
-	if c.storedStatus(row) == Complete {
-		return true
-	}
+	c.record(c.markQueued(channel.Id, key))
 	_, admission := c.queue.Restart(key, key)
-	return admission != Refused
+	return channel, admission != Refused
 }
 
-// Stored reads a public catalog as it is stored, without starting anything: the videos loaded so far, with
-// the stored status (or the live one while a job works on it). A channel that has no catalog yet answers
-// pending with no videos.
-func (c *Catalogs) Stored(platformID, channelID string) (Catalog, error) {
-	key, _, err := c.resolve(CatalogKey{Platform: platformID, ChannelID: channelID})
-	if err != nil {
-		return Catalog{}, err
-	}
-	row, err := c.row(c.app, key)
-	if err != nil {
-		return Catalog{}, err
-	}
-	records, err := c.records(row)
-	if err != nil {
-		return Catalog{}, err
-	}
-	videos := c.store.VideosOf(records)
-	return Catalog{Channel: c.channelOf(key, row), Videos: videos, Sync: Sync{Status: reported(c.statusOf(key, row)), Loaded: len(videos)}}, nil
-}
-
-// records lists the stored videos of a catalog, newest first, as the stored rows are (their metadata is
-// whatever the cache knows). A video an account owns privately is never part of a public catalog.
-func (c *Catalogs) records(row *core.Record) ([]*core.Record, error) {
-	if row == nil {
-		return []*core.Record{}, nil
-	}
+func (c *Catalogs) records(channelID string) ([]*core.Record, error) {
 	records := []*core.Record{}
-	err := c.app.RecordQuery("videos").
-		InnerJoin(entriesCollection, dbx.NewExp("[[channel_catalog_entries.video]] = [[videos.id]]")).
-		AndWhere(dbx.HashExp{"channel_catalog_entries.catalog": row.Id}).
-		OrderBy("videos.published DESC", "videos.platform_id").
-		All(&records)
-	if err != nil {
-		return nil, err
-	}
-	return slices.DeleteFunc(records, func(r *core.Record) bool { return !catalog.VisibleTo(r, "") }), nil
+	err := catalogVideos(c.app, channelID).OrderBy("videos.published DESC", "videos.platform_id").All(&records)
+	return records, err
 }
 
-// channelOf presents the channel of a catalog: the one the last synchronization listed, else the stored
-// channel of the key; nil when there is none or it is a stub.
-func (c *Catalogs) channelOf(key CatalogKey, row *core.Record) *platform.Channel {
-	var record *core.Record
-	if row != nil && row.GetString("channel") != "" {
-		record, _ = c.store.Channel(row.GetString("channel"))
+func (c *Catalogs) record(err error) {
+	if err != nil {
+		logging.Of(c.app).Warn("Failed to store the state of a channel listing", "error", err)
 	}
-	if record == nil {
-		record, _ = c.store.FindChannel(key.Platform, key.ChannelID)
-	}
-	if record == nil || !catalog.VisibleTo(record, key.UserID) {
-		return nil
-	}
-	return catalog.ChannelOf(record)
 }
 
-// begin starts a generation: the channel the listing described is stored, and the catalog row points at it
-// and says it is running.
-func (c *Catalogs) begin(key CatalogKey, info *platform.Channel) (catalogID, generation string, err error) {
-	generation, err = randomID()
-	if err != nil {
-		return "", "", err
-	}
-	err = c.app.RunInTransaction(func(tx core.App) error {
-		if err := c.store.In(tx).StoreChannelListing(info, ""); err != nil {
-			return err
-		}
-		row, err := c.rowOrNew(tx, key)
+func (c *Catalogs) saveJob(app core.App, channelID string, key CatalogKey, edit func(job *core.Record)) error {
+	return app.RunInTransaction(func(tx core.App) error {
+		var found []*core.Record
+		err := tx.RecordQuery(jobsCollection).AndWhere(dbx.HashExp{"kind": listingKind, "key": channelID}).Limit(1).All(&found)
 		if err != nil {
 			return err
 		}
-		row.Set("channel", info.RecordID)
-		row.Set("status", string(Running))
-		row.Set("task_generation", generation)
-		if err := tx.Save(row); err != nil {
-			return err
+		var job *core.Record
+		if len(found) > 0 {
+			job = found[0]
+		} else {
+			collection, err := tx.FindCollectionByNameOrId(jobsCollection)
+			if err != nil {
+				return err
+			}
+			job = core.NewRecord(collection)
+			job.Set("kind", listingKind)
+			job.Set("key", channelID)
+			job.Set("payload", listingPayload{Platform: key.Platform, ChannelID: key.ChannelID})
 		}
-		catalogID = row.Id
-		return nil
-	})
-	return catalogID, generation, err
-}
-
-func randomID() (string, error) {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(raw[:]), nil
-}
-
-// setStatus stores the status of a public catalog.
-func (c *Catalogs) setStatus(key CatalogKey, status Status) error {
-	return c.app.RunInTransaction(func(tx core.App) error {
-		row, err := c.rowOrNew(tx, key)
-		if err != nil {
-			return err
-		}
-		row.Set("status", string(status))
-		return tx.Save(row)
+		edit(job)
+		return tx.Save(job)
 	})
 }
 
-// writeBatch stores a batch of videos and puts them in the catalog under the generation, all in one
-// transaction. The videos get their record ids.
-func (c *Catalogs) writeBatch(catalogID, generation string, batch []platform.Video, observation catalog.ListingObservation) error {
-	return c.app.RunInTransaction(func(tx core.App) error {
-		if err := c.store.In(tx).StoreListing(batch, "", observation); err != nil {
-			return err
-		}
-		return writeEntries(tx, catalogID, generation, batch)
+func (c *Catalogs) markQueued(channelID string, key CatalogKey) error {
+	return c.saveJob(c.app, channelID, key, func(job *core.Record) {
+		job.Set("status", jobPending)
+		job.Set("attempts", 0)
+		job.Set("run_after", "")
+		job.Set("started_at", "")
+		job.Set("finished_at", "")
+		job.Set("error", "")
 	})
 }
 
-// writeEntries makes the catalog hold the stored videos of batch under the generation: the entries that
-// exist are renewed and the others created, found with one query.
-func writeEntries(tx core.App, catalogID, generation string, batch []platform.Video) error {
-	videoIDs := make([]any, 0, len(batch))
-	for _, v := range batch {
-		videoIDs = append(videoIDs, v.RecordID)
-	}
-	var existing []*core.Record
-	if err := tx.RecordQuery(entriesCollection).AndWhere(dbx.HashExp{"catalog": catalogID}).AndWhere(dbx.In("video", videoIDs...)).All(&existing); err != nil {
+func (c *Catalogs) markRunning(channelID string, key CatalogKey) error {
+	return c.saveJob(c.app, channelID, key, func(job *core.Record) {
+		job.Set("status", jobRunning)
+		job.Set("attempts", job.GetInt("attempts")+1)
+		job.Set("run_after", "")
+		job.Set("started_at", c.opts.Now())
+		job.Set("finished_at", "")
+	})
+}
+
+func (c *Catalogs) markRetry(key CatalogKey, retryAt time.Time, code string) error {
+	return c.markJob(key, func(job *core.Record) {
+		job.Set("status", jobPending)
+		job.Set("run_after", retryAt)
+		job.Set("error", code)
+	})
+}
+
+func (c *Catalogs) markFailed(key CatalogKey, code string) error {
+	return c.markJob(key, func(job *core.Record) {
+		job.Set("status", jobFailed)
+		job.Set("run_after", "")
+		job.Set("finished_at", c.opts.Now())
+		job.Set("error", code)
+	})
+}
+
+func (c *Catalogs) markJob(key CatalogKey, edit func(job *core.Record)) error {
+	channel, err := c.findChannel(c.app, key)
+	if err != nil || channel == nil {
 		return err
 	}
-	entries := make(map[string]*core.Record, len(existing))
-	for _, entry := range existing {
-		entries[entry.GetString("video")] = entry
-	}
-	collection, err := tx.FindCollectionByNameOrId(entriesCollection)
-	if err != nil {
+	return c.saveJob(c.app, channel.Id, key, edit)
+}
+
+func (c *Catalogs) Resume() error {
+	var rows []*core.Record
+	if err := c.app.RecordQuery(jobsCollection).AndWhere(dbx.HashExp{"kind": listingKind, "status": jobRunning}).OrderBy("created", "id").All(&rows); err != nil {
 		return err
 	}
-	for _, v := range batch {
-		entry := entries[v.RecordID]
-		switch {
-		case entry == nil:
-			entry = core.NewRecord(collection)
-			entry.Set("catalog", catalogID)
-			entry.Set("video", v.RecordID)
-		case entry.GetString("generation") == generation:
+	for _, row := range rows {
+		row.Set("status", jobPending)
+		if err := c.app.Save(row); err != nil {
+			return err
+		}
+		var payload listingPayload
+		if err := row.UnmarshalJSONField("payload", &payload); err != nil || payload.Platform == "" || payload.ChannelID == "" {
 			continue
 		}
-		entry.Set("generation", generation)
-		if err := tx.Save(entry); err != nil {
-			return err
-		}
-		entries[v.RecordID] = entry
+		key := CatalogKey{Platform: payload.Platform, ChannelID: payload.ChannelID}
+		c.queue.Restart(key, key)
 	}
 	return nil
 }
 
-// complete swaps the generations: the entries the listing did not see are dropped, the collections the
-// channel listed are kept with the catalog (nil leaves the stored ones as they are) and the catalog is marked
-// complete, in one transaction.
-func (c *Catalogs) complete(key CatalogKey, catalogID, generation string, collections []platform.Collection) error {
+func (c *Catalogs) begin(info *platform.Channel) (channelID string, err error) {
+	err = c.store.StoreChannel(info)
+	return info.RecordID, err
+}
+
+func (c *Catalogs) writeBatch(batch []platform.Video, seen map[string]string, observation catalog.ListingObservation) error {
 	return c.app.RunInTransaction(func(tx core.App) error {
-		if _, err := tx.DB().NewQuery("DELETE FROM channel_catalog_entries WHERE catalog = {:catalog} AND generation != {:generation}").Bind(dbx.Params{"catalog": catalogID, "generation": generation}).Execute(); err != nil {
+		if err := c.store.In(tx).StoreListing(batch, observation); err != nil {
 			return err
 		}
-		row, err := c.rowOrNew(tx, key)
-		if err != nil {
-			return err
+		ids := make([]any, 0, len(batch))
+		for _, v := range batch {
+			ids = append(ids, v.RecordID)
+			seen[v.ID] = v.RecordID
 		}
-		row.Set("status", string(Complete))
-		row.Set("completed_at", c.opts.Now())
-		if collections != nil {
-			row.Set("collections", collections)
+		for chunk := range slices.Chunk(ids, idBatch) {
+			_, err := tx.DB().Update("videos", dbx.Params{"delisted_at": ""}, dbx.And(dbx.In("id", chunk...), dbx.NewExp("[[delisted_at]] != ''"))).Execute()
+			if err != nil {
+				return err
+			}
 		}
-		return tx.Save(row)
+		return nil
 	})
 }
 
-// collectionsOf reads the collections the last complete synchronization of a catalog stored.
-func collectionsOf(row *core.Record) []platform.Collection {
-	var collections []platform.Collection
-	if err := row.UnmarshalJSONField("collections", &collections); err != nil {
-		return nil
+// complete ends a listing, in one transaction: the public videos of the channel it did not see are delisted
+// (seen maps native ids to record ids), the playlists the channel published replace the stored ones (nil
+// leaves them as they are), the listing is dated and its job completed.
+func (c *Catalogs) complete(key CatalogKey, channelID string, seen map[string]string, collections []platform.Collection) error {
+	now := c.opts.Now()
+	at, err := types.ParseDateTime(now)
+	if err != nil {
+		return err
 	}
-	return collections
+	return c.app.RunInTransaction(func(tx core.App) error {
+		if err := delist(tx, channelID, seen, at); err != nil {
+			return err
+		}
+		if collections != nil {
+			if err := replacePlaylists(tx, channelID, seen, collections); err != nil {
+				return err
+			}
+		}
+		channel, err := tx.FindRecordById("channels", channelID)
+		if err != nil {
+			return err
+		}
+		synced := catalog.SyncedOf(channel)
+		synced.ListingAt = at
+		catalog.SetSynced(channel, synced)
+		if err := tx.Save(channel); err != nil {
+			return err
+		}
+		return c.saveJob(tx, channelID, key, func(job *core.Record) {
+			job.Set("status", jobComplete)
+			job.Set("run_after", "")
+			job.Set("finished_at", now)
+			job.Set("error", "")
+		})
+	})
+}
+
+func delist(tx core.App, channelID string, seen map[string]string, at types.DateTime) error {
+	var held []string
+	if err := catalogVideos(tx, channelID).Select("videos.id").Column(&held); err != nil {
+		return err
+	}
+	listed := make(map[string]bool, len(seen))
+	for _, id := range seen {
+		listed[id] = true
+	}
+	var missing []any
+	for _, id := range held {
+		if !listed[id] {
+			missing = append(missing, id)
+		}
+	}
+	for chunk := range slices.Chunk(missing, idBatch) {
+		if _, err := tx.DB().Update("videos", dbx.Params{"delisted_at": at.String()}, dbx.And(dbx.In("id", chunk...), dbx.HashExp{"delisted_at": ""})).Execute(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// replacePlaylists makes the playlists of the channel the collections it published, in their order: a playlist
+// is found by its key, changed only when something differs, and the ones no longer listed are deleted. A video
+// of a collection that the listing did not store is left out of its playlist.
+func replacePlaylists(tx core.App, channelID string, seen map[string]string, collections []platform.Collection) error {
+	existing, err := tx.FindRecordsByFilter(playlistsCollection, "channel = {:channel}", "", 0, 0, dbx.Params{"channel": channelID})
+	if err != nil {
+		return err
+	}
+	byKey := make(map[string]*core.Record, len(existing))
+	for _, playlist := range existing {
+		byKey[playlist.GetString("platform_id")] = playlist
+	}
+	schema, err := tx.FindCollectionByNameOrId(playlistsCollection)
+	if err != nil {
+		return err
+	}
+	kept := map[string]bool{}
+	for _, collection := range collections {
+		key := collection.Key()
+		if kept[key] {
+			continue
+		}
+		playlist := byKey[key]
+		if playlist == nil {
+			playlist = core.NewRecord(schema)
+			playlist.Set("channel", channelID)
+			playlist.Set("platform_id", key)
+		}
+		videos := make([]string, 0, len(collection.VideoIDs))
+		for _, id := range collection.VideoIDs {
+			if record, ok := seen[id]; ok && !slices.Contains(videos, record) {
+				videos = append(videos, record)
+			}
+		}
+		position := len(kept)
+		kept[key] = true
+		if !playlist.IsNew() && playlist.GetString("name") == collection.Title && playlist.GetString("thumbnail") == collection.Thumbnail &&
+			playlist.GetInt("position") == position && slices.Equal(playlist.GetStringSlice("videos"), videos) {
+			continue
+		}
+		playlist.Set("name", collection.Title)
+		playlist.Set("thumbnail", collection.Thumbnail)
+		playlist.Set("position", position)
+		playlist.Set("videos", videos)
+		if err := tx.Save(playlist); err != nil {
+			return err
+		}
+	}
+	for key, playlist := range byKey {
+		if !kept[key] {
+			if err := tx.Delete(playlist); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

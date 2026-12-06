@@ -47,29 +47,29 @@ export function VideoInformation({
   const published = publicationInstant(video.published);
   const hasTime = !!published && hasPublicationTime(video.published);
   const date = published ? published.toLocaleDateString(language, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null;
-  const creators = useMemo(() => (video.creators ?? []).map((creator) => creator.trim()).filter(Boolean), [video.creators]);
-  const showCreators = creators.length > 1 || (creators.length === 1 && creators[0] !== video.channelName);
+  const credits = useMemo(() => (video.credits ?? []).map((credit) => credit.trim()).filter(Boolean), [video.credits]);
+  const showCredits = credits.length > 1 || (credits.length === 1 && credits[0] !== video.channelName);
   const [creatorChannels, setCreatorChannels] = useState<Record<string, ChannelResult | null>>({});
   useEffect(() => {
-    if (!showCreators) {
+    if (!showCredits) {
       return;
     }
     let cancelled = false;
-    const lookups = creators
-      .filter((creator) => creator !== video.channelName)
-      .map(async (creator) => {
-        let lookup = creatorChannelCache.get(creator);
+    const lookups = credits
+      .filter((credit) => credit !== video.channelName)
+      .map(async (credit) => {
+        let lookup = creatorChannelCache.get(credit);
         if (!lookup) {
           lookup = api
-            .search(creator)
+            .search(credit)
             .then(
               (page) =>
-                page.results.find((result): result is ChannelResult => isChannelResult(result) && foldSearch(result.name) === foldSearch(creator)) ?? null,
+                page.results.find((result): result is ChannelResult => isChannelResult(result) && foldSearch(result.name) === foldSearch(credit)) ?? null,
             )
             .catch(() => null);
-          creatorChannelCache.set(creator, lookup);
+          creatorChannelCache.set(credit, lookup);
         }
-        return [creator, await lookup] as const;
+        return [credit, await lookup] as const;
       });
     void Promise.all(lookups).then((channels) => {
       if (!cancelled) {
@@ -79,7 +79,7 @@ export function VideoInformation({
     return () => {
       cancelled = true;
     };
-  }, [showCreators, creators, video.channelName]);
+  }, [showCredits, credits, video.channelName]);
   const owner = (
     <>
       <ChannelAvatar src={channelAvatar} className="size-12" />
@@ -98,28 +98,28 @@ export function VideoInformation({
   const audienceKey = video.live ? 'video.watching' : 'video.views';
   return (
     <header className="@container/information space-y-3">
-      {showCreators && (
+      {showCredits && (
         <div className="flex flex-wrap items-center gap-2">
-          {creators.map((creator) => {
+          {credits.map((credit) => {
             const channel =
-              creator === video.channelName
-                ? { id: video.channelId, name: creator, thumbnail: video.channelThumbnail || channelAvatar, platform: video.platform }
-                : creatorChannels[creator];
+              credit === video.channelName
+                ? { id: video.channelId, name: credit, thumbnail: video.channelThumbnail || channelAvatar, platform: video.platform }
+                : creatorChannels[credit];
             return channel?.id ? (
               <ChannelLink
-                key={creator}
+                key={credit}
                 channel={{ id: channel.id, platform: channel.platform, source: video.source }}
                 className="flex items-center gap-1.5 rounded-full border bg-muted/40 py-1 pl-1 pr-3 text-sm font-medium hover:bg-muted"
               >
                 <ChannelAvatar src={channel.thumbnail} className="size-6" />
-                <span className="max-w-44 truncate">{creator}</span>
+                <span className="max-w-44 truncate">{credit}</span>
               </ChannelLink>
             ) : (
-              <span key={creator} className="flex items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-sm text-muted-foreground">
+              <span key={credit} className="flex items-center gap-1.5 rounded-full border bg-muted/40 px-3 py-1 text-sm text-muted-foreground">
                 <span aria-hidden="true" className="flex size-6 items-center justify-center rounded-full bg-muted text-xs font-semibold uppercase">
-                  {creator.slice(0, 1)}
+                  {credit.slice(0, 1)}
                 </span>
-                <span className="max-w-44 truncate">{creator}</span>
+                <span className="max-w-44 truncate">{credit}</span>
               </span>
             );
           })}

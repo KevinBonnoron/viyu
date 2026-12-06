@@ -197,8 +197,11 @@ func importExact(app core.App, definitions []map[string]any) error {
 	if err := app.ImportCollections(definitions, false); err != nil {
 		return err
 	}
-	if err := dropCompanionDevices(app); err != nil {
-		return fmt.Errorf("drop the companion devices: %w", err)
+	if err := migrateChannelCatalogs(app); err != nil {
+		return fmt.Errorf("move the channel catalogs: %w", err)
+	}
+	if err := reshapeData(app); err != nil {
+		return err
 	}
 	for _, definition := range definitions {
 		id, _ := definition["id"].(string)

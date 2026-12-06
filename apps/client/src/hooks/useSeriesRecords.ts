@@ -1,17 +1,17 @@
 import { createLiveQueryCollection, eq, inArray, useLiveQuery } from '@tanstack/react-db';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { seriesCollection } from '@/collections/series.collection';
+import { videoCollection } from '@/collections/video.collection';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
+import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { asRowSource, useChunkedRows } from '@/hooks/useChunkedRows';
+import { api } from '@/lib/api';
 import { ApiError, requestError } from '@/lib/api-error';
 import { seriesApi } from '@/lib/series-api';
 import { seriesChangeKey } from '@/lib/series-key';
 import type { TranslationKey } from '@/providers/i18n-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
-import type { SeriesDetailResponse, SeriesRecord, SeriesResponse } from '@/types/series.type';
-
-/** How long a synchronising series is left alone before it is read again. */
-const POLL_MS = 2000;
+import type { SeriesDetailResponse, SeriesRecord, SeriesResponse, SeriesSummary, SeriesSync } from '@/types/series.type';
 
 /**
  * The live `series` records of some channels, loaded in bounded chunks (never one filter over every subscription) and
@@ -39,18 +39,28 @@ function useSeriesRecord(seriesId: string | undefined): { changeKey: string; isR
   return { changeKey, isReady: query.isReady, isError: query.isError };
 }
 
+export function useCatalogKey(channelId: string): string {
+  const { data } = useLiveQuery({
+    query: (q) =>
+      q
+        .from({ videos: videoCollection })
+        .where(({ videos }) => eq(videos.channel, channelId))
+        .orderBy(({ videos }) => videos.created, 'desc')
+        .limit(1),
+  });
+  const newest = data?.[0];
+  return newest ? `${newest.id}:${newest.fetched_at}` : '';
+}
+
 interface RequestState<T> {
   scope: string;
   value: T | null;
   error: TranslationKey | null;
 }
 
-/** Resolves when `wake` is called, `ms` passed (when given) or `signal` aborted. */
-function idle(signal: AbortSignal, wake: { current: (() => void) | null }, ms?: number): Promise<void> {
+function idle(signal: AbortSignal, wake: { current: (() => void) | null }): Promise<void> {
   return new Promise((resolve) => {
-    const timer = ms === undefined ? undefined : window.setTimeout(done, ms);
     function done() {
-      window.clearTimeout(timer);
       signal.removeEventListener('abort', done);
       wake.current = null;
       resolve();
@@ -62,29 +72,25 @@ function idle(signal: AbortSignal, wake: { current: (() => void) | null }, ms?: 
 
 /**
  * One server-computed series answer (summaries, ordered episodes, sync state), kept current without subscribing to
- * anything by hand: it is read when `enabled` first holds, again whenever `refreshKey` (derived from the live records
- * it depends on) changes, and while `shouldPoll` says the server is still working. Reads never overlap, so a burst of
- * record changes costs one more read, never a cancelled one; a change of `scope` starts over.
+ * it depends on) changes. Reads never overlap, so a burst of record changes costs one more read, never a cancelled one;
  */
 function useSeriesRequest<T>({
   scope,
   refreshKey,
   enabled,
   load,
-  shouldPoll,
 }: {
   scope: string;
   refreshKey: string;
   enabled: boolean;
   load: (signal: AbortSignal) => Promise<T>;
-  shouldPoll?: (value: T) => boolean;
 }) {
   const [state, setState] = useState<RequestState<T> | null>(null);
   const [revision, setRevision] = useState(0);
   const requestedRevision = useRef(0);
   const wake = useRef<(() => void) | null>(null);
-  const latest = useRef({ refreshKey, load, shouldPoll });
-  latest.current = { refreshKey, load, shouldPoll };
+  const latest = useRef({ refreshKey, load });
+  latest.current = { refreshKey, load };
   useEffect(() => {
     wake.current?.();
   }, [refreshKey]);
@@ -100,14 +106,12 @@ function useSeriesRequest<T>({
       }
       while (!signal.aborted) {
         const handled = latest.current.refreshKey;
-        let polling = false;
         try {
           const value = await latest.current.load(signal);
           if (signal.aborted) {
             return;
           }
           setState({ scope, value, error: null });
-          polling = latest.current.shouldPoll?.(value) ?? false;
         } catch (failure) {
           if (signal.aborted) {
             return;
@@ -115,9 +119,9 @@ function useSeriesRequest<T>({
           const error = failure instanceof ApiError && failure.status === 404 ? 'series.notFound' : requestError(failure);
           setState((previous) => ({ scope, value: previous?.scope === scope ? previous.value : null, error }));
         }
-        // Nothing to do until the records change (or the poll is due), unless they already changed while reading.
+        // Nothing to do until the records change, unless they already changed while reading.
         if (latest.current.refreshKey === handled) {
-          await idle(signal, wake, polling ? POLL_MS : undefined);
+          await idle(signal, wake);
         }
       }
     },
@@ -154,7 +158,6 @@ export function useSeriesSummaries(profileId: string) {
   return { result: request.value, error: request.error, retry: request.retry };
 }
 
-/** The series with this `series` record id, re-read when its record changes and while its channel is still synchronising. */
 export function useSeriesDetails(profileId: string, seriesId?: string) {
   const { channelKey, isSettled } = useSubscribedChannels();
   const record = useSeriesRecord(seriesId);
@@ -163,7 +166,6 @@ export function useSeriesDetails(profileId: string, seriesId?: string) {
     refreshKey: `${channelKey}|${record.changeKey}`,
     enabled: !!seriesId && isSettled && (record.isReady || record.isError),
     load: (signal) => seriesApi.detail(seriesId ?? '', profileId, { signal }),
-    shouldPoll: ({ sync }) => sync.status === 'pending' || sync.status === 'running',
   });
   return {
     series: request.value?.series ?? null,
@@ -174,4 +176,20 @@ export function useSeriesDetails(profileId: string, seriesId?: string) {
     loading: !!seriesId && request.loading,
     retry: request.retry,
   };
+}
+
+export function useChannelSeries(
+  channelId: string,
+  enabled: boolean,
+): { series: SeriesSummary[] | null; sync: SeriesSync | null; failed: boolean; retry: () => void } {
+  const records = useSeriesRecords(useMemo(() => [channelId], [channelId]));
+  const catalog = useCatalogKey(channelId);
+  const listingAt = useChannelProfile(channelId)?.synced?.listing_at ?? '';
+  const request = useSeriesRequest<{ series: SeriesSummary[]; sync: SeriesSync }>({
+    scope: channelId,
+    refreshKey: `${records.changeKey}|${catalog}|${listingAt}`,
+    enabled: enabled && (records.isReady || records.isError),
+    load: (signal) => api.channels.series(channelId, { signal }),
+  });
+  return { series: request.value?.series ?? null, sync: request.value?.sync ?? null, failed: !!request.error, retry: request.retry };
 }

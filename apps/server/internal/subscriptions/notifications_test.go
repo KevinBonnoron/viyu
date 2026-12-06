@@ -14,9 +14,13 @@ import (
 )
 
 // release stores a video of the channel, published at the given stored date, that Viyu first stored at created.
-func (f *fixture) release(t testing.TB, channel *core.Record, id, published string, created time.Time, live bool, owners ...string) {
+func (f *fixture) release(t testing.TB, channel *core.Record, id, published string, created time.Time, live bool) {
 	t.Helper()
-	record := f.record(t, "videos", map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published, "expires_at": "2030-01-01 00:00:00.000Z", "live": live, "owners": owners})
+	values := map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published}
+	if live {
+		values["metadata"] = map[string]any{"live": true}
+	}
+	record := f.record(t, "videos", values)
 	if _, err := f.app.DB().NewQuery("UPDATE videos SET created = {:created} WHERE id = {:id}").Bind(dbx.Params{"created": created.UTC().Format(platform.StoredLayout), "id": record.Id}).Execute(); err != nil {
 		t.Fatal(err)
 	}
@@ -192,24 +196,6 @@ func TestNewVideosLeaveOutPlatformsTheAccountTurnedOff(t *testing.T) {
 	}
 	if only := f.news(t, owner, profile); len(only.Items) != 1 || only.Items[0].Platform != alpha {
 		t.Fatalf("a disabled platform must not notify: %+v", only.Items)
-	}
-}
-
-func TestNewVideosLeaveOutVideosAnotherAccountCachedPrivately(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	owner, stranger := f.user(t, "news-private@example.test"), f.user(t, "news-private-other@example.test")
-	profile := f.profile(t, owner, "Private")
-	f.lookedAt(t, profile, time.Now().Add(-time.Hour))
-	channel := f.channelOf(t, f.subscribe(t, profile, alpha, "private", "Private channel"))
-	day := midnight(time.Now())
-	f.release(t, channel, "public-one", day, time.Now(), false)
-	f.release(t, channel, "mine", day, time.Now(), false, owner.Id)
-	f.release(t, channel, "shared", day, time.Now(), false, stranger.Id, owner.Id)
-	f.release(t, channel, "theirs", day, time.Now(), false, stranger.Id)
-	result := f.news(t, owner, profile)
-	if len(result.Items) != 1 || result.Items[0].Count != 3 {
-		t.Fatalf("only public videos and the account's own count: %+v", result.Items)
 	}
 }
 

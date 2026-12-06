@@ -233,15 +233,15 @@ func TestAccountImportCreatesPublicStubsFromValidatedIdentifiersOnly(t *testing.
 	if err != nil {
 		t.Fatalf("channel stub: %v", err)
 	}
-	if channel.GetString("name") != "" || channel.GetString("thumbnail") != "" || len(channel.GetStringSlice("owners")) != 0 {
-		t.Fatalf("an import wrote into a shared channel record: name=%q thumbnail=%q owners=%v", channel.GetString("name"), channel.GetString("thumbnail"), channel.GetStringSlice("owners"))
+	if channel.GetString("name") != "" || channel.GetString("thumbnail") != "" {
+		t.Fatalf("an import wrote into a shared channel record: name=%q thumbnail=%q", channel.GetString("name"), channel.GetString("thumbnail"))
 	}
 	video, err := newStore(app).FindVideo(yt, exportVideoID)
 	if err != nil {
 		t.Fatalf("video stub: %v", err)
 	}
-	if title, _ := catalog.TitlesOf(video); title != "" || len(video.GetStringSlice("owners")) != 0 {
-		t.Fatalf("an import wrote into a shared video record: title=%q owners=%v", title, video.GetStringSlice("owners"))
+	if title, _ := catalog.TitlesOf(video); title != "" {
+		t.Fatalf("an import wrote into a shared video record: title=%q", title)
 	}
 	if count, _ := app.CountRecords("videos"); count != 1 {
 		t.Fatalf("rejected identifiers created records: %d videos", count)

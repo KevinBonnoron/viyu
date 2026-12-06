@@ -18,7 +18,12 @@ type Metadata struct {
 	MetadataExpiresAt string   `json:"metadata_expires_at"`
 	LikeCount         *float64 `json:"like_count"`
 	DislikeCount      *float64 `json:"dislike_count"`
+	// Live marks a video stored while it was a stream in progress: its details are only true right now, so
+	// they are fetched again. Never shown: whether a channel is live is what the live lookup says.
+	Live bool `json:"live,omitempty"`
 }
+
+const StreamFilter = "metadata.live = true"
 
 // MetadataOf reads the metadata field of a videos record; absent keys are zero values.
 func MetadataOf(r *core.Record) Metadata {
@@ -41,6 +46,13 @@ func (m Metadata) Fresh() bool {
 // ExpireMetadata makes the next opening of the video fetch its details again; the caller saves the record.
 func ExpireMetadata(r *core.Record) {
 	m := MetadataOf(r)
+	m.MetadataExpiresAt = ""
+	SetMetadata(r, m)
+}
+
+func EndStream(r *core.Record) {
+	m := MetadataOf(r)
+	m.Live = false
 	m.MetadataExpiresAt = ""
 	SetMetadata(r, m)
 }

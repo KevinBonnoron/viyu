@@ -6,7 +6,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/comments"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
@@ -22,9 +21,6 @@ func (s *Server) videoComments(e *core.RequestEvent) error {
 	record, err := s.Store.Video(e.Request.PathValue("videoId"))
 	if err != nil {
 		return lookupFailure(err, "Video")
-	}
-	if !catalog.VisibleTo(record, viewerID(e)) {
-		return apierr.NotFound("Video")
 	}
 	platformID, nativeID := record.GetString("platform"), record.GetString("platform_id")
 	if conn.Connected() && platformID != conn.Source {

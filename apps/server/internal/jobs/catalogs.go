@@ -23,12 +23,9 @@ type CatalogOptions struct {
 	// MaxUnfinished bounds the pending and running synchronizations (default 32): a request beyond it is
 	// refused, never queued without bound.
 	MaxUnfinished int
-	// CacheLimit bounds the finished synchronizations remembered, and the connected catalogs kept in
-	// memory (default 64).
-	CacheLimit int
+	CacheLimit    int
 	// PublicLifetime is how long a complete public catalog counts as current (default 24 hours).
-	PublicLifetime time.Duration
-	// ConnectedLifetime is how long a connected catalog is served from memory (default 15 minutes).
+	PublicLifetime    time.Duration
 	ConnectedLifetime time.Duration
 	// ListingSize is how many videos the first listing of a channel asks for (default 30): the page it
 	// shows while the whole catalog streams in.
@@ -38,7 +35,7 @@ type CatalogOptions struct {
 	// ProgressInterval is the least time between two notifications of a public catalog that is still
 	// loading (default 5 seconds).
 	ProgressInterval time.Duration
-	// ScopeInterval is how often a running connected catalog checks that its connection is still the
+	// ScopeInterval is how often a running connected listing checks that its connection is still the
 	// current one (default 1 second).
 	ScopeInterval time.Duration
 	// MaxAttempts is how many times a synchronization runs when the platform rate-limits it (default 3).
@@ -89,7 +86,7 @@ func positiveDuration(value, fallback time.Duration) time.Duration {
 }
 
 // CatalogKey names a catalog. A public catalog is the one everybody shares (UserID and Revision empty); a
-// connected catalog is what one account's session lists, valid for exactly that connection (Revision is
+// connected listing is what one account's session lists, valid for exactly that connection (Revision is
 // sources.Service.SessionVersion). ChannelID is a platform-native id in any of the forms of
 // platform.Platform.ChannelIDAliases: Catalogs reads it by its canonical form.
 type CatalogKey struct {
@@ -99,33 +96,12 @@ type CatalogKey struct {
 	Revision  string
 }
 
-// Connected tells whether the key names a connected catalog.
 func (k CatalogKey) Connected() bool { return k.UserID != "" }
 
 // Sync is where the synchronization of a catalog stands.
 type Sync struct {
 	Status Status `json:"status"`
 	Loaded int    `json:"loaded"`
-}
-
-// Catalog is a channel with the videos of its catalog loaded so far, as the channel page shows it. The
-// videos are addressed by record id when serialized (see platform.Video).
-type Catalog struct {
-	// Channel is nil while the channel has no profile yet.
-	Channel *platform.Channel `json:"channel"`
-	Videos  []platform.Video  `json:"videos"`
-	Sync    Sync              `json:"sync"`
-}
-
-// SnapshotOptions tunes Catalogs.Snapshot.
-type SnapshotOptions struct {
-	// Retry starts again a synchronization that failed for good, or a connected one that failed (those are
-	// not retried on their own: a connection is only used while a page asks for it).
-	Retry     bool
-	Page      int
-	Limit     int
-	Query     string
-	Ascending bool
 }
 
 // CatalogEvent tells a listener that the catalog of a channel changed: it loaded more, or it finished
@@ -137,10 +113,10 @@ type CatalogEvent struct {
 
 // Catalogs synchronizes the whole catalog of channels, for every platform that can list one.
 //
-// A public catalog is persisted (channel_catalogs, channel_catalog_entries) so it survives a restart and can
-// be read without running anything; its status is part of what is stored. A connected catalog is memory-only
-// and belongs to one connection: nothing of it is shared with another account or another session.
-// Every synchronization is a job of one bounded Queue.
+// A public catalog is the videos of the channel in the database (see catalogs_store.go), so it survives a
+// restart and can be read without running anything; the state of its listing is the row of the channel in jobs.
+// A connected listing, what an account's session sees of a channel, stores its videos in the same collection
+// and keeps no state but its place in the queue. Every synchronization is a job of one bounded Queue.
 type Catalogs struct {
 	app       core.App
 	platforms *platform.Registry
@@ -149,9 +125,7 @@ type Catalogs struct {
 	spawn     cache.Spawner
 	opts      CatalogOptions
 	queue     *Queue[CatalogKey, CatalogKey, struct{}]
-
-	mu        sync.Mutex
-	connected map[CatalogKey]*connectedCatalog
+	ensureMu  sync.Mutex // serializes ensurePublic
 
 	listenMu  sync.RWMutex
 	listeners []func(CatalogEvent)
@@ -161,7 +135,7 @@ type Catalogs struct {
 // (jobs.Group.Go).
 func NewCatalogs(app core.App, platforms *platform.Registry, store *catalog.Store, sources *sources.Service, spawn cache.Spawner, opts CatalogOptions) *Catalogs {
 	opts = opts.withDefaults()
-	c := &Catalogs{app: app, platforms: platforms, store: store, sources: sources, spawn: spawn, opts: opts, connected: map[CatalogKey]*connectedCatalog{}}
+	c := &Catalogs{app: app, platforms: platforms, store: store, sources: sources, spawn: spawn, opts: opts}
 	c.queue = NewQueue(Options[CatalogKey, CatalogKey, struct{}]{
 		Concurrency:   opts.Concurrency,
 		MaxUnfinished: opts.MaxUnfinished,
@@ -172,8 +146,8 @@ func NewCatalogs(app core.App, platforms *platform.Registry, store *catalog.Stor
 		Code:          taskCode("catalog"),
 		Retry:         rateLimitPause(opts.RateLimitPause),
 		Backoff:       newBackoff(opts.RetryBase, opts.RetryMax),
-		// A connected catalog only lives as long as the page that asks for it and the connection it was
-		// made for: it is never retried behind the user's back.
+		// A connected listing only runs while a page asks for it and for the connection it was made for: it
+		// is never retried behind the user's back.
 		Final: func(key CatalogKey, err error) bool { return key.Connected() || permanentFailure(err) },
 		Run: func(ctx context.Context, key CatalogKey, _ CatalogKey) (struct{}, error) {
 			return struct{}{}, c.run(ctx, key)
@@ -205,20 +179,26 @@ func (c *Catalogs) finished(key CatalogKey, entry Entry[CatalogKey, struct{}]) {
 	if entry.Status == Failed {
 		logging.Of(c.app).Warn("Channel catalog synchronization failed", "platform", key.Platform, "connected", key.Connected(), "code", entry.Code)
 	}
-	if !key.Connected() {
-		c.notify(CatalogEvent{Key: key, Done: true})
+	if key.Connected() {
+		return
 	}
+	if entry.Status == Failed && entry.Code != "cancelled" && entry.Code != "unavailable" {
+		c.record(c.markFailed(key, entry.Code))
+	}
+	c.notify(CatalogEvent{Key: key, Done: true})
 }
 
-// retrying logs a synchronization that failed and will be tried again.
 func (c *Catalogs) retrying(key CatalogKey, entry Entry[CatalogKey, struct{}]) {
 	logging.Of(c.app).Warn("Channel catalog synchronization failed, trying again later", "platform", key.Platform, "code", entry.Code, "failures", entry.Failures, "retryAt", entry.RetryAt)
+	if !key.Connected() {
+		c.record(c.markRetry(key, entry.RetryAt, entry.Code))
+	}
 }
 
 // Unfinished is the number of catalogs being synchronized or waiting for it.
 func (c *Catalogs) Unfinished() int { return c.queue.Unfinished() }
 
-// ConnectedKey is the key of the catalog the account's current connection lists: the revision is the one
+// ConnectedKey is the key of the listing the account's current connection makes: the revision is the one
 // of the connection as it is now. It fails like sources.Service.SessionVersion when there is no connection.
 func (c *Catalogs) ConnectedKey(userID, platformID, channelID string) (CatalogKey, error) {
 	revision, err := c.sources.SessionVersion(userID, platformID)
@@ -270,19 +250,20 @@ func (c *Catalogs) canonicalKey(channel *core.Record) (CatalogKey, bool) {
 	return key, err == nil
 }
 
-// Ensure makes sure the public catalog of the channel has a synchronization that is current (see
-// Snapshot) and reports where it stands: Failed only for a synchronization that failed for good, which is
-// not retried. deferred is true when the work could not be queued because the queue is full: the caller is
-// expected to ask again once a job finished.
-func (c *Catalogs) Ensure(key CatalogKey) (status Status, deferred bool, err error) {
+// Ensure makes sure the catalog of the channel has a synchronization that is current and reports where it
+// stands: Failed only for a synchronization that failed for good, which retry starts again. A public key
+// reads the stored listing date, a connected key (what ConnectedKey makes) a listing run within
+// ConnectedLifetime. deferred is true when the work could not be queued because the queue is full: the
+// caller is expected to ask again once a job finished.
+func (c *Catalogs) Ensure(key CatalogKey, retry bool) (status Status, deferred bool, err error) {
 	key, _, err = c.resolve(key)
 	if err != nil {
 		return Pending, false, err
 	}
-	admitted := c.ensurePublic(key, false)
-	row, err := c.row(c.app, key)
-	if err != nil {
-		return Pending, false, err
+	if key.Connected() {
+		status, admitted := c.ensureConnected(key, retry)
+		return status, !admitted, nil
 	}
-	return c.statusOf(key, row), !admitted, nil
+	channel, admitted := c.ensurePublic(key, retry)
+	return c.statusOf(key, channel), !admitted, nil
 }

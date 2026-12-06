@@ -211,6 +211,23 @@ func TestFeedLikesAreScopedToTheProfile(t *testing.T) {
 	}
 }
 
+func TestFeedPutsStoredStreamsFirst(t *testing.T) {
+	t.Parallel()
+	app, handler := libApp(t, libDownloaderFailing(t))
+	owner := testUser(t, app, "feed-live@example.test")
+	profile := profileOf(t, app, owner)
+	token := tokenOf(t, owner)
+	recent := libFeedVideo(t, app, platform.Video{ID: "recentvid01", ChannelID: libChannelID("calm"), ChannelName: "Calm", Published: "2026-11-27"})
+	stream := libFeedVideo(t, app, platform.Video{ID: "liveliveli1", Title: "On air", ChannelID: libChannelID("onair"), ChannelName: "On air", Published: "2019-01-01", Live: true})
+	libFollow(t, app, profile, recent)
+	libFollow(t, app, profile, stream)
+
+	videos := libFeedOf(t, handler, profile.Id, token)
+	if len(videos) != 2 || videos[0].RecordID != stream || !videos[0].Live || videos[1].ID != recent || videos[1].Live {
+		t.Fatalf("the stream in progress is not first: %+v", videos)
+	}
+}
+
 func TestFeedDiscoversPublicVideosWithoutAConnectedSource(t *testing.T) {
 	t.Parallel()
 	listing := newLibListing(t)

@@ -8,6 +8,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/logging"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/sources"
 )
@@ -95,7 +96,7 @@ func (u *Upkeep) subscribedChannels() ([]*core.Record, error) {
 }
 
 func (u *Upkeep) streaming(channels []*core.Record) []*core.Record {
-	streams, err := u.app.FindRecordsByFilter("videos", "live = true", "", 0, 0)
+	streams, err := u.app.FindRecordsByFilter("videos", catalog.StreamFilter, "", 0, 0)
 	if err != nil {
 		logging.Of(u.app).Warn("Failed to list the stored streams", "error", err)
 		return nil

@@ -64,7 +64,7 @@ func newFixture(t testing.TB) *fixture {
 func (f *fixture) seed(t testing.TB, channel string, videos ...platform.Video) ([]platform.Video, string) {
 	t.Helper()
 	videos = channelVideos(channel, videos...)
-	if err := f.catalog.StoreVideos(videos, ""); err != nil {
+	if err := f.catalog.StoreVideos(videos); err != nil {
 		t.Fatal(err)
 	}
 	record, err := f.catalog.FindChannel("youtube", channel)

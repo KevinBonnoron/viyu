@@ -13,31 +13,30 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
+const streamVideo = `COALESCE(json_extract(CASE WHEN json_valid([[videos.metadata]]) THEN [[videos.metadata]] ELSE '{}' END, '$.live'), 0) = 1`
+
 // feedVisibility is shared by bounded subscription selection and the final discovery filter. Correlated
-// subqueries match a profile and its status on the same row; another profile cannot hide a video.
+// subqueries match a profile and its status on the same row; another profile cannot hide a video. A stream in
+// progress escapes what the profile watched or dismissed, but not the subscriber-only preference.
 func (s *Service) feedVisibility(userID, profileID string) (dbx.Expression, error) {
 	settings, err := s.app.FindFirstRecordByFilter("settings", "user = {:user}", dbx.Params{"user": userID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	params := dbx.Params{"feedProfile": profileID, "feedUser": userID}
-	activity := dbx.NewExp(`NOT EXISTS (
+	params := dbx.Params{"feedProfile": profileID}
+	var visible dbx.Expression = dbx.NewExp(`NOT EXISTS (
 		SELECT 1 FROM {{video_reactions}} AS [[reaction]]
 		WHERE [[reaction.video]] = [[videos.id]] AND [[reaction.profile]] = {:feedProfile}
 		AND [[reaction.reaction]] = 'not_interested'
 	)`, params)
-	var allowedActivity dbx.Expression = activity
 	if settings != nil && settings.GetBool("hide_watched") {
-		allowedActivity = dbx.And(allowedActivity, dbx.NewExp(`NOT EXISTS (
+		visible = dbx.And(visible, dbx.NewExp(`NOT EXISTS (
 			SELECT 1 FROM {{watch_history}} AS [[history]]
 			WHERE [[history.video]] = [[videos.id]] AND [[history.profile]] = {:feedProfile}
 			AND [[history.watched]] = 1
 		)`, params))
 	}
-	visible := dbx.And(
-		dbx.NewExp("json_array_length(COALESCE(NULLIF([[videos.owners]], ''), '[]')) = 0 OR EXISTS (SELECT 1 FROM json_each([[videos.owners]]) WHERE value = {:feedUser} AND {:feedUser} != '')", params),
-		dbx.Or(dbx.HashExp{"videos.live": true}, allowedActivity),
-	)
+	visible = dbx.Or(dbx.NewExp(streamVideo), visible)
 	if settings != nil && settings.GetBool("hide_subscriber_only") {
 		visible = dbx.And(visible, dbx.HashExp{"videos.subscriber_only": false})
 	}
@@ -51,7 +50,7 @@ func (s *Service) homeCandidates(ctx context.Context, userID, profileID string, 
 	if err != nil {
 		return nil, nil, err
 	}
-	seeds, err = s.cachedVideos(userID, channels, time.Time{}, nil)
+	seeds, err = s.cachedVideos(channels, time.Time{}, nil)
 	if err != nil {
 		return nil, nil, err
 	}

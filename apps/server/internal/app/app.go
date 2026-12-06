@@ -20,7 +20,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/hook"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/accounts"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	_ "github.com/KevinBonnoron/viyu/apps/server/internal/migrations"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/subscriptions"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/ui"
@@ -37,7 +36,6 @@ func New(opts Options) *pocketbase.PocketBase {
 	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{Automigrate: false, Dir: "migrations", TemplateLang: migratecmd.TemplateLangGo})
 	accounts.RegisterAdminRoles(app)
 	accounts.RegisterHooks(app)
-	catalog.RegisterHooks(app)
 	subscriptions.RegisterHooks(app)
 	app.OnBootstrap().BindFunc(bootstrapSuperuser)
 

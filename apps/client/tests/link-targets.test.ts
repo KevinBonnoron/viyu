@@ -31,6 +31,7 @@ describe('channelTarget', () => {
     expect(channelTarget({ id: 'chan1', platform: 'youtube' })).toEqual({ channelId: 'chan1', source: undefined, tab: undefined });
     expect(channelTarget({ id: 'chan1', platform: 'youtube' }, 'series')).toEqual({ channelId: 'chan1', source: undefined, tab: 'series' });
     expect(channelTarget({ id: 'chan1', platform: 'youtube' }, 'videos')).toEqual({ channelId: 'chan1', source: undefined, tab: undefined });
+    expect(channelTarget({ id: 'chan1', platform: 'youtube' }, 'playlists')).toEqual({ channelId: 'chan1', source: undefined, tab: 'playlists' });
   });
 
   test('a channel of a connected source opens the same page with its source', () => {

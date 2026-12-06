@@ -46,7 +46,7 @@ func TestSyncDropsTheCompanionDevicesAndTheSyncedMarkAndKeepsTheSubscriptions(t 
 	user := saveRecord(t, app, "users", map[string]any{"email": "companion@example.test", "role": "user"})
 	profile := saveRecord(t, app, "profiles", map[string]any{"name": "Paired", "user": user.Id})
 	channel := func(id string) *core.Record {
-		return saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": id, "expires_at": farFuture})
+		return saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": id})
 	}
 	byCompanion := saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel("by-companion").Id, "synced": true, "ungrouped": true})
 	byHand := saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel("by-hand").Id})
@@ -90,7 +90,7 @@ func TestSyncOfADatabaseWithoutTheCompanionChangesNothing(t *testing.T) {
 	app := freshApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "plain@example.test", "role": "user"})
 	profile := saveRecord(t, app, "profiles", map[string]any{"name": "Plain", "user": user.Id})
-	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "plain", "expires_at": farFuture})
+	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "plain"})
 	saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
 
 	if err := dropCompanionDevices(app); err != nil {

@@ -27,8 +27,8 @@ const (
 // transferFixture gives the profile a subscription, a reaction and a watch entry, and the user settings.
 func (e *env) transferFixture(t *testing.T, user, profile *core.Record) {
 	t.Helper()
-	channel := e.record(t, "channels", map[string]any{"platform": e.platform.ID(), "platform_id": exportChannelID, "name": "Export channel", "expires_at": time.Now().Add(time.Hour)})
-	second := e.record(t, "channels", map[string]any{"platform": e.platform.ID(), "platform_id": exportChannelTwo, "name": "Export channel two", "expires_at": time.Now().Add(time.Hour)})
+	channel := e.record(t, "channels", map[string]any{"platform": e.platform.ID(), "platform_id": exportChannelID, "name": "Export channel"})
+	second := e.record(t, "channels", map[string]any{"platform": e.platform.ID(), "platform_id": exportChannelTwo, "name": "Export channel two"})
 	creator := e.record(t, "creators", map[string]any{"profile": profile.Id, "name": "Exported creator"})
 	e.record(t, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id, "creator": creator.Id})
 	e.record(t, "subscriptions", map[string]any{"profile": profile.Id, "channel": second.Id, "creator": creator.Id})
@@ -41,7 +41,6 @@ func (e *env) transferFixture(t *testing.T, user, profile *core.Record) {
 	video.Set("platform_id", exportVideoID)
 	catalog.SetTitles(video, "Exported video", "")
 	video.Set("channel", channel.Id)
-	video.Set("expires_at", time.Now().Add(time.Hour))
 	if err := e.app.Save(video); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +171,7 @@ func TestExportJSONKeepsItsFormat(t *testing.T) {
 	if err := e.app.Save(profile); err != nil {
 		t.Fatal(err)
 	}
-	channel := e.record(t, "channels", map[string]any{"platform": e.platform.ID(), "platform_id": exportChannelID, "expires_at": time.Now().Add(time.Hour)})
+	channel := e.record(t, "channels", map[string]any{"platform": e.platform.ID(), "platform_id": exportChannelID})
 	video := e.video(t, exportVideoID)
 	e.record(t, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
 	e.record(t, "video_reactions", map[string]any{"profile": profile.Id, "video": video.Id, "reaction": "dislike"})
@@ -359,18 +358,18 @@ func TestImportCreatesPublicStubsFromValidatedIdentifiersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("channel stub: %v", err)
 	}
-	if channel.GetString("name") != "" || channel.GetString("thumbnail") != "" || len(channel.GetStringSlice("owners")) != 0 {
-		t.Fatalf("an import wrote into a shared channel record: name=%q thumbnail=%q owners=%v", channel.GetString("name"), channel.GetString("thumbnail"), channel.GetStringSlice("owners"))
+	if channel.GetString("name") != "" || channel.GetString("thumbnail") != "" {
+		t.Fatalf("an import wrote into a shared channel record: name=%q thumbnail=%q", channel.GetString("name"), channel.GetString("thumbnail"))
 	}
-	if !channel.GetDateTime("expires_at").Time().Before(time.Now()) {
-		t.Fatalf("a stub must start expired: %v", channel.GetDateTime("expires_at"))
+	if !catalog.SyncedOf(channel).MetadataAt.IsZero() {
+		t.Fatalf("a stub was never fetched: %v", channel.GetString("synced"))
 	}
 	video, err := e.store.FindVideo(e.platform.ID(), exportVideoID)
 	if err != nil {
 		t.Fatalf("video stub: %v", err)
 	}
-	if title, _ := catalog.TitlesOf(video); title != "" || len(video.GetStringSlice("owners")) != 0 {
-		t.Fatalf("an import wrote into a shared video record: title=%q owners=%v", title, video.GetStringSlice("owners"))
+	if title, _ := catalog.TitlesOf(video); title != "" || !video.GetDateTime("fetched_at").IsZero() {
+		t.Fatalf("an import wrote into a shared video record: title=%q fetched_at=%v", title, video.GetDateTime("fetched_at"))
 	}
 	if count, _ := e.app.CountRecords("videos"); count != 1 {
 		t.Fatalf("rejected identifiers created records: %d videos", count)
@@ -446,27 +445,6 @@ func TestImportNormalizesHistoryCompletion(t *testing.T) {
 					history.GetBool("watched"), history.GetFloat("video_duration"), history.GetFloat("position"), history.GetFloat("duration_watched"))
 			}
 		})
-	}
-}
-
-func TestImportDoesNotAttachAPrivateRecordOfAnotherAccount(t *testing.T) {
-	t.Parallel()
-	e := newEnv(t)
-	owner, _ := e.user(t, "private-owner@example.test", "")
-	user, _ := e.user(t, "private-importer@example.test", "")
-	private, err := e.store.EnsureVideo("", e.platform.ID(), exportVideoID)
-	if err != nil || private == nil {
-		t.Fatalf("fixture: %v %v", private, err)
-	}
-	private.Set("owners", []string{owner.Id})
-	if err := e.app.Save(private); err != nil {
-		t.Fatal(err)
-	}
-	counts, err := e.svc.Import(user.Id, importData(ExportData{
-		Reactions: []ExportReaction{{Profile: "Imported", Video: e.videoRef(exportVideoID), Reaction: "like"}},
-	}))
-	if err != nil || counts["reactions"] != 0 || counts["skipped"] != 1 {
-		t.Fatalf("a private video of another account was reachable through an import: %v %v", counts, err)
 	}
 }
 

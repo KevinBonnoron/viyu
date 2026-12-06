@@ -1,4 +1,4 @@
-import { eq, gt, ilike, inArray, like, or, useLiveInfiniteQuery } from '@tanstack/react-db';
+import { and, eq, gt, ilike, inArray, like, or, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { videoCollection } from '@/collections/video.collection';
 import type { ChronologicalOrder } from '@/components/chronological-order-select';
@@ -50,7 +50,7 @@ function ChannelFeed({
   const pattern = `%${term.replace(/[%_\\]/g, '')}%`;
   const feed = useLiveInfiniteQuery(
     (q) => {
-      const channelVideos = q.from({ videos: videoCollection }).where(({ videos }) => inArray(videos.channel, channelIds));
+      const channelVideos = q.from({ videos: videoCollection }).where(({ videos }) => and(inArray(videos.channel, channelIds), eq(videos.delisted_at, '')));
       const searched = term
         ? channelVideos.where(({ videos }) => {
             const byTitle = ascii
@@ -82,7 +82,7 @@ function ChannelFeed({
  * Timeline of the subscribed channels, read page by page from the `videos` collection (no filter is ever
  * built over more than `CHANNELS_PER_FEED` channels: the channels are cut into slices, each slice pages on its own,
  * and the timeline merges them by publication, showing only what no unloaded page of any slice could precede). The
- * next pages load when the end of the grid scrolls into view. Streams in progress (`liveVideos`) come first.
+ * page is the same timeline over one channel, with `matchChannelNames` off (a search only matches titles there).
  */
 export function SubscriptionVideoPages({
   channelIds,
@@ -93,7 +93,11 @@ export function SubscriptionVideoPages({
   liveVideos,
   excludedIds,
   visible,
+  syncing = false,
   onCountChange,
+  matchChannelNames = true,
+  emptyMessage,
+  decorate,
 }: {
   channelIds: string[];
   /** The subscribed channel records by id: the cards' channel names, and the channels a search by name selects. */
@@ -105,7 +109,11 @@ export function SubscriptionVideoPages({
   /** `videos` record ids shown elsewhere on the page (the continue-watching row): left out of the timeline. */
   excludedIds: ReadonlySet<string>;
   visible: boolean;
-  onCountChange: (count: number | null) => void;
+  syncing?: boolean;
+  onCountChange?: (count: number | null) => void;
+  matchChannelNames?: boolean;
+  emptyMessage?: string;
+  decorate?: (video: VideoResult) => VideoResult;
 }) {
   const { t } = useI18n();
   const [scope] = useState(channelIds);
@@ -121,8 +129,8 @@ export function SubscriptionVideoPages({
   }, [scope]);
   const matching = useMemo(() => {
     const needle = foldSearch(query);
-    return needle ? scope.filter((id) => foldSearch(channels.get(id)?.name ?? '').includes(needle)) : [];
-  }, [scope, channels, query]);
+    return matchChannelNames && needle ? scope.filter((id) => foldSearch(channels.get(id)?.name ?? '').includes(needle)) : [];
+  }, [scope, channels, query, matchChannelNames]);
   const report = useCallback(
     (index: number, state: FeedState) => setFeeds((previous) => (previous[index] === state ? previous : { ...previous, [index]: state })),
     [],
@@ -149,17 +157,20 @@ export function SubscriptionVideoPages({
     const activeStates = datedComplete ? unknownStates : states;
     const active = datedComplete ? unknown : dated;
     return {
-      videos: [...dated.rows, ...unknown.rows].map((row) => videoRecordToResult({ ...row, expand: { channel: channels.get(row.channel) } })),
+      videos: [...dated.rows, ...unknown.rows].map((row) => {
+        const video = videoRecordToResult({ ...row, expand: { channel: channels.get(row.channel) } });
+        return decorate ? decorate(video) : video;
+      }),
       frontier: activeStates[active.pending],
       complete: unknownReady && unknown.pending < 0,
       ready: states.every((state) => state?.ready) && (!datedComplete || unknownReady),
       failed: [...states, ...unknownStates].some((state) => state?.error),
       fetching: [...states, ...unknownStates].some((state) => state?.fetching),
     };
-  }, [feeds, unknownFeeds, slices, channels, order, datedComplete]);
+  }, [feeds, unknownFeeds, slices, channels, order, datedComplete, decorate]);
   const count = scope.length === 0 ? 0 : failed ? null : ready && complete ? videos.length : null;
 
-  useEffect(() => onCountChange(count), [count, onCountChange]);
+  useEffect(() => onCountChange?.(count), [count, onCountChange]);
 
   const feedsOfSlices = slices.map((slice, index) => (
     <ChannelFeed
@@ -190,7 +201,7 @@ export function SubscriptionVideoPages({
       ))
     : null;
   const loading = !ready || fetching;
-  const settled = ready && !fetching && !failed;
+  const settled = ready && !fetching && !syncing && !failed;
   // A stream already stored as a video is shown once, as its live card.
   const liveIds = new Set(liveVideos.map((video) => `${video.platform}:${video.id}`));
   const shown = [...liveVideos, ...videos.filter((video) => !liveIds.has(`${video.platform}:${video.id}`) && !excludedIds.has(video.id))];
@@ -207,7 +218,7 @@ export function SubscriptionVideoPages({
           onEndReached={visible && frontier && !fetching && !failed ? () => void frontier.fetchNextPage() : undefined}
         />
       )}
-      {loading && (
+      {(loading || (syncing && shown.length === 0)) && (
         <div aria-live="polite" aria-busy="true">
           <span className="sr-only">{t(shown.length === 0 ? 'subscriptions.loading' : 'search.moreLoading')}</span>
           <VideoGridSkeleton fillViewport={shown.length === 0} />
@@ -225,7 +236,9 @@ export function SubscriptionVideoPages({
         />
       )}
       {settled && shown.length === 0 && excludedIds.size === 0 && complete && (
-        <p className="py-8 text-center text-sm text-muted-foreground">{t(query ? 'subscriptions.noSearchResults' : 'subscriptions.filter.empty')}</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">
+          {query ? t('subscriptions.noSearchResults') : (emptyMessage ?? t('subscriptions.filter.empty'))}
+        </p>
       )}
     </div>
   );

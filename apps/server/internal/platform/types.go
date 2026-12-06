@@ -22,7 +22,7 @@ type Video struct {
 	ChannelID             string    `json:"channelId"`
 	ChannelName           string    `json:"channelName"`
 	ChannelThumbnail      string    `json:"channelThumbnail"`
-	Creators              []string  `json:"creators,omitempty"`
+	Credits               []string  `json:"credits,omitempty"`
 	Thumbnail             string    `json:"thumbnail"`
 	Thumbnails            []string  `json:"thumbnails"`
 	Description           string    `json:"description"`

@@ -30,10 +30,8 @@ func TestProfileBackfillFillsIncompleteChannelsAndDoesNotRetryTooSoon(t *testing
 	w := newWorld(t)
 	const existing = "https://yt3.googleusercontent.com/existing=s176-c"
 	w.channel(t, alpha, "UCfixture", "Fixture channel", "")
-	complete := w.channel(t, alpha, "UCcomplete", "Complete", existing)
-	complete.Set("subscriber_count", 42)
-	complete.Set("profile_synced_at", time.Now())
-	if err := w.app.Save(complete); err != nil {
+	complete := platform.Channel{ID: "UCcomplete", Platform: alpha, Name: "Complete", Thumbnail: existing, SubscriberCount: 42}
+	if err := w.store.StoreChannel(&complete); err != nil {
 		t.Fatal(err)
 	}
 	var asked []string
@@ -55,10 +53,10 @@ func TestProfileBackfillFillsIncompleteChannelsAndDoesNotRetryTooSoon(t *testing
 	if !slices.Equal(asked, []string{"UCfixture/1"}) {
 		t.Fatalf("lookups: %v", asked)
 	}
-	if got := w.findChannel(t, alpha, "UCfixture"); got.GetString("thumbnail") != fixtureAvatar || got.GetFloat("subscriber_count") != 1234 {
+	if got := w.findChannel(t, alpha, "UCfixture"); got.GetString("thumbnail") != fixtureAvatar || catalog.ChannelOf(got).SubscriberCount != 1234 || !catalog.MetadataFresh(got, time.Now()) {
 		t.Fatalf("missing profile was not filled: %+v", got.PublicExport())
 	}
-	if got := w.findChannel(t, alpha, "UCcomplete"); got.GetString("thumbnail") != existing || got.GetFloat("subscriber_count") != 42 {
+	if got := w.findChannel(t, alpha, "UCcomplete"); got.GetString("thumbnail") != existing || catalog.ChannelOf(got).SubscriberCount != 42 {
 		t.Fatalf("a complete channel was touched: %+v", got.PublicExport())
 	}
 
@@ -82,19 +80,12 @@ func TestProfileBackfillFillsIncompleteChannelsAndDoesNotRetryTooSoon(t *testing
 	}
 }
 
-// A channel stored before the channel metadata existed has an avatar and a count but no stored profile: it
-// gets one lookup that fills the metadata, and a provider that has none leaves it settled rather than
-// looked up again for ever.
 func TestProfileBackfillLooksUpAnOldChannelOnceWhetherOrNotTheProviderHasMetadata(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	const avatar = "https://yt3.googleusercontent.com/old=s176-c"
 	for _, id := range []string{"UCrich", "UCbare"} {
-		old := w.channel(t, alpha, id, id, avatar)
-		old.Set("subscriber_count", 7)
-		if err := w.app.Save(old); err != nil {
-			t.Fatal(err)
-		}
+		w.channel(t, alpha, id, id, avatar)
 	}
 	videos, views := 0.0, 12.0
 	asked := map[string]int{}
@@ -129,16 +120,60 @@ func TestProfileBackfillLooksUpAnOldChannelOnceWhetherOrNotTheProviderHasMetadat
 	}
 }
 
-func TestProfileBackfillListsSubscribedChannelsFirstAndIncludesMissingSubscriberCounts(t *testing.T) {
+func TestProfileBackfillNeverLooksUpAgainAChannelWithZeroSubscribers(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	zero := platform.Channel{ID: "UCzero", Platform: alpha, Name: "Zero", Thumbnail: fixtureAvatar}
+	if err := w.store.StoreChannel(&zero); err != nil {
+		t.Fatal(err)
+	}
+	w.channel(t, alpha, "UCstub", "Stub", fixtureAvatar)
+	var asked []string
+	var mu sync.Mutex
+	w.alpha.listing = func(_ context.Context, id string, limit int) (platform.Channel, []platform.Video, error) {
+		mu.Lock()
+		asked = append(asked, fmt.Sprintf("%s/%d", id, limit))
+		mu.Unlock()
+		return platform.Channel{ID: id, Platform: alpha, Name: id, Thumbnail: fixtureAvatar, SubscriberCount: 0}, nil, nil
+	}
+	b := NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{})
+
+	if got := w.findChannel(t, alpha, "UCzero"); !catalog.MetadataFresh(got, time.Now()) || catalog.ChannelOf(got).SubscriberCount != 0 {
+		t.Fatalf("a fetched profile with no subscriber must count as fresh metadata: %+v", got.PublicExport())
+	}
+	missing, err := b.missing(20)
+	if err != nil || !slices.Equal(ids(missing), []string{"UCstub"}) {
+		t.Fatalf("only the channel that was never fetched is missing: %v %v", ids(missing), err)
+	}
+	if tried := b.pass(context.Background()); tried != 1 || !slices.Equal(asked, []string{"UCstub/1"}) {
+		t.Fatalf("tried=%d asked=%v", tried, asked)
+	}
+	for range 3 {
+		clear(b.attempted)
+		if missing, err := b.missing(20); err != nil || len(missing) != 0 {
+			t.Fatalf("a channel with 0 subscribers is missing again: %v %v", ids(missing), err)
+		}
+		if tried := b.pass(context.Background()); tried != 0 {
+			t.Fatalf("a channel with 0 subscribers was fetched again: %d", tried)
+		}
+	}
+	if len(asked) != 1 {
+		t.Fatalf("lookups: %v", asked)
+	}
+	if got := w.findChannel(t, alpha, "UCstub"); !catalog.MetadataFresh(got, time.Now()) {
+		t.Fatalf("the fetched stub is not dated: %+v", got.PublicExport())
+	}
+}
+
+func TestProfileBackfillListsSubscribedChannelsFirstAndIncludesChannelsWithoutMetadata(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	for i := range 12 {
 		w.channel(t, alpha, fmt.Sprintf("UCa%02d", i), "Other", "")
 	}
 	// A platform the server does not know, and one nobody uses: neither is looked up.
-	w.record(t, "channels", map[string]any{"platform": "peertube", "platform_id": "UCunsupported", "expires_at": time.Unix(0, 0)})
+	w.record(t, "channels", map[string]any{"platform": "peertube", "platform_id": "UCunsupported"})
 	w.channel(t, beta, "UCunused", "Unused", "")
-	// An avatar without a subscriber count is still incomplete: the player reads both from the channel record.
 	w.channel(t, alpha, "UCavatarOnly", "Avatar only", "https://yt3.googleusercontent.com/only=s176-c")
 	w.subscribe(t, w.channel(t, alpha, "UCzsubscribed", "Subscribed", ""))
 	b := NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{})
@@ -247,7 +282,7 @@ func TestProfileBackfillRunWorksOnStartAndOnWakeAndStopsWithItsContext(t *testin
 }
 
 func profileOf(record *core.Record) (string, float64) {
-	return record.GetString("thumbnail"), record.GetFloat("subscriber_count")
+	return record.GetString("thumbnail"), catalog.ChannelOf(record).SubscriberCount
 }
 
 func TestProfileBackfillFetchSkipsAnUnknownPlatform(t *testing.T) {

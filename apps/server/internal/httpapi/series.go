@@ -7,9 +7,7 @@ import (
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/accounts"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
 )
 
@@ -72,9 +70,6 @@ func (s *Server) channelSeries(e *core.RequestEvent) error {
 	record, err := s.Store.Channel(e.Request.PathValue("id"))
 	if err != nil {
 		return lookupFailure(err, "Channel")
-	}
-	if !catalog.VisibleTo(record, viewerID(e)) {
-		return apierr.NotFound("Channel")
 	}
 	p, ok := s.Platforms.Get(record.GetString("platform"))
 	if !ok || p.CatalogSync() == nil {
@@ -211,42 +206,4 @@ func (s *Server) setSeriesOCR(e *core.RequestEvent) error {
 		s.Analysis.OCRSettingChanged(*input.Enabled)
 	}
 	return s.respond(e, http.StatusOK, ocrSetting{Enabled: *input.Enabled, Available: s.OCR != nil})
-}
-
-// channelSync answers a bounded page of the synchronized channel catalog.
-func (s *Server) channelSync(e *core.RequestEvent, record *core.Record, p platform.Platform, page, limit int, query string, ascending bool) error {
-	noStore(e)
-	if p.CatalogSync() == nil {
-		return apierr.InvalidInput("This platform does not support background channel synchronization.")
-	}
-	if err := s.Sources.RequireEnabled(e.Auth.Id, p.ID()); err != nil {
-		return err
-	}
-	conn, err := s.connectionOf(e)
-	if err != nil {
-		return err
-	}
-	key := jobs.CatalogKey{Platform: p.ID(), ChannelID: record.GetString("platform_id")}
-	if conn.Connected() {
-		if conn.Source != p.ID() {
-			return apierr.InvalidInput("The selected source and platform must match.")
-		}
-		if key, err = s.Catalogs.ConnectedKey(e.Auth.Id, p.ID(), key.ChannelID); err != nil {
-			return err
-		}
-	}
-	snapshot, err := s.Catalogs.Snapshot(key, jobs.SnapshotOptions{Retry: e.Request.URL.Query().Get("retry") == "1", Page: page, Limit: limit, Query: query, Ascending: ascending})
-	if err != nil {
-		return err
-	}
-	if conn.Connected() {
-		// Recheck before publishing: reconnecting or disconnecting invalidates snapshots.
-		if err := s.Catalogs.ScopeCurrent(key); err != nil {
-			return err
-		}
-	} else {
-		// Wake analysis for unsubscribed channels viewed directly.
-		s.Analysis.Wake(record.Id)
-	}
-	return s.respond(e, http.StatusOK, snapshot)
 }

@@ -62,7 +62,7 @@ func TestHistoryVideosLoadsMoreRowsThanOneQueryHolds(t *testing.T) {
 	for i := range batch {
 		batch[i] = platform.Video{ID: fmt.Sprintf("hist%03d", i), Platform: alpha, Title: "t"}
 	}
-	if err := s.StoreVideos(batch, ""); err != nil {
+	if err := s.StoreVideos(batch); err != nil {
 		t.Fatal(err)
 	}
 	rows := make([]*core.Record, 0, count+1)
@@ -84,7 +84,7 @@ func TestHistoryVideosLoadsMoreRowsThanOneQueryHolds(t *testing.T) {
 
 func mustFindVideoAfterStore(t *testing.T, s *Store, v platform.Video) *core.Record {
 	t.Helper()
-	stored := mustStore(t, s, v, "")
+	stored := mustStore(t, s, v)
 	record, err := s.Video(stored.RecordID)
 	if err != nil {
 		t.Fatal(err)

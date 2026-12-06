@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -309,7 +308,6 @@ func TestPeerTubeNeverContactsAnInstanceThatIsNotListed(t *testing.T) {
 	for _, path := range []string{
 		"/api/video/" + video,
 		"/api/video/" + video + "/comments",
-		"/api/channel/" + channel,
 		"/api/channel/" + channel + "/live",
 		"/api/stream/" + video,
 	} {
@@ -317,6 +315,9 @@ func TestPeerTubeNeverContactsAnInstanceThatIsNotListed(t *testing.T) {
 		if res.Code == http.StatusOK || res.Code >= http.StatusInternalServerError {
 			t.Fatalf("%s: status=%d body=%s", path, res.Code, res.Body)
 		}
+	}
+	if res := request(t, handler, "/api/channel/"+channel, ""); res.Code >= http.StatusInternalServerError {
+		t.Fatalf("the channel of an unlisted instance: status=%d body=%s", res.Code, res.Body)
 	}
 	if fixture.requests.Load() != 0 {
 		t.Fatalf("an unlisted instance led to %d request(s)", fixture.requests.Load())
@@ -332,13 +333,13 @@ func TestPeerTubeChannelListingLiveAndSubscription(t *testing.T) {
 	stored := storedChannel(t, app, "peertube", fixture.channelID(), "Studio")
 
 	listing := contentDecode[contentListing](t, request(t, handler, "/api/channel/"+stored, ""))
-	if listing.Channel.ID != stored || listing.Channel.Platform != "peertube" || listing.Channel.Name != "Studio" || listing.Channel.SubscriberCount != 40 || listing.Channel.Thumbnail != "http://"+fixture.host+"/avatar-large.png" || len(listing.Videos) != 2 {
+	if listing.Channel.ID != stored || listing.Channel.Platform != "peertube" || listing.Channel.Name != "Studio" || listing.Channel.SubscriberCount != 40 || listing.Channel.Thumbnail != "http://"+fixture.host+"/avatar-large.png" {
 		t.Fatalf("channel: %+v", listing)
 	}
 	for _, nativeID := range []string{contentPeerTubeUUID, contentPeerTubeOther} {
-		id := recordIDOf(t, app, "videos", fixture.videoID(nativeID), "peertube")
-		if !slices.ContainsFunc(listing.Videos, func(video platform.Video) bool { return video.ID == id && video.ChannelID == stored }) {
-			t.Fatalf("missing channel video %s: %+v", id, listing.Videos)
+		record, err := newStore(app).FindVideo("peertube", fixture.videoID(nativeID))
+		if err != nil || record.GetString("channel") != stored {
+			t.Fatalf("missing channel video %s: %v", nativeID, err)
 		}
 	}
 

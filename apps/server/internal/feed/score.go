@@ -68,8 +68,9 @@ func rankVideo(v platform.Video, frequency map[string]int, a *anchor, now time.T
 	return result
 }
 
-// topFeed preserves relevance while giving each channel a turn before repeating one. A single available
-// channel can still fill the feed; publication is only a tie-breaker, not the final ordering.
+// topFeed puts the streams in progress first, then preserves relevance while giving each channel a turn
+// before repeating one. A single available channel can still fill the feed; publication is only a
+// tie-breaker, not the final ordering.
 func topFeed(ranked []scored, limit int) []platform.Video {
 	sort.SliceStable(ranked, func(i, j int) bool {
 		if ranked[i].video.Live != ranked[j].video.Live {

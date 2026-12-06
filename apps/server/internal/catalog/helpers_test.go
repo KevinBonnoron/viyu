@@ -11,6 +11,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/testutil"
@@ -52,7 +53,6 @@ type wakes struct{ profiles, publications atomic.Int32 }
 func newStore(t testing.TB) (*Store, core.App, *wakes) {
 	t.Helper()
 	app := testutil.NewApp(t)
-	RegisterHooks(app)
 	w := &wakes{}
 	store := New(app, platform.NewRegistry(fakePlatform{id: alpha}, fakePlatform{id: solo, single: true}), Options{
 		OnProfilesWanted:     func() { w.profiles.Add(1) },
@@ -101,9 +101,9 @@ func listing(platformID, id string) platform.Video {
 	return platform.Video{ID: id, Platform: platformID, ChannelID: "UC" + id, ChannelName: id, Title: id}
 }
 
-func mustStore(t testing.TB, s *Store, v platform.Video, ownerID string) platform.Video {
+func mustStore(t testing.TB, s *Store, v platform.Video) platform.Video {
 	t.Helper()
-	if err := s.StoreVideo(&v, ownerID); err != nil {
+	if err := s.StoreVideo(&v); err != nil {
 		t.Fatal(err)
 	}
 	return v
@@ -125,6 +125,29 @@ func mustFindChannel(t testing.TB, s *Store, platformID, id string) *core.Record
 		t.Fatalf("channel %s: %v", id, err)
 	}
 	return record
+}
+
+func dateTime(t time.Time) types.DateTime {
+	d, _ := types.ParseDateTime(t)
+	return d
+}
+
+func saveSynced(t testing.TB, app core.App, record *core.Record, edit func(*Synced)) {
+	t.Helper()
+	synced := SyncedOf(record)
+	edit(&synced)
+	SetSynced(record, synced)
+	if err := app.Save(record); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func datedBack(t testing.TB, app core.App, record *core.Record, field string, at time.Time) {
+	t.Helper()
+	record.Set(field, at)
+	if err := app.Save(record); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // countChannelQueries counts the queries fn runs that read the channels table.

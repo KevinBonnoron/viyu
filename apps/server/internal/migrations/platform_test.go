@@ -19,7 +19,7 @@ func TestPlatformSelectsMatchTheRegistry(t *testing.T) {
 	app := freshApp(t)
 	runner := ytdlp.New(ytdlp.Options{})
 	registry := all.Registry(all.Options{YouTube: youtube.Options{Runner: runner}, Twitch: twitch.Options{Runner: runner}}).IDs()
-	for _, name := range []string{"channels", "videos", "source_connections", "source_activations", "channel_catalogs"} {
+	for _, name := range []string{"channels", "videos", "source_connections", "source_activations"} {
 		field, ok := collection(t, app, name).Fields.GetByName("platform").(*core.SelectField)
 		if !ok || field.MaxSelect != 1 || !field.Required {
 			t.Errorf("%s.platform must be a required single select: %#v", name, field)

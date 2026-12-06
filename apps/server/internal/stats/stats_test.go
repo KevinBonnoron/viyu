@@ -88,7 +88,7 @@ func (f *fixture) save(collection string, values map[string]any) *core.Record {
 
 func (f *fixture) video(platformID, id, channelID, category string, tags []string) *core.Record {
 	f.t.Helper()
-	return f.save("videos", map[string]any{"platform": platformID, "platform_id": id, "titles": map[string]string{"original": id}, "tags": tags, "category": category, "channel": channelID, "expires_at": "2030-01-01 00:00:00.000Z"})
+	return f.save("videos", map[string]any{"platform": platformID, "platform_id": id, "titles": map[string]string{"original": id}, "tags": tags, "category": category, "channel": channelID})
 }
 
 func (f *fixture) watch(video *core.Record, seconds float64, watched time.Time) {
@@ -108,8 +108,8 @@ func (f *fixture) compute(period string) Stats {
 func TestStatsRankWhatTheProfileWatchedByTimeAndCountVideosOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "stats-rank@example.test")
-	studio := f.save("channels", map[string]any{"platform": alpha, "platform_id": "UCstudio", "name": "Studio", "thumbnail": "https://img.example/studio.jpg", "expires_at": "2030-01-01 00:00:00.000Z"})
-	streamer := f.save("channels", map[string]any{"platform": beta, "platform_id": "streamer", "name": "Streamer", "expires_at": "2030-01-01 00:00:00.000Z"})
+	studio := f.save("channels", map[string]any{"platform": alpha, "platform_id": "UCstudio", "name": "Studio", "thumbnail": "https://img.example/studio.jpg"})
+	streamer := f.save("channels", map[string]any{"platform": beta, "platform_id": "streamer", "name": "Streamer"})
 	// Tags are free text: spelling and spacing differ, a tag may repeat inside one video, and a sentence is no tag.
 	a := f.video(alpha, "a", studio.Id, "Gaming", []string{"Speedrun", " speed  run ", "speedrun", "Minecraft"})
 	b := f.video(alpha, "b", studio.Id, "gaming", []string{"SPEEDRUN", "a very long tag that is really a sentence typed into the tag field"})

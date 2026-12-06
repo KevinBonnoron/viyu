@@ -16,6 +16,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -187,10 +188,8 @@ type video struct {
 	tags                          []string
 	subscriberOnly                bool
 	platform                      string
-	owner                         string
 }
 
-// put saves the videos (public unless owner is set) and returns their record ids by native id.
 func (f *fixture) put(videos ...video) map[string]string {
 	f.t.Helper()
 	ids := map[string]string{}
@@ -200,7 +199,7 @@ func (f *fixture) put(videos ...video) map[string]string {
 			p = alpha
 		}
 		listing := platform.Video{ID: v.id, Platform: p, Title: platform.First(v.title, v.id), ChannelID: v.channel, ChannelName: v.channel, Tags: v.tags, Published: v.published, SubscriberOnly: v.subscriberOnly, SubscriberChecked: true}
-		if err := f.store.StoreVideo(&listing, v.owner); err != nil {
+		if err := f.store.StoreVideo(&listing); err != nil {
 			f.t.Fatal(err)
 		}
 		ids[v.id] = listing.RecordID
@@ -208,14 +207,19 @@ func (f *fixture) put(videos ...video) map[string]string {
 	return ids
 }
 
-// channel returns the record of a stored channel and sets its listing expiry.
 func (f *fixture) channel(platformID, id string, expiresIn time.Duration) *core.Record {
 	f.t.Helper()
 	record, err := f.store.FindChannel(platformID, id)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	record.Set("expires_at", time.Now().Add(expiresIn))
+	at, err := types.ParseDateTime(time.Now().Add(expiresIn - 24*time.Hour))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	synced := catalog.SyncedOf(record)
+	synced.MetadataAt = at
+	catalog.SetSynced(record, synced)
 	if err := f.app.Save(record); err != nil {
 		f.t.Fatal(err)
 	}
@@ -315,7 +319,7 @@ func TestFeedOfAnEmptyCacheIsEmptyNotAnError(t *testing.T) {
 	f := newFixture(t)
 	owner := f.user("feed-empty@example.test")
 	profile := f.profile(owner, "Mine")
-	stub, err := f.store.UpsertChannel(alpha, "UCnever", "Never listed", "", "")
+	stub, err := f.store.UpsertChannel(alpha, "UCnever", "Never listed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +347,7 @@ func TestStaleChannelsAreScheduledOnceAndStillFeedTheLastListing(t *testing.T) {
 	fresh := f.subscribeTo(profile, "UCfresh")
 	stale := f.channel(alpha, "UCstale", -time.Hour)
 	f.subscribe(profile, stale)
-	never, err := f.store.UpsertChannel(alpha, "UCnever", "Never listed", "", "")
+	never, err := f.store.UpsertChannel(alpha, "UCnever", "Never listed", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +366,7 @@ func TestStaleChannelsAreScheduledOnceAndStillFeedTheLastListing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	record.Set("expires_at", time.Now().Add(-time.Hour))
+	record.Set("fetched_at", time.Now().Add(-48*time.Hour))
 	if err := f.app.Save(record); err != nil {
 		t.Fatal(err)
 	}
@@ -392,15 +396,14 @@ func sameSet(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-func TestFeedLeavesOutPrivateVideosOfOtherAccountsAndDisabledPlatforms(t *testing.T) {
+func TestFeedLeavesOutDisabledPlatforms(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	owner, other := f.user("feed-visible@example.test"), f.user("feed-hidden@example.test")
+	owner := f.user("feed-visible@example.test")
 	profile := f.profile(owner, "Mine")
 	ids := f.put(
 		video{id: "public", channel: "UCshared", published: "2026-10-03"},
-		video{id: "mine", channel: "UCshared", published: "2026-10-02", owner: owner.Id},
-		video{id: "theirs", channel: "UCshared", published: "2026-10-01", owner: other.Id},
+		video{id: "older", channel: "UCshared", published: "2026-10-02"},
 		video{id: "beta-video", channel: "UCbeta", published: "2026-10-04", platform: beta},
 	)
 	f.subscribeTo(profile, "UCshared")
@@ -410,13 +413,13 @@ func TestFeedLeavesOutPrivateVideosOfOtherAccountsAndDisabledPlatforms(t *testin
 	}
 	f.subscribe(profile, betaChannel)
 
-	if got, wanted := f.feed(owner, profile), want(ids, "beta-video", "public", "mine"); !reflect.DeepEqual(got, wanted) {
+	if got, wanted := f.feed(owner, profile), want(ids, "beta-video", "public", "older"); !reflect.DeepEqual(got, wanted) {
 		t.Fatalf("feed=%v want=%v", got, wanted)
 	}
 	if err := f.accounts.SetEnabled(owner.Id, beta, false); err != nil {
 		t.Fatal(err)
 	}
-	if got, wanted := f.feed(owner, profile), want(ids, "public", "mine"); !reflect.DeepEqual(got, wanted) {
+	if got, wanted := f.feed(owner, profile), want(ids, "public", "older"); !reflect.DeepEqual(got, wanted) {
 		t.Fatalf("a platform the account turned off must not feed: %v want=%v", got, wanted)
 	}
 }
@@ -579,14 +582,13 @@ func TestRecommendationsAnchorOnCurrentVideo(t *testing.T) {
 	}
 }
 
-func TestRecommendationsIgnoreUnrecordedAndInvisibleAnchors(t *testing.T) {
+func TestRecommendationsIgnoreUnrecordedAnchors(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	owner, other := f.user("reco-unknown@example.test"), f.user("reco-private@example.test")
+	owner := f.user("reco-unknown@example.test")
 	profile := f.profile(owner, "Mine")
 	ids := f.put(
 		video{id: "cached", channel: "UCsubscribed", published: "2026-09-01"},
-		video{id: "private", channel: "UCprivate", tags: []string{"secret"}, published: "2026-09-02", owner: other.Id},
 		video{id: "secret-topic", channel: "UCsubscribed", tags: []string{"secret"}, published: "2026-08-01"},
 	)
 	f.subscribeTo(profile, "UCsubscribed")
@@ -594,10 +596,6 @@ func TestRecommendationsIgnoreUnrecordedAndInvisibleAnchors(t *testing.T) {
 	// An unknown record id still gets generic recommendations: nothing anchors them, nothing is excluded.
 	if got := f.recommend(owner, profile, "neverseen00000"); !reflect.DeepEqual(got, want(ids, "cached", "secret-topic")) {
 		t.Fatalf("recommendations=%v", got)
-	}
-	// A private video of another account anchors nothing: neither its tags nor its channel pull candidates up.
-	if got := f.recommend(owner, profile, ids["private"]); !reflect.DeepEqual(got, want(ids, "cached", "secret-topic")) {
-		t.Fatalf("a private anchor leaked into the ranking: %v", got)
 	}
 }
 
@@ -625,13 +623,12 @@ func TestRecommendationsScoringIsScopedToProfile(t *testing.T) {
 func TestRecommendationsRetrieveAndRankTheAnchorsPeriod(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	owner, other := f.user("reco-period@example.test"), f.user("reco-period-other@example.test")
+	owner := f.user("reco-period@example.test")
 	profile := f.profile(owner, "Mine")
 	videos := []video{
 		{id: "anchor", channel: "UCanchor", published: "2017-09-10", tags: []string{"event"}},
 		{id: "own-neighbor", channel: "UCanchor", published: "2017-09-11", tags: []string{"event"}},
 		{id: "sub-neighbor", channel: "UCsub", published: "2017-09-12", tags: []string{"event"}},
-		{id: "private-neighbor", channel: "UCanchor", published: "2017-09-10", owner: other.Id},
 		{id: "watched-neighbor", channel: "UCanchor", published: "2017-09-10"},
 		{id: "restricted-neighbor", channel: "UCanchor", published: "2017-09-10", subscriberOnly: true},
 		{id: "disabled-neighbor", channel: "UCdisabled", published: "2017-09-10", platform: beta},
@@ -667,7 +664,7 @@ func TestRecommendationsRetrieveAndRankTheAnchorsPeriod(t *testing.T) {
 	if len(got) != recommendationLimit || got[0].RecordID != ids["own-neighbor"] || got[1].RecordID != ids["sub-neighbor"] {
 		t.Fatalf("period ranking = %v", recordIDs(got))
 	}
-	for _, id := range []string{"private-neighbor", "watched-neighbor", "restricted-neighbor", "disabled-neighbor"} {
+	for _, id := range []string{"watched-neighbor", "restricted-neighbor", "disabled-neighbor"} {
 		if slices.Contains(recordIDs(got), ids[id]) {
 			t.Fatalf("%s leaked into recommendations", id)
 		}

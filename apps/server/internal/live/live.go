@@ -100,8 +100,8 @@ func (s *Service) refresh(ctx context.Context, p platform.Platform, channelID st
 		return platform.LiveStream{}, err
 	}
 	if !stream.Live {
-		// A video's live flag is only written when its full metadata is fetched, so without this a stream
-		// that ended would keep its "live" badge in every listing for good.
+		// A video's stream mark is only written when its full metadata is fetched, so without this a stream
+		// that ended would never be fetched again for its final duration and date.
 		if err := s.store.EndLive(p.ID(), p.EndLive(channelID)); err != nil {
 			s.log.Warn("Failed to end the streams of a channel that is not live", "platform", p.ID(), "id", channelID, "error", err)
 		}
@@ -114,7 +114,7 @@ func (s *Service) refresh(ctx context.Context, p platform.Platform, channelID st
 			video.ChannelName = channel.GetString("name")
 			video.ChannelRecordID = channel.Id
 		}
-		if err := s.store.StoreVideo(&video, ""); err != nil {
+		if err := s.store.StoreVideo(&video); err != nil {
 			// A stream that cannot be addressed by record id is not shown: no client may be handed a native id.
 			s.log.Warn("Failed to store a live stream", "platform", p.ID(), "id", channelID, "error", err)
 			return platform.LiveStream{}, err
@@ -186,7 +186,7 @@ func (s *Service) Reconcile(ctx context.Context, channels []*core.Record) {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, err := s.app.FindFirstRecordByFilter("videos", "channel = {:channel} && live = true", dbx.Params{"channel": channel.Id}); err != nil {
+		if _, err := s.app.FindFirstRecordByFilter("videos", "channel = {:channel} && "+catalog.StreamFilter, dbx.Params{"channel": channel.Id}); err != nil {
 			continue
 		}
 		s.Lookup(ctx, channel.GetString("platform"), channel.GetString("platform_id"))

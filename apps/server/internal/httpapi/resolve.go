@@ -50,32 +50,16 @@ func (s *Server) resolve(e *core.RequestEvent) error {
 	if target.Channel {
 		return s.resolveChannel(e, p, target.ID)
 	}
-	record, err := s.Store.EnsureVideo(e.Auth.Id, p.ID(), target.ID)
+	record, err := s.Store.EnsureVideo(p.ID(), target.ID)
 	if err != nil {
 		return apierr.Internal("Failed to resolve the video", err)
 	}
 	if record == nil {
-		// Only another account's private record exists: storing the public metadata makes it public.
-		return s.resolveFromPlatform(e, p, target.ID)
+		return apierr.InvalidInput("Unsupported or invalid video or channel URL.")
 	}
 	video, cached := s.Store.CachedAnswer(record, false)
 	if !cached {
 		video = platform.Video{ID: target.ID, RecordID: record.Id, Platform: p.ID()}
-	}
-	video.Comments = p.CommentsMode()
-	return s.respond(e, http.StatusOK, resolved{Video: &video})
-}
-
-// resolveFromPlatform reads the video's public metadata, stores it and answers it.
-func (s *Server) resolveFromPlatform(e *core.RequestEvent, p platform.Platform, nativeID string) error {
-	ctx, done := s.requestContext(e)
-	defer done()
-	video, err := p.VideoMetadata(ctx, nativeID, "")
-	if err != nil {
-		return err
-	}
-	if err := s.Store.StoreVideo(&video, ""); err != nil {
-		return apierr.Internal("Failed to resolve the video", err)
 	}
 	video.Comments = p.CommentsMode()
 	return s.respond(e, http.StatusOK, resolved{Video: &video})
@@ -87,7 +71,7 @@ func (s *Server) resolveFromPlatform(e *core.RequestEvent, p platform.Platform, 
 func (s *Server) resolveChannel(e *core.RequestEvent, p platform.Platform, nativeID string) error {
 	record, err := s.Store.FindChannel(p.ID(), nativeID)
 	switch {
-	case err == nil && catalog.VisibleTo(record, viewerID(e)):
+	case err == nil:
 		if info := catalog.ChannelOf(record); info != nil {
 			return s.respond(e, http.StatusOK, resolved{Channel: info})
 		}
@@ -96,7 +80,7 @@ func (s *Server) resolveChannel(e *core.RequestEvent, p platform.Platform, nativ
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
-	info, _, err := s.Refresher.Channel(ctx, p.ID(), nativeID)
+	info, err := s.Refresher.Channel(ctx, p.ID(), nativeID)
 	if err != nil {
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
@@ -102,12 +103,6 @@ func TestSubscribingRefusesWhatCannotBeFollowed(t *testing.T) {
 	if subs, err := app.FindAllRecords("subscriptions"); err != nil || len(subs) != 0 {
 		t.Fatalf("a refused subscription was stored: %d %v", len(subs), err)
 	}
-	// A channel another account's session cached privately does not exist for this one.
-	privateRecord, err := newStore(app).UpsertChannel("youtube", libChannelID("private"), "Private", "", other.Id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	libFail(t, subscribe(token, map[string]string{"profile": profile.Id, "channelId": privateRecord.Id}), http.StatusBadRequest, "INVALID_REQUEST")
 }
 
 func TestSubscribingJoinsOnlyCreatorsOfTheSameProfile(t *testing.T) {
@@ -337,8 +332,6 @@ func TestUnsubscribingThroughTheRecordsAPIDeletesTheCreatorLeftWithOneSubscripti
 	}
 }
 
-// A search result names a channel, it lists nothing: a subscribed channel whose listing expired is still
-// refreshed afterwards, and only a real listing renews it.
 func TestASearchResultNamingASubscribedChannelDoesNotRenewIt(t *testing.T) {
 	t.Parallel()
 	listing := newLibListing(t)
@@ -359,7 +352,7 @@ func TestASearchResultNamingASubscribedChannelDoesNotRenewIt(t *testing.T) {
 		t.Fatalf("the search card is not the stored channel: %+v", page.Results)
 	}
 	stored, err := app.FindRecordById("channels", channel.Id)
-	if err != nil || stored.GetString("name") != "Renamed channel" || stored.GetDateTime("expires_at").Time().After(time.Now()) {
+	if err != nil || stored.GetString("name") != "Renamed channel" || catalog.MetadataFresh(stored, time.Now()) {
 		t.Fatalf("a channel card renewed the listing or was not stored: %v %v", stored, err)
 	}
 	if listing.listings() != 0 {
@@ -369,7 +362,7 @@ func TestASearchResultNamingASubscribedChannelDoesNotRenewIt(t *testing.T) {
 	libFeedOf(t, handler, profile.Id, token)
 	waitFor(t, "a real listing to renew the channel", func() bool {
 		stored, err := app.FindRecordById("channels", channel.Id)
-		return err == nil && stored.GetDateTime("expires_at").Time().After(time.Now())
+		return err == nil && catalog.MetadataFresh(stored, time.Now())
 	})
 }
 

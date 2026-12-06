@@ -13,7 +13,7 @@ import (
 
 func (f *fixture) watched(t testing.TB, profile *core.Record, id string) {
 	t.Helper()
-	video := f.record(t, "videos", map[string]any{"platform": alpha, "platform_id": id, "expires_at": "2030-01-01 00:00:00.000Z"})
+	video := f.record(t, "videos", map[string]any{"platform": alpha, "platform_id": id})
 	f.record(t, historyCollection, map[string]any{"profile": profile.Id, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z", "duration_watched": 60})
 }
 

@@ -23,8 +23,8 @@ work, not only while the user's browser is open. Desktop and Android clients can
 - Per process, the server writes the decrypted cookies to a temporary file in a 0700 directory inside the data directory and
   deletes it afterwards. When yt-dlp rotated the session, the new jar replaces the stored one (re-encrypted). The directory is
   emptied on startup.
-- Content fetched through a connection is private to the accounts that fetched it (`owners` on videos and channels);
-  public fetches stay public.
+- Content fetched through a connection is stored in the shared catalog like a public fetch; only the session stays
+  private.
 
 ## Consequences
 

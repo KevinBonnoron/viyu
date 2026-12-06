@@ -15,10 +15,8 @@ import (
 // after DisableChannelProfiles are the seams tests use to stay offline and fast — they are configuration
 // of the parts, never package state, so applications built side by side do not share anything.
 type Options struct {
-	DataDir string
-	UIDir   string
-	// DisableChannelProfiles stops the background lookups of channel avatars and subscriber counts and of
-	// video publication dates.
+	DataDir                string
+	UIDir                  string
 	DisableChannelProfiles bool
 
 	// YTDLP configures the downloader runner shared by every platform (binary, concurrency, backoff).

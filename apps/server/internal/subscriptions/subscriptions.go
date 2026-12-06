@@ -93,8 +93,8 @@ func (s *Service) Subscribed(profileID string) ([]*core.Record, error) {
 }
 
 // Create subscribes the profile to a channel, addressed by its record id: every surface that shows a channel
-// stored it first, and the platform and name of a client are never trusted. The channel must be visible to
-// the account and its platform turned on for it. creatorID, when set, is an existing creator of the same
+// stored it first, and the platform and name of a client are never trusted. The channel's platform must be
+// turned on for the account. creatorID, when set, is an existing creator of the same
 // profile that has no channel on this platform yet. Subscribing twice returns the existing subscription. The
 // same creator on another platform is merged into one creator without asking, so the returned subscription
 // may carry a creator the caller did not name.
@@ -108,7 +108,7 @@ func (s *Service) Create(userID, profileID, channelRecordID, creatorID string) (
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, apierr.Internal("Failed to subscribe", err)
 	}
-	if err != nil || !catalog.VisibleTo(channel, userID) {
+	if err != nil {
 		return nil, apierr.Invalid("Invalid channel")
 	}
 	platformID := channel.GetString("platform")

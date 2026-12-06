@@ -30,7 +30,7 @@ func TestCollectionsKeepTheStreamersOrderAndLeaveOutWhatIsIncomplete(t *testing.
 		}
 		queries++
 		_, _ = io.WriteString(w, `{"data":{"user":{"collections":{"pageInfo":{"hasNextPage":false},"edges":[
-			{"node":{"title":"  Zelda playthrough ","items":{"pageInfo":{"hasNextPage":false},"edges":[{"node":{"id":"30"}},{"node":{"id":"10"}},{"node":{}},{"node":{"id":"20"}},{"node":null}]}}},
+			{"node":{"id":"c1","title":"  Zelda playthrough ","items":{"pageInfo":{"hasNextPage":false},"edges":[{"node":{"id":"30"}},{"node":{"id":"10"}},{"node":{}},{"node":{"id":"20"}},{"node":null}]}}},
 			{"node":{"title":"Too long","items":{"pageInfo":{"hasNextPage":true},"edges":[{"node":{"id":"1"}},{"node":{"id":"2"}}]}}},
 			{"node":{"title":"","items":{"pageInfo":{"hasNextPage":false},"edges":[{"node":{"id":"3"}}]}}},
 			{"node":{"title":"Empty","items":{"pageInfo":{"hasNextPage":false},"edges":[]}}},
@@ -41,7 +41,7 @@ func TestCollectionsKeepTheStreamersOrderAndLeaveOutWhatIsIncomplete(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].Title != "Zelda playthrough" || !slices.Equal(got[0].VideoIDs, []string{"30", "10", "20"}) || queries != 1 {
+	if len(got) != 1 || got[0].ID != "c1" || got[0].Title != "Zelda playthrough" || !slices.Equal(got[0].VideoIDs, []string{"30", "10", "20"}) || queries != 1 {
 		t.Fatalf("collections=%+v after %d queries", got, queries)
 	}
 }

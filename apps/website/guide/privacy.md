@@ -21,9 +21,8 @@ The server operator and anyone with access to its data directory can read your v
 
 ## Who can see a video or channel record
 
-Records fetched through a connected source belong to the accounts that fetched them, and other accounts cannot read them. A
-record fetched without a connected source is public: every account on the server can read it. Once public, a record stays
-public.
+Video and channel records are a shared cache: every account on the server can read them, including those fetched through a
+connected source. Your connected-source session itself (cookies) stays private.
 
 ## Connected-source cookies
 

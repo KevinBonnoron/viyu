@@ -13,12 +13,12 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// contentFreshChannel stores a channel the way a complete listing does: its expiry is renewed, so reading
+// contentFreshChannel stores a channel the way a profile fetch does: its metadata is dated now, so reading
 // the channel needs no refresh.
 func contentFreshChannel(t *testing.T, app core.App, nativeID, name string) {
 	t.Helper()
 	channel := platform.Channel{ID: nativeID, Platform: "youtube", Name: name}
-	if err := newStore(app).StoreChannelListing(&channel, ""); err != nil {
+	if err := newStore(app).StoreChannel(&channel); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -64,7 +64,7 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 
 	// The channel page and the recommendations read what is stored.
 	page := contentDecode[contentListing](t, request(t, handler, "/api/channel/"+channelID, ""))
-	if page.Channel.ID != channelID || len(page.Videos) != 1 || page.Videos[0].ID != videoID || page.Videos[0].ChannelID != channelID {
+	if page.Channel.ID != channelID {
 		t.Fatalf("the channel link did not resolve the canonical owner: %+v", page)
 	}
 	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?profile="+profile.Id+"&video="+videoID, token)); len(recommended) != 0 {
@@ -97,7 +97,7 @@ func TestChannelAvatarIsIndependentOfVideoArtworkAndNameChanges(t *testing.T) {
 
 	const avatar = "https://yt3.googleusercontent.com/fixture-avatar=s0"
 	page := contentDecode[contentListing](t, request(t, handler, "/api/channel/"+recordIDOf(t, app, "channels", "UCfixture", "youtube"), ""))
-	if page.Channel.Thumbnail != avatar || len(page.Videos) != 1 || page.Videos[0].ChannelThumbnail != avatar {
+	if page.Channel.Thumbnail != avatar {
 		t.Fatalf("the channel used video or banner artwork, or trusted a partial owner cache: %+v", page)
 	}
 
@@ -115,22 +115,27 @@ func TestChannelAvatarIsIndependentOfVideoArtworkAndNameChanges(t *testing.T) {
 func TestChannelRefreshKeepsKnownDatesAndVerifiedTitlesWhenTheListingOmitsThem(t *testing.T) {
 	t.Parallel()
 	option, calls := contentDownloader(t, `printf '%s\n' '{"_type":"playlist","id":"UCfixture","channel_id":"UCfixture","channel":"Creator","entries":[{"id":"unknown0001","title":"Unknown"},{"id":"original001","title":"Translated listing title"},{"id":"datedvideo1","title":"Recent"}]}'`)
-	app, handler := newApp(t, option)
+	app, handler := newApp(t, option, func(o *Options) { o.Jobs.Catalogs.ListingSize = 7 })
 	storedVideo(t, app, platform.Video{ID: "datedvideo1", Title: "Recent", ChannelID: "UCfixture", ChannelName: "Creator", Published: "2026-10-06"})
 	storedVideo(t, app, platform.Video{ID: "original001", Title: "Un titre français", OriginalTitle: "Un titre français", OriginalLanguage: "fr-FR", ChannelID: "UCfixture", ChannelName: "Creator", Published: "2025-01-01", FullMetadata: true})
-	path := "/api/channel/" + recordIDOf(t, app, "channels", "UCfixture", "youtube")
+	channelID := recordIDOf(t, app, "channels", "UCfixture", "youtube")
+	path := "/api/channel/" + channelID
 
 	for _, phase := range []string{"fresh listing", "stored listing"} {
-		videos := contentDecode[contentListing](t, request(t, handler, path, "")).Videos
-		if len(videos) != 3 {
-			t.Fatalf("%s: %+v", phase, videos)
+		if page := contentDecode[contentListing](t, request(t, handler, path, "")); page.Channel.ID != channelID {
+			t.Fatalf("%s: %+v", phase, page)
 		}
+		records, err := app.FindRecordsByFilter("videos", "channel = {:channel}", "-published", 0, 0, map[string]any{"channel": channelID})
+		if err != nil || len(records) != 3 {
+			t.Fatalf("%s: %v %v", phase, records, err)
+		}
+		videos := newStore(app).VideosOf(records)
 		dated, original, unknown := recordIDOf(t, app, "videos", "datedvideo1", "youtube"), recordIDOf(t, app, "videos", "original001", "youtube"), recordIDOf(t, app, "videos", "unknown0001", "youtube")
-		if videos[0].ID != dated || videos[0].Published != "2026-10-06" || videos[1].ID != original || videos[1].Title != "Un titre français" || videos[1].OriginalLanguage != "fr-FR" || videos[2].ID != unknown || videos[2].Published != "" {
+		if videos[0].RecordID != dated || videos[0].Published != "2026-10-06" || videos[1].RecordID != original || videos[1].Title != "Un titre français" || videos[1].OriginalLanguage != "fr-FR" || videos[2].RecordID != unknown || videos[2].Published != "" {
 			t.Fatalf("%s lost known publication metadata or ordered unknown dates first: %+v", phase, videos)
 		}
 	}
-	if calls.count("/channel/UCfixture/videos") != 1 {
+	if calls.count("/channel/UCfixture/videos", "--playlist-end 30") != 1 {
 		t.Fatalf("the second page view should have come from the store: %q", calls.all())
 	}
 }

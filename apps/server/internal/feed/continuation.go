@@ -6,7 +6,6 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
@@ -24,9 +23,6 @@ func (s *Service) nextSeriesVideo(userID, anchorVideoRecordID string) (*platform
 	if err != nil {
 		return nil, err
 	}
-	if !catalog.VisibleTo(anchor, userID) {
-		return nil, nil
-	}
 	channelID := anchor.GetString("channel")
 	channel, err := s.store.Channel(channelID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -34,9 +30,6 @@ func (s *Service) nextSeriesVideo(userID, anchorVideoRecordID string) (*platform
 	}
 	if err != nil {
 		return nil, err
-	}
-	if !catalog.VisibleTo(channel, userID) {
-		return nil, nil
 	}
 	active, err := s.accounts.Activations(userID)
 	if err != nil {
@@ -66,7 +59,7 @@ func (s *Service) nextSeriesVideo(userID, anchorVideoRecordID string) (*platform
 			if err != nil {
 				return nil, err
 			}
-			if video.GetString("channel") != channelID || !catalog.VisibleTo(video, userID) || !active[next.Platform] {
+			if video.GetString("channel") != channelID || !active[next.Platform] {
 				return nil, nil
 			}
 			return &next, nil

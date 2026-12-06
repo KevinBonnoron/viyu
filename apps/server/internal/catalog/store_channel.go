@@ -6,34 +6,47 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// expired is the expiry of a channel that was never listed.
-func expired() time.Time { return time.Unix(0, 0) }
-
-// profileSyncedField records when a real profile of the channel was last stored: the channel metadata
-// (creation date, country, totals) is optional, so only this tells a channel that never had a profile
-// stored from one whose provider omits those fields.
-const profileSyncedField = "profile_synced_at"
-
-// ProfileSynced tells whether a real profile of the channel was ever stored. A channel whose profile
-// predates the channel metadata is not synced: it gets one lookup, after which absent metadata settles.
-func ProfileSynced(r *core.Record) bool {
-	return !r.GetDateTime(profileSyncedField).IsZero()
+// Synced is the synced field of a channels record: no zero date was ever fetched (metadata) or completely listed (catalog).
+type Synced struct {
+	MetadataAt types.DateTime `json:"metadata_at"`
+	ListingAt  types.DateTime `json:"listing_at"`
 }
 
-// profileMissing tells whether a channel record still lacks what the profile backfill fills in.
+func SyncedOf(r *core.Record) Synced {
+	var s Synced
+	_ = r.UnmarshalJSONField("synced", &s)
+	return s
+}
+
+func SetSynced(r *core.Record, s Synced) {
+	r.Set("synced", s)
+}
+
+// MetadataFresh is false for a channel whose metadata was never fetched (a stub a video, a search result or a file named).
+func MetadataFresh(r *core.Record, now time.Time) bool {
+	return fresh(SyncedOf(r).MetadataAt.Time(), now)
+}
+
+// VideoFresh is false for a video that was never fetched (a stub a file named).
+func VideoFresh(r *core.Record, now time.Time) bool {
+	return fresh(r.GetDateTime("fetched_at").Time(), now)
+}
+
 func profileMissing(r *core.Record) bool {
-	return r.GetString("thumbnail") == "" || r.GetFloat("subscriber_count") == 0 || !ProfileSynced(r)
+	return r.GetString("thumbnail") == "" || SyncedOf(r).MetadataAt.IsZero()
 }
 
 // totals is the content of the totals field of a channels record: the totals the provider reported. A nil
 // total was never reported, which a stored zero is not.
 type totals struct {
-	VideoCount *float64 `json:"video_count"`
-	ViewCount  *float64 `json:"view_count"`
+	Subscribers *float64 `json:"subscribers,omitempty"`
+	Videos      *float64 `json:"videos,omitempty"`
+	Views       *float64 `json:"views,omitempty"`
 }
 
 func totalsOf(r *core.Record) totals {
@@ -64,20 +77,23 @@ func providerDate(s string) string {
 // stored value: a partial profile never erases metadata.
 func applyProfileDetails(r *core.Record, c *platform.Channel) {
 	if created := providerDate(c.CreatedAt); created != "" {
-		r.Set("channel_created_at", created)
+		r.Set("platform_created_at", created)
 	}
 	if country := strings.TrimSpace(c.Country); country != "" {
 		r.Set("country", country)
 	}
 	stored := totalsOf(r)
 	merged := stored
+	if c.SubscriberCount != 0 && reported(&c.SubscriberCount) {
+		merged.Subscribers = &c.SubscriberCount
+	}
 	if reported(c.VideoCount) {
-		merged.VideoCount = c.VideoCount
+		merged.Videos = c.VideoCount
 	}
 	if reported(c.ViewCount) {
-		merged.ViewCount = c.ViewCount
+		merged.Views = c.ViewCount
 	}
-	if !sameTotal(stored.VideoCount, merged.VideoCount) || !sameTotal(stored.ViewCount, merged.ViewCount) {
+	if !sameTotal(stored.Subscribers, merged.Subscribers) || !sameTotal(stored.Videos, merged.Videos) || !sameTotal(stored.Views, merged.Views) {
 		r.Set("totals", merged)
 	}
 }
@@ -89,20 +105,23 @@ func sameTotal(a, b *float64) bool {
 // fillProfileDetails gives c the stored channel metadata its profile omitted, so the answer carries what
 // the record knows.
 func fillProfileDetails(c *platform.Channel, r *core.Record) {
-	c.CreatedAt = r.GetString("channel_created_at")
+	c.CreatedAt = r.GetString("platform_created_at")
 	c.Country = r.GetString("country")
 	t := totalsOf(r)
-	c.VideoCount, c.ViewCount = t.VideoCount, t.ViewCount
+	if t.Subscribers != nil {
+		c.SubscriberCount = *t.Subscribers
+	}
+	c.VideoCount, c.ViewCount = t.Videos, t.Views
 }
 
-// UpsertChannel stores a channel a video or a search result names: its name and avatar, when it has them.
-// A channel created here starts expired (a video establishes who owns it, not a fresh listing) and an
-// existing one keeps its expiry. ownerID is empty for a public fetch: see applyOwners. It returns the record.
-func (s *Store) UpsertChannel(platformID, nativeID, name, thumbnail, ownerID string) (*core.Record, error) {
+// UpsertChannel stores a channel a video or a search result names: its name and avatar, when it has them. A
+// channel created here has no metadata yet (a video establishes who the channel is, not what it looks like),
+// which asks for the profile to be filled in. It returns the record.
+func (s *Store) UpsertChannel(platformID, nativeID, name, thumbnail string) (*core.Record, error) {
 	var record *core.Record
 	var w wanted
 	err := s.write(func(tx *Store) error {
-		r, written, err := tx.upsertChannel(platformID, nativeID, name, thumbnail, ownerID)
+		r, written, err := tx.upsertChannel(platformID, nativeID, name, thumbnail)
 		if err != nil {
 			return err
 		}
@@ -117,13 +136,8 @@ func (s *Store) UpsertChannel(platformID, nativeID, name, thumbnail, ownerID str
 	return record, nil
 }
 
-func (s *Store) upsertChannel(platformID, nativeID, name, thumbnail, ownerID string) (*core.Record, bool, error) {
+func (s *Store) upsertChannel(platformID, nativeID, name, thumbnail string) (*core.Record, bool, error) {
 	return s.upsert(channels, platformID, nativeID, func(r *core.Record) error {
-		if r.IsNew() {
-			// A video establishes owner identity, not a fresh channel listing.
-			r.Set("expires_at", expired())
-		}
-		applyOwners(r, ownerID)
 		if name != "" {
 			r.Set("name", name)
 		}
@@ -136,26 +150,11 @@ func (s *Store) upsertChannel(platformID, nativeID, name, thumbnail, ownerID str
 	})
 }
 
-// StoreChannelListing stores a channel profile and reports the record id back through c. The caller has
-// cached a listing of the channel, so its expiry is renewed (see renewMargin): StoreChannelProfile is for
-// a caller that has not. ownerID is empty for a public fetch: see applyOwners.
-func (s *Store) StoreChannelListing(c *platform.Channel, ownerID string) error {
-	return s.storeChannel(c, true, ownerID)
-}
-
-// StoreChannelProfile stores a channel profile without renewing the channel's expiry. A profile alone is
-// not a listing: the subscription refresh decides from that expiry whether the videos of a subscribed
-// channel need fetching, so renewing it here would hide the channel from the refresh. A channel record
-// created here starts expired, like one created by UpsertChannel.
-func (s *Store) StoreChannelProfile(c *platform.Channel, ownerID string) error {
-	return s.storeChannel(c, false, ownerID)
-}
-
-func (s *Store) storeChannel(c *platform.Channel, renew bool, ownerID string) error {
+func (s *Store) StoreChannel(c *platform.Channel) error {
 	var w wanted
 	var stored *core.Record
 	err := s.write(func(tx *Store) error {
-		r, written, err := tx.upsertChannelProfile(c, renew, true, ownerID)
+		r, written, err := tx.upsertChannelProfile(c, true)
 		if err != nil {
 			return err
 		}
@@ -174,11 +173,8 @@ func (s *Store) storeChannel(c *platform.Channel, renew bool, ownerID string) er
 }
 
 // upsertChannelProfile stores what c says of its channel. profile is true when c comes from a lookup of the
-// channel itself, which marks the profile as synced (see ProfileSynced); a stub a search result or a video
-// names is not a profile.
-func (s *Store) upsertChannelProfile(c *platform.Channel, renew, profile bool, ownerID string) (*core.Record, bool, error) {
+func (s *Store) upsertChannelProfile(c *platform.Channel, profile bool) (*core.Record, bool, error) {
 	return s.upsert(channels, c.Platform, c.ID, func(r *core.Record) error {
-		applyOwners(r, ownerID)
 		if thumbnail := platform.ChannelImageURL(c.Thumbnail); thumbnail != "" {
 			r.Set("thumbnail", thumbnail)
 		}
@@ -188,20 +184,13 @@ func (s *Store) upsertChannelProfile(c *platform.Channel, renew, profile bool, o
 		if description := truncateDescription(c.Description); description != "" {
 			r.Set("description", description)
 		}
-		if c.SubscriberCount != 0 {
-			r.Set("subscriber_count", c.SubscriberCount)
-		}
 		applyProfileDetails(r, c)
-		if profile && !ProfileSynced(r) {
-			r.Set(profileSyncedField, time.Now())
-		}
-		switch {
-		case renew:
-			if expiry, ok := renewal(r.GetDateTime("expires_at").Time(), time.Now()); ok {
-				r.Set("expires_at", expiry)
+		if profile {
+			synced := SyncedOf(r)
+			if at, renewed := stamped(synced.MetadataAt.Time(), time.Now()); renewed {
+				synced.MetadataAt, _ = types.ParseDateTime(at)
+				SetSynced(r, synced)
 			}
-		case r.IsNew():
-			r.Set("expires_at", expired())
 		}
 		return nil
 	})

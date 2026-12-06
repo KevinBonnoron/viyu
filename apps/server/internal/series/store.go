@@ -130,7 +130,7 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 	}
 	if catalogComplete {
 		for name, record := range byName {
-			if !kept[name] {
+			if !kept[name] && !record.GetBool("curated") {
 				if err := tx.Delete(record); err != nil {
 					return err
 				}
@@ -228,7 +228,6 @@ func (s *Store) ChannelSummariesData(channel *core.Record) ([]Series, error) {
 			COALESCE(v.published, '') AS published
 		FROM series s JOIN json_each(s.videos) member JOIN videos v ON v.id = member.value
 		WHERE s.channel = {:channel}
-		  AND json_array_length(COALESCE(NULLIF(v.owners, ''), '[]')) = 0
 		ORDER BY s.id, CAST(member.key AS INTEGER)`).
 		Bind(dbx.Params{"channel": channel.Id}).All(&members)
 	if err != nil {

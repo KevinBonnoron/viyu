@@ -94,11 +94,3 @@ func (s *Server) requestContext(e *core.RequestEvent) (context.Context, func()) 
 	stop := context.AfterFunc(s.Group.Context(), cancel)
 	return ctx, func() { stop(); cancel() }
 }
-
-// viewerID is the id of the account making the request, empty when there is none.
-func viewerID(e *core.RequestEvent) string {
-	if e.Auth == nil {
-		return ""
-	}
-	return e.Auth.Id
-}

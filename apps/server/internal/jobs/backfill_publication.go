@@ -49,7 +49,7 @@ func (b *PublicationBackfill) Run(ctx context.Context) {
 func (b *PublicationBackfill) missing(limit int) ([]*core.Record, error) {
 	var candidates []*core.Record
 	err := candidateQuery(b.app, "videos",
-		dbx.NewExp("(published = '' OR published IS NULL) AND COALESCE(live, 0) = 0"),
+		dbx.NewExp("(published = '' OR published IS NULL) AND COALESCE(CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.live') END, 0) = 0"),
 		"channel IN (SELECT channel FROM subscriptions)", "created",
 		platformIDsInUse(b.sources), limit).
 		All(&candidates)
@@ -91,7 +91,7 @@ func (b *PublicationBackfill) fetch(ctx context.Context, platformID, nativeID st
 		}
 		return
 	}
-	if err := b.store.StoreVideo(&video, ""); err != nil {
+	if err := b.store.StoreVideo(&video); err != nil {
 		logging.Of(b.app).Warn("Failed to cache video publication date", "id", nativeID, "platform", platformID, "error", err)
 	}
 }

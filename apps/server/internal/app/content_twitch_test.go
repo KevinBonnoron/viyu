@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
+
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
@@ -97,6 +99,14 @@ func TestTwitchChannelPageIsCompletedFromTwitchAndFlagsSubscriberOnlyVODs(t *tes
 	downloader, _ := contentDownloader(t, contentTwitchDownloader)
 	app, handler := newApp(t, twitch, downloader)
 	channel := storedChannel(t, app, "twitch", "channel", "")
+	record, err := app.FindRecordById("channels", channel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog.SetSynced(record, catalog.Synced{ListingAt: types.NowDateTime()})
+	if err := app.Save(record); err != nil {
+		t.Fatal(err)
+	}
 
 	res := request(t, handler, "/api/channel/"+channel, "")
 	listing := contentDecode[contentListing](t, res)
@@ -104,16 +114,20 @@ func TestTwitchChannelPageIsCompletedFromTwitchAndFlagsSubscriberOnlyVODs(t *tes
 	if listing.Channel.ID != channel || listing.Channel.Name != "Channel" || listing.Channel.Thumbnail != "https://static-cdn.example/channel-150x150.png" || listing.Channel.SubscriberCount != 1234 || listing.Channel.Description != "Streams" {
 		t.Fatalf("the channel was not completed from Twitch: %+v", listing.Channel)
 	}
-	if len(listing.Videos) != 1 {
-		t.Fatalf("videos: %+v", listing.Videos)
+	if strings.Contains(res.Body.String(), `"videos"`) {
+		t.Fatalf("the channel answer carries videos: %s", res.Body)
 	}
-	vod := listing.Videos[0]
+	record, err = newStore(app).FindVideo("twitch", "123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vod := newStore(app).VideoOf(record)
 	// What the listing knows is kept; what it omits (the date) comes from Twitch.
-	if vod.ID != recordIDOf(t, app, "videos", "123", "twitch") || vod.Duration != 120 || vod.ViewCount != 42 || vod.Published != "2026-11-06T12:30:00Z" || !vod.OriginalTitleVerified {
+	if vod.Duration != 120 || vod.ViewCount != 42 || vod.Published != "2026-11-06T12:30:00Z" || !vod.OriginalTitleVerified || record.GetString("channel") != channel {
 		t.Fatalf("the VOD was not completed from Twitch: %+v", vod)
 	}
-	if !vod.SubscriberOnly || !strings.Contains(res.Body.String(), `"subscriberOnly":true`) {
-		t.Fatalf("the restricted VOD carries no flag: %s", res.Body)
+	if !vod.SubscriberOnly {
+		t.Fatalf("the restricted VOD carries no flag: %+v", vod)
 	}
 	if page.profiles.Load() != 1 || page.access.Load() != 1 {
 		t.Fatalf("one listing took %d profile and %d access requests, want 1 and 1", page.profiles.Load(), page.access.Load())
@@ -133,7 +147,7 @@ func TestSubscriberOnlyIsStoredAndOnlyOverwrittenByAKnownAnswer(t *testing.T) {
 	}
 	listing := func(restricted, checked bool) {
 		v := platform.Video{ID: "4001", Platform: "twitch", ChannelID: "streamer", ChannelName: "Streamer", Title: "VOD", SubscriberOnly: restricted, SubscriberChecked: checked}
-		if err := store.StoreVideo(&v, ""); err != nil {
+		if err := store.StoreVideo(&v); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -182,7 +196,7 @@ func TestATwitchStreamInProgressIsFlaggedAndNeverServedFromTheStore(t *testing.T
 	if stream := get("channel"); !stream.Live || stream.Title != "Channel (live)" {
 		t.Fatalf("a channel login is a stream in progress: %+v", stream)
 	}
-	if record, err := app.FindRecordById("videos", records["channel"]); err != nil || !record.GetBool("live") {
+	if record, err := app.FindRecordById("videos", records["channel"]); err != nil || !catalog.MetadataOf(record).Live {
 		t.Fatalf("the live flag was not remembered: %v", err)
 	}
 	// A stream is only true right now: what is stored about it is never an answer.
