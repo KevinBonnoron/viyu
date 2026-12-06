@@ -76,7 +76,8 @@ The palette does not open over another modal form or confirmation.
 **Subscriptions** shows the newest videos of the channels you follow. Channel avatars toggle a filter; selecting a channel
 narrows the timeline and the search field filters titles and creators. The sidebar counts the profile's subscriptions.
 
-- Expired channel listings are refreshed in the background, a few at a time; cached videos show immediately.
+- The server refreshes the channels you follow in the background, once an hour when they went stale; cached videos show
+  immediately and new ones appear as they are stored.
 - **Continue watching** also tops the **Videos** tab: the unfinished videos of the channels you follow, narrowed by the
   selected channels and platform. Older eligible videos are still found when recent history belongs to other channels.
   It is hidden while you search.

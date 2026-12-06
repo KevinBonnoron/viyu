@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"slices"
-	"sync"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -19,7 +18,7 @@ import (
 
 // RefresherOptions tunes a Refresher; a zero field takes the default.
 type RefresherOptions struct {
-	// Concurrency bounds the channels listed at once, by Refresh and by the background queue (default 4).
+	// Concurrency bounds the channels listed at once, by the background queue (default 4).
 	Concurrency int
 	// ListingSize is how many videos of a channel one listing asks for (default 30).
 	ListingSize int
@@ -39,8 +38,8 @@ const staleBatch = 500
 // refreshTarget is what a background refresh needs to list a channel.
 type refreshTarget struct{ platform, id string }
 
-// Refresher keeps the listings of subscribed channels fresh: a blocking refresh for the caller who wants
-// the answer, and a background one for reads that must never wait for a downloader.
+// Refresher keeps the listings of subscribed channels fresh in the background, for the reads and the upkeep
+// that must never wait for a downloader, and lists a public channel for the callers who want the answer.
 type Refresher struct {
 	app       core.App
 	platforms *platform.Registry
@@ -164,27 +163,8 @@ func (r *Refresher) stale(channels []*core.Record) []*core.Record {
 	return needing
 }
 
-// Refresh lists the stale channels with bounded parallelism and waits for them. A failing channel is
-// counted and never blocks the others; only the cancellation of ctx is returned as an error.
-func (r *Refresher) Refresh(ctx context.Context, channels []*core.Record) (refreshed, failed int, err error) {
-	var mu sync.Mutex
-	forEachBounded(ctx, r.stale(channels), r.opts.Concurrency, nil, func(channel *core.Record) {
-		id := channel.GetString("platform_id")
-		_, _, refreshErr := r.Channel(ctx, channel.GetString("platform"), id)
-		mu.Lock()
-		defer mu.Unlock()
-		if refreshErr != nil {
-			logging.Of(r.app).Warn("Failed to refresh subscribed channel", "id", id, "error", refreshErr)
-			failed++
-		} else {
-			refreshed++
-		}
-	})
-	return refreshed, failed, ctx.Err()
-}
-
 // Schedule queues the stale channels for a background refresh and returns at once: a read of the feed or
-// of the recommendations must never wait for a downloader. A channel that already has a refresh pending or
+// of the recommendations, like a pass of the upkeep, must never wait for a downloader. A channel that already has a refresh pending or
 // running is not queued twice, one refreshed or failed a moment ago is left alone (see
 // RefresherOptions.Retry), and what the queue cannot hold is dropped: the next read asks again.
 func (r *Refresher) Schedule(channels []*core.Record) {

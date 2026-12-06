@@ -246,7 +246,7 @@ func TestMarkSeenForOneCreatorKeepsTheOthers(t *testing.T) {
 	betaSub := f.subscribe(t, profile, beta, "beta-creator", "Beta")
 	groupedA := f.subscribe(t, profile, alpha, "grouped-a", "Grouped")
 	groupedB := f.subscribe(t, profile, beta, "grouped-b", "Grouped")
-	if grouped, err := f.service.AutoGroup(profile.Id); err != nil || grouped != 1 {
+	if grouped, err := AutoGroup(f.app, profile.Id); err != nil || grouped != 1 {
 		t.Fatalf("auto group: %d %v", grouped, err)
 	}
 	day := midnight(time.Now())

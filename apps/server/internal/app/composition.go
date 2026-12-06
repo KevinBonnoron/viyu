@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"path/filepath"
 	"strings"
@@ -37,10 +38,15 @@ type JobOptions struct {
 	Refresher    jobs.RefresherOptions
 	Catalogs     jobs.CatalogOptions
 	Analysis     jobs.AnalysisOptions
+	UpkeepEvery  time.Duration
 }
 
 // janitorEvery is how often the in-memory caches drop what expired.
 const janitorEvery = time.Minute
+
+// upkeepEvery is longer than the refresher's retry delay (10 minutes), so a channel whose refresh failed is
+// tried again at the next pass rather than on every one.
+const upkeepEvery = time.Hour
 
 // running is what a started application holds on to.
 type running struct {
@@ -149,6 +155,11 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	group.Go(analysis.Run)
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, janitorEvery, mediaProxy.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
+	})
+	upkeep := jobs.NewUpkeep(app, accountSources, refresher, liveService)
+	group.Go(func(ctx context.Context) {
+		upkeep.Run(ctx)
+		janitor(ctx, cmp.Or(opts.Jobs.UpkeepEvery, upkeepEvery), func() { upkeep.Run(ctx) })
 	})
 	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
 	return nil

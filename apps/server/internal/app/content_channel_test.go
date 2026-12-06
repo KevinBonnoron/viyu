@@ -3,7 +3,6 @@ package app
 import (
 	"database/sql"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,7 +28,7 @@ func contentFreshChannel(t *testing.T, app core.App, nativeID, name string) {
 // public discovery answers with no extra videos in this fixture. The downloader answers about the channel
 // only once the gate file exists: the feed schedules a refresh of the stale channel in the background, and
 // without the gate that refresh could store the listing before the same request reads the store.
-func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
+func TestFeedAnswersFromTheStoreAndTheBackgroundRefreshFillsIt(t *testing.T) {
 	t.Parallel()
 	gate := filepath.Join(t.TempDir(), "open")
 	option, _ := contentDownloader(t, `case "$*" in *ytsearch*|*search_query*) exit 0 ;; esac
@@ -48,10 +47,6 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 	}
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
 		t.Fatal(err)
-	}
-	res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh?profile="+profile.Id, token, "")
-	if refreshed := contentDecode[map[string]int](t, res); refreshed["failed"] != 0 {
-		t.Fatalf("refresh: %s", res.Body)
 	}
 	var videos []platform.Video
 	waitFor(t, "the refreshed listing in the feed", func() bool {
@@ -75,6 +70,22 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?profile="+profile.Id+"&video="+videoID, token)); len(recommended) != 0 {
 		t.Fatalf("the only video is the one being watched: %+v", recommended)
 	}
+}
+
+func TestTheUpkeepRefreshesStaleSubscriptionsWithoutAnyRequest(t *testing.T) {
+	t.Parallel()
+	option, _ := contentDownloader(t, `case "$*" in *ytsearch*|*search_query*) exit 0 ;; esac
+`+contentTwitchDownloader)
+	every := func(o *Options) {
+		o.Jobs.Analysis.Debounce = time.Hour
+		o.Jobs.UpkeepEvery = 20 * time.Millisecond
+	}
+	app, _ := newApp(t, every, option)
+	contentSubscribe(t, app, profileOf(t, app, testUser(t, app, "upkeep-owner@example.test")), "twitch", "channel", "")
+	waitFor(t, "the upkeep to list the stale channel", func() bool {
+		_, err := newStore(app).FindVideo("twitch", "123")
+		return err == nil
+	})
 }
 
 func TestChannelAvatarIsIndependentOfVideoArtworkAndNameChanges(t *testing.T) {

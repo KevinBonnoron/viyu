@@ -93,9 +93,6 @@ export function SubscriptionVideoPages({
   liveVideos,
   excludedIds,
   visible,
-  refreshing,
-  refreshFailed,
-  onRetryRefresh,
   onCountChange,
 }: {
   channelIds: string[];
@@ -108,9 +105,6 @@ export function SubscriptionVideoPages({
   /** `videos` record ids shown elsewhere on the page (the continue-watching row): left out of the timeline. */
   excludedIds: ReadonlySet<string>;
   visible: boolean;
-  refreshing: boolean;
-  refreshFailed: boolean;
-  onRetryRefresh: () => void;
   onCountChange: (count: number | null) => void;
 }) {
   const { t } = useI18n();
@@ -196,7 +190,7 @@ export function SubscriptionVideoPages({
       ))
     : null;
   const loading = !ready || fetching;
-  const settled = ready && !fetching && !refreshing && !failed;
+  const settled = ready && !fetching && !failed;
   // A stream already stored as a video is shown once, as its live card.
   const liveIds = new Set(liveVideos.map((video) => `${video.platform}:${video.id}`));
   const shown = [...liveVideos, ...videos.filter((video) => !liveIds.has(`${video.platform}:${video.id}`) && !excludedIds.has(video.id))];
@@ -213,7 +207,7 @@ export function SubscriptionVideoPages({
           onEndReached={visible && frontier && !fetching && !failed ? () => void frontier.fetchNextPage() : undefined}
         />
       )}
-      {(loading || (refreshing && shown.length === 0)) && (
+      {loading && (
         <div aria-live="polite" aria-busy="true">
           <span className="sr-only">{t(shown.length === 0 ? 'subscriptions.loading' : 'search.moreLoading')}</span>
           <VideoGridSkeleton fillViewport={shown.length === 0} />
@@ -229,9 +223,6 @@ export function SubscriptionVideoPages({
             setRetry((value) => value + 1);
           }}
         />
-      )}
-      {settled && shown.length === 0 && refreshFailed && (
-        <ErrorSnackbar message={t('errors.sourceRequestFailed')} action={t('common.retry')} onAction={onRetryRefresh} />
       )}
       {settled && shown.length === 0 && excludedIds.size === 0 && complete && (
         <p className="py-8 text-center text-sm text-muted-foreground">{t(query ? 'subscriptions.noSearchResults' : 'subscriptions.filter.empty')}</p>

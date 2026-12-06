@@ -165,13 +165,9 @@ func (s *Service) Create(userID, profileID, channelRecordID, creatorID string) (
 	if err != nil {
 		return nil, internalError("Failed to subscribe", err)
 	}
-	// Grouping is a convenience: its failure never fails the subscription.
-	if grouped, groupErr := s.AutoGroup(profile.Id); groupErr != nil {
-		logging.Of(s.app).Warn("Failed to group subscriptions automatically", "error", groupErr)
-	} else if grouped > 0 {
-		if fresh, findErr := s.app.FindRecordById(subscriptionsCollection, subscription.Id); findErr == nil {
-			subscription = fresh
-		}
+	// The hook of RegisterHooks may have grouped the subscription once the transaction committed.
+	if fresh, findErr := s.app.FindRecordById(subscriptionsCollection, subscription.Id); findErr == nil {
+		subscription = fresh
 	}
 	return subscription, nil
 }
@@ -370,8 +366,25 @@ func PruneCreators(app core.App, profileID string) error {
 	return nil
 }
 
-// RegisterHooks keeps the creators consistent when a client deletes a subscription through the records API.
+// RegisterHooks groups a created subscription with the profile's obvious cross-platform duplicates, and so the profiles subscribed
+// to a renamed channel (a refresh often brings the name another platform's channel already has). Deleting a subscription through
+// the records API prunes the creators it leaves with a single member.
 func RegisterHooks(app core.App) {
+	app.OnRecordAfterCreateSuccess(subscriptionsCollection).BindFunc(func(e *core.RecordEvent) error {
+		autoGroupProfiles(e.App, e.Record.GetString("profile"))
+		return e.Next()
+	})
+	app.OnRecordAfterUpdateSuccess(channelsCollection).BindFunc(func(e *core.RecordEvent) error {
+		if e.Record.GetString("name") != e.Record.Original().GetString("name") {
+			var profiles []string
+			err := e.App.DB().Select("profile").Distinct(true).From(subscriptionsCollection).Where(dbx.HashExp{"channel": e.Record.Id}).Column(&profiles)
+			if err != nil {
+				logging.Of(e.App).Warn("Failed to find the profiles subscribed to a renamed channel", "channel", e.Record.Id, "error", err)
+			}
+			autoGroupProfiles(e.App, profiles...)
+		}
+		return e.Next()
+	})
 	app.OnRecordDeleteRequest(subscriptionsCollection).BindFunc(func(e *core.RecordRequestEvent) error {
 		profileID := e.Record.GetString("profile")
 		if err := e.Next(); err != nil {
@@ -382,6 +395,15 @@ func RegisterHooks(app core.App) {
 		}
 		return nil
 	})
+}
+
+// autoGroupProfiles logs a failure instead of returning it: grouping never fails the write that triggered it.
+func autoGroupProfiles(app core.App, profileIDs ...string) {
+	for _, profileID := range profileIDs {
+		if _, err := AutoGroup(app, profileID); err != nil {
+			logging.Of(app).Warn("Failed to group subscriptions automatically", "profile", profileID, "error", err)
+		}
+	}
 }
 
 // recordsByID loads records by id in batches. An id that has no record has no entry.

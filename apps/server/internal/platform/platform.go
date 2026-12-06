@@ -49,6 +49,9 @@ type Platform interface {
 	// TrustedMediaHost reports whether the platform's own media may be fetched from host with the
 	// manifest's credentials stripped to what a public CDN needs.
 	TrustedMediaHost(host string) bool
+	// CleanThumbnails returns a video's thumbnail list as it is stored, the main one first. It is idempotent and never changes its
+	// argument; videoID is the video's native id.
+	CleanThumbnails(videoID string, thumbnails []string) []string
 
 	Search(ctx context.Context, session Session, query string, page int) (SearchPage, error)
 	VideoMetadata(ctx context.Context, id, cookieFile string) (Video, error)

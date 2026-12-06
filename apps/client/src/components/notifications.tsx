@@ -12,9 +12,6 @@ import { useProfiles } from '@/providers/profiles-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { NewVideos, NewVideosResponse } from '@/types';
 
-/** Releases are looked for this often while the page is visible. */
-const CHECK_INTERVAL_MS = 5 * 60_000;
-
 type NotificationsState = {
   /** The listed creators of enabled platforms; empty until the first answer. */
   items: NewVideos[];
@@ -70,27 +67,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     [update],
   );
 
-  // Expired channel listings are refreshed first (the server only fetches the stale ones), so a creator's
-  // new video is known before it is counted. The answers are not cancelled: a stale one is simply ignored.
+  // Read when the shell mounts and whenever the list is opened (`refresh`); the server stores new videos on its own.
   useAbortableEffect(
     (signal) => {
-      if (!profileId) {
-        return;
+      if (profileId) {
+        void list(profileId, signal);
       }
-      const check = () => {
-        if (document.hidden) {
-          return;
-        }
-        void api.subscriptions
-          .refresh(profileId)
-          .catch(() => undefined)
-          .then(() => (signal.aborted ? undefined : list(profileId, signal)));
-      };
-      check();
-      const interval = window.setInterval(check, CHECK_INTERVAL_MS);
-      return () => window.clearInterval(interval);
     },
-    [profileId],
+    [profileId, list],
   );
 
   const refresh = useCallback(() => {

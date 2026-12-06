@@ -31,9 +31,10 @@ type fakePlatform struct {
 	platform.Platform // the methods a store never calls stay unimplemented
 }
 
-func (fakePlatform) ID() string                  { return "youtube" }
-func (fakePlatform) SingleTitle() bool           { return false }
-func (fakePlatform) ValidVideoID(id string) bool { return fakeID.MatchString(id) }
+func (fakePlatform) ID() string                                             { return "youtube" }
+func (fakePlatform) SingleTitle() bool                                      { return false }
+func (fakePlatform) CleanThumbnails(_ string, thumbnails []string) []string { return thumbnails }
+func (fakePlatform) ValidVideoID(id string) bool                            { return fakeID.MatchString(id) }
 func (fakePlatform) ValidChannelID(id string) bool {
 	return fakeID.MatchString(strings.TrimPrefix(id, "@"))
 }

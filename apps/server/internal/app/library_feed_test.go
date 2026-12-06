@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -110,9 +109,11 @@ func TestFeedChecksOwnershipAndIsolatesSubscriptionCandidates(t *testing.T) {
 		if got := libVideoIDs(libOK[[]platform.Video](t, res)); !reflect.DeepEqual(got, test.want) {
 			t.Fatalf("profile %s feed=%v want=%v", test.profile.GetString("name"), got, test.want)
 		}
-		// Every video is addressed by its record id and never by the platform's.
+		// Every video is addressed by its record id and never by the platform's. The address of its hqdefault
+		// picture is the platform's own public path and names the video by design.
 		for native := range ids {
-			if strings.Contains(res.Body.String(), native) {
+			shown := strings.ReplaceAll(res.Body.String(), "https://i.ytimg.com/vi/"+native+"/hqdefault.jpg", "")
+			if strings.Contains(shown, native) {
 				t.Fatalf("the feed shows the native id %s: %s", native, res.Body)
 			}
 		}
@@ -159,20 +160,6 @@ func TestFeedNeverWaitsForTheDownloaderAndShowsTheRefreshedListingNextTime(t *te
 	// Recommendations read the same cache and never wait either.
 	if got := libVideoIDs(libOK[[]platform.Video](t, request(t, handler, "/api/recommendations?profile="+profile.Id+"&video=neverseen00000", token))); !reflect.DeepEqual(got, []string{videos[0].ID}) {
 		t.Fatalf("recommendations after the refresh: %v", got)
-	}
-
-	// The explicit refresh route is the one that lists in the request itself.
-	other := libSubscribe(t, app, profile, "youtube", libChannelID("explicit"), "Explicit")
-	before := listing.listings()
-	result := libOK[map[string]int](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/refresh?profile="+profile.Id, token, nil))
-	if result["refreshed"] != 1 || listing.listings() != before+1 {
-		t.Fatalf("explicit refresh: %v", result)
-	}
-	if n, err := app.CountRecords("videos", dbx.HashExp{"channel": libChannelOf(t, app, other).Id}); err != nil || n != 1 {
-		t.Fatalf("the explicit refresh cached %d videos: %v", n, err)
-	}
-	if videos = libFeedOf(t, handler, profile.Id, token); len(videos) != 2 {
-		t.Fatalf("both listings feed the profile: %+v", videos)
 	}
 }
 

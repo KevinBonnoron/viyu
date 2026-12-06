@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func TestChannelNameKeyIgnoresCaseAccentsAndPunctuation(t *testing.T) {
@@ -58,7 +59,7 @@ func TestAutoGroupMatchesABundledNameAgainstAWholeName(t *testing.T) {
 	f.subscribe(t, profile, alpha, "foo", "Foo | Gaming")
 	f.subscribe(t, profile, beta, "bar", "Bar | Gaming")
 
-	created, err := f.service.AutoGroup(profile.Id)
+	created, err := AutoGroup(f.app, profile.Id)
 	if err != nil || created != 1 {
 		t.Fatalf("created=%d err=%v, want one group", created, err)
 	}
@@ -78,7 +79,7 @@ func TestAutoGroupLeavesABundledNameAloneWhenAWholeNameAlreadyMatches(t *testing
 	f.subscribe(t, profile, alpha, "two", "Yorzian")
 	f.subscribe(t, profile, beta, "yorzian", "Yorzian")
 	// The exact "Yorzian" pair is the one to link; the bundled name is not guessed on top of it.
-	created, err := f.service.AutoGroup(profile.Id)
+	created, err := AutoGroup(f.app, profile.Id)
 	if err != nil || created != 1 {
 		t.Fatalf("created=%d err=%v, want the exact pair only", created, err)
 	}
@@ -99,7 +100,7 @@ func TestAutoGroupLinksOnlyObviousCrossPlatformCreators(t *testing.T) {
 	f.subscribe(t, profile, alpha, "ambiguous-2", "Ambiguous")
 	f.subscribe(t, profile, beta, "ambiguous-3", "Ambiguous")
 
-	created, err := f.service.AutoGroup(profile.Id)
+	created, err := AutoGroup(f.app, profile.Id)
 	if err != nil || created != 1 {
 		t.Fatalf("created=%d err=%v, want one group", created, err)
 	}
@@ -113,7 +114,7 @@ func TestAutoGroupLinksOnlyObviousCrossPlatformCreators(t *testing.T) {
 	if n := f.count(t, subscriptionsCollection, dbx.NewExp("creator != ''")); n != 2 {
 		t.Fatalf("only the unambiguous pair may be grouped, got %d members", n)
 	}
-	if again, err := f.service.AutoGroup(profile.Id); err != nil || again != 0 {
+	if again, err := AutoGroup(f.app, profile.Id); err != nil || again != 0 {
 		t.Fatalf("grouping must be idempotent: %d %v", again, err)
 	}
 }
@@ -125,7 +126,7 @@ func TestAutoGroupNeverTouchesASeparatedSubscriptionOrOneThatHasACreator(t *test
 	first := f.subscribe(t, profile, alpha, "kept-a", "Kept Creator")
 	second := f.subscribe(t, profile, beta, "kept-b", "Kept Creator")
 	f.setUngrouped(t, first)
-	if created, err := f.service.AutoGroup(profile.Id); err != nil || created != 0 {
+	if created, err := AutoGroup(f.app, profile.Id); err != nil || created != 0 {
 		t.Fatalf("a separated subscription was merged again: %d %v", created, err)
 	}
 	if f.creator(t, first.Id) != "" || f.creator(t, second.Id) != "" {
@@ -140,7 +141,7 @@ func TestAutoGroupStaysInsideOneProfile(t *testing.T) {
 	first, second := f.profile(t, owner, "First"), f.profile(t, owner, "Second")
 	f.subscribe(t, first, alpha, "split-a", "Split Creator")
 	f.subscribe(t, second, beta, "split-b", "Split Creator")
-	if created, err := f.service.AutoGroup(first.Id); err != nil || created != 0 {
+	if created, err := AutoGroup(f.app, first.Id); err != nil || created != 0 {
 		t.Fatalf("channels of two profiles were merged: %d %v", created, err)
 	}
 }
@@ -148,6 +149,7 @@ func TestAutoGroupStaysInsideOneProfile(t *testing.T) {
 func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
+	RegisterHooks(f.app)
 	owner := f.user(t, "autogroup-flow@example.test")
 	profile := f.profile(t, owner, "Flow")
 	existing := f.subscribe(t, profile, alpha, "flow-a", "Flow Creator")
@@ -176,7 +178,7 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 	if n := f.count(t, creatorsCollection); n != 0 {
 		t.Fatalf("the emptied creator was kept: %d", n)
 	}
-	if grouped, err := f.service.AutoGroup(profile.Id); err != nil || grouped != 0 || f.creator(t, existing.Id) != "" {
+	if grouped, err := AutoGroup(f.app, profile.Id); err != nil || grouped != 0 || f.creator(t, existing.Id) != "" {
 		t.Fatalf("a separated creator was merged again: %d %v", grouped, err)
 	}
 	if again, err := f.service.Create(owner.Id, profile.Id, channel.Id, ""); err != nil || again.GetString("creator") != "" {
@@ -195,7 +197,67 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 func TestAutoGroupOfAnUnknownProfileDoesNothing(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
-	if created, err := f.service.AutoGroup("missing"); err != nil || created != 0 {
+	if created, err := AutoGroup(f.app, "missing"); err != nil || created != 0 {
 		t.Fatalf("created=%d err=%v", created, err)
+	}
+}
+
+func TestCreatingASubscriptionGroupsTheSameCreatorOnAnotherPlatform(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	RegisterHooks(f.app)
+	owner := f.profile(t, f.user(t, "hook-create@example.test"), "Owner")
+	stranger := f.profile(t, f.user(t, "hook-stranger@example.test"), "Stranger")
+	first := f.subscribe(t, owner, alpha, "hook-a", "Hook Creator")
+	if f.creator(t, first.Id) != "" {
+		t.Fatal("a lone subscription was grouped")
+	}
+	other := f.subscribe(t, stranger, beta, "hook-stranger", "Hook Creator")
+	second := f.subscribe(t, owner, beta, "hook-b", "Hook Creator")
+
+	creator := f.creator(t, first.Id)
+	if creator == "" || f.creator(t, second.Id) != creator {
+		t.Fatalf("the two channels of one creator were not grouped by the creation: %q %q", creator, f.creator(t, second.Id))
+	}
+	if f.creator(t, other.Id) != "" {
+		t.Fatal("a subscription of another profile joined the creator")
+	}
+}
+
+func TestRenamingASubscribedChannelGroupsTheProfilesFollowingIt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	RegisterHooks(f.app)
+	first := f.profile(t, f.user(t, "hook-rename-1@example.test"), "First")
+	second := f.profile(t, f.user(t, "hook-rename-2@example.test"), "Second")
+	alphaChannel := f.channel(t, alpha, "rename-a", "Rename Creator")
+	betaChannel := f.channel(t, beta, "rename-b", "Another Name")
+	subscriptions := map[string][2]*core.Record{}
+	for _, profile := range []*core.Record{first, second} {
+		subscriptions[profile.Id] = [2]*core.Record{
+			f.record(t, subscriptionsCollection, map[string]any{"profile": profile.Id, "channel": alphaChannel.Id}),
+			f.record(t, subscriptionsCollection, map[string]any{"profile": profile.Id, "channel": betaChannel.Id}),
+		}
+	}
+	for id, pair := range subscriptions {
+		if f.creator(t, pair[0].Id) != "" || f.creator(t, pair[1].Id) != "" {
+			t.Fatalf("different names were grouped for %s", id)
+		}
+	}
+
+	if err := f.app.Save(betaChannel); err != nil {
+		t.Fatal(err)
+	}
+	betaChannel.Set("name", "Rename Creator")
+	if err := f.app.Save(betaChannel); err != nil {
+		t.Fatal(err)
+	}
+	for id, pair := range subscriptions {
+		if creator := f.creator(t, pair[0].Id); creator == "" || f.creator(t, pair[1].Id) != creator {
+			t.Fatalf("the rename did not group the subscriptions of %s", id)
+		}
+	}
+	if n := f.count(t, creatorsCollection); n != 2 {
+		t.Fatalf("one creator per profile, got %d", n)
 	}
 }
