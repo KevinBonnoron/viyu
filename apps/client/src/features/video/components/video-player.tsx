@@ -35,6 +35,7 @@ import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
 import { useUserSettings } from '@/hooks/useUserSettings';
+import { useVideoDuration } from '@/hooks/useVideoDuration';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
 import { type ApiError, requestError } from '@/lib/api-error';
@@ -185,6 +186,7 @@ function VideoPlayer({
   const sponsorSegments = useSponsorSegments(videoMeta?.platform === 'youtube' ? nativeId : undefined);
   const channelProfile = useChannelProfile(videoMeta?.channelId || null);
   const channelAvatar = channelProfile?.thumbnail ?? '';
+  const storedDuration = useVideoDuration(videoId);
   const channelSubscriberCount = channelProfile && channelProfile.subscriber_count > 0 ? channelProfile.subscriber_count : null;
   // The audience of a stream moves: it is asked again every minute (the server caches a channel's status that long).
   const liveNow = useChannelLive(videoMeta?.live ? videoMeta.channelId : '', 60_000);
@@ -642,7 +644,7 @@ function VideoPlayer({
                 loading={!streamUrl || manifestLoading}
                 chapters={videoMeta?.chapters}
                 previewVideoId={videoMeta?.platform === 'youtube' ? nativeId : undefined}
-                knownDuration={videoMeta?.duration ?? 0}
+                knownDuration={videoMeta?.duration || storedDuration}
                 resumePosition={resume.resumePosition}
                 onSeek={seekTo}
                 onPlaybackIntentChange={autoplay.setPlaybackPaused}

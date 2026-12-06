@@ -74,6 +74,7 @@ func (s *Server) video(e *core.RequestEvent) error {
 			return apierr.Internal("Failed to get video metadata", err)
 		}
 		v.RecordID, v.ChannelRecordID = stored.RecordID, stored.ChannelRecordID
+		v.Thumbnail, v.Thumbnails = stored.Thumbnail, stored.Thumbnails
 	}
 	v.Comments = p.CommentsMode()
 	return s.respond(e, http.StatusOK, v)

@@ -233,6 +233,11 @@ func (p *Platform) SingleTitle() bool { return true }
 // TrustedMediaHost trusts the listed instances: their playlists point at their own servers.
 func (p *Platform) TrustedMediaHost(host string) bool { return p.allowed(host) }
 
+// CleanThumbnails keeps the instance's pictures as they are: they are its own files.
+func (p *Platform) CleanThumbnails(_ string, thumbnails []string) []string {
+	return slices.Clone(thumbnails)
+}
+
 func (p *Platform) CatalogSync() platform.CatalogSyncer { return nil }
 
 func (p *Platform) Chat() platform.Chat { return nil }

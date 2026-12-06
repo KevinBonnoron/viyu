@@ -24,12 +24,13 @@ type fake struct {
 	calls  atomic.Int32
 }
 
-func (f *fake) ID() string                          { return f.id }
-func (f *fake) ValidLiveChannel(id string) bool     { return id != "" }
-func (f *fake) ValidChannelID(id string) bool       { return id != "" }
-func (f *fake) ValidVideoID(id string) bool         { return id != "" }
-func (f *fake) SingleTitle() bool                   { return false }
-func (f *fake) ChannelIDAliases(id string) []string { return []string{id} }
+func (f *fake) ID() string                                             { return f.id }
+func (f *fake) ValidLiveChannel(id string) bool                        { return id != "" }
+func (f *fake) ValidChannelID(id string) bool                          { return id != "" }
+func (f *fake) ValidVideoID(id string) bool                            { return id != "" }
+func (f *fake) SingleTitle() bool                                      { return false }
+func (f *fake) CleanThumbnails(_ string, thumbnails []string) []string { return thumbnails }
+func (f *fake) ChannelIDAliases(id string) []string                    { return []string{id} }
 func (f *fake) LiveThumbnail(s platform.LiveStream) string {
 	return "https://img.test/" + s.VideoID + ".jpg"
 }

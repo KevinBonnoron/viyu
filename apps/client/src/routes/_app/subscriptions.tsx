@@ -17,13 +17,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
-import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useContinueWatching } from '@/hooks/useContinueWatching';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useGroupSubscriptions } from '@/hooks/useSubscriptions';
 import { useSubscriptionsLive } from '@/hooks/useSubscriptionsLive';
 import { useHideSubscriberOnly, useUserSettings } from '@/hooks/useUserSettings';
-import { api } from '@/lib/api';
 import { buildChannelFilters, filterChannels, filterIdentity, isChannelGroup, matchesChannels, ungroupedDuplicates } from '@/lib/channel-groups';
 import { platformName } from '@/lib/platforms';
 import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
@@ -295,9 +293,6 @@ function LocalSubscriptions({
   const { isReady: settingsReady, isError: settingsError } = useUserSettings();
   const profileId = activeProfile?.id;
   const searched = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
-  const [attempt, setAttempt] = useState(0);
-  // New videos a refresh stores reach the timeline through the collection's realtime updates: the timeline is not rebuilt.
-  const [refresh, setRefresh] = useState({ pending: true, failed: false });
   const channels = useMemo(
     () =>
       new Map(
@@ -305,14 +300,6 @@ function LocalSubscriptions({
           subscription.channelInfo ? [[subscription.channel, subscription.channelInfo]] : [],
         ),
       ),
-    [subscriptions],
-  );
-  const membership = useMemo(
-    () =>
-      subscriptions
-        .map((subscription) => subscription.id)
-        .sort()
-        .join(','),
     [subscriptions],
   );
   const [platform, setPlatform] = useState<string>();
@@ -393,29 +380,6 @@ function LocalSubscriptions({
     });
   }, [live, channels, selectedChannels, activePlatform, searched]);
 
-  // Expired channel listings are refreshed once per profile and subscription set, not per filter change.
-  useAbortableEffect(
-    (signal) => {
-      if (!profileId || !isReady || membership === '') {
-        return;
-      }
-      setRefresh((current) => ({ ...current, pending: true, failed: false }));
-      return api.subscriptions
-        .refresh(profileId)
-        .then((result) => {
-          if (!signal.aborted) {
-            setRefresh({ pending: false, failed: result.failed > 0 });
-          }
-        })
-        .catch(() => {
-          if (!signal.aborted) {
-            setRefresh((current) => ({ ...current, pending: false, failed: true }));
-          }
-        });
-    },
-    [profileId, isReady, membership, attempt],
-  );
-
   useEffect(() => {
     if (!isReady) {
       onCountChange(null);
@@ -464,9 +428,6 @@ function LocalSubscriptions({
         liveVideos={liveVideos}
         visible={active && !waitingForResume}
         excludedIds={resume.ids}
-        refreshing={refresh.pending}
-        refreshFailed={refresh.failed}
-        onRetryRefresh={() => setAttempt((value) => value + 1)}
         onCountChange={onCountChange}
       />
     </>

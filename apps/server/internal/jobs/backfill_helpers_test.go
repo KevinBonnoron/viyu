@@ -41,10 +41,11 @@ type fakePlatform struct {
 	enrich   func(videos []platform.Video)
 }
 
-func (p *fakePlatform) ID() string                  { return p.id }
-func (p *fakePlatform) DefaultEnabled() bool        { return p.defaultEnabled }
-func (p *fakePlatform) SingleTitle() bool           { return true }
-func (p *fakePlatform) ValidVideoID(id string) bool { return fakeID.MatchString(id) }
+func (p *fakePlatform) ID() string                                             { return p.id }
+func (p *fakePlatform) DefaultEnabled() bool                                   { return p.defaultEnabled }
+func (p *fakePlatform) SingleTitle() bool                                      { return true }
+func (p *fakePlatform) CleanThumbnails(_ string, thumbnails []string) []string { return thumbnails }
+func (p *fakePlatform) ValidVideoID(id string) bool                            { return fakeID.MatchString(id) }
 func (p *fakePlatform) ValidChannelID(id string) bool {
 	return fakeID.MatchString(strings.TrimPrefix(id, "@"))
 }

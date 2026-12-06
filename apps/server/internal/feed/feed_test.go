@@ -40,10 +40,11 @@ type fakePlatform struct {
 	calls *atomic.Int32
 }
 
-func (p fakePlatform) ID() string                  { return p.id }
-func (p fakePlatform) DefaultEnabled() bool        { return true }
-func (p fakePlatform) SingleTitle() bool           { return false }
-func (p fakePlatform) ValidVideoID(id string) bool { return fakeID.MatchString(id) }
+func (p fakePlatform) ID() string                                             { return p.id }
+func (p fakePlatform) DefaultEnabled() bool                                   { return true }
+func (p fakePlatform) SingleTitle() bool                                      { return false }
+func (p fakePlatform) CleanThumbnails(_ string, thumbnails []string) []string { return thumbnails }
+func (p fakePlatform) ValidVideoID(id string) bool                            { return fakeID.MatchString(id) }
 func (p fakePlatform) ValidChannelID(id string) bool {
 	return fakeID.MatchString(id)
 }

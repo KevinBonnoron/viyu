@@ -5,6 +5,7 @@ import { recordTitles } from './titles';
 export function videoRecordToResult(record: VideoRecord): VideoResult {
   const channel = record.expand?.channel;
   const { title, originalTitle } = recordTitles(record.titles);
+  const thumbnails = record.thumbnails ?? [];
   return {
     id: record.id,
     platform: record.platform,
@@ -15,8 +16,8 @@ export function videoRecordToResult(record: VideoRecord): VideoResult {
     channelId: record.channel,
     channelName: channel?.name || '',
     channelThumbnail: channel?.thumbnail || '',
-    thumbnails: record.thumbnails || [],
-    thumbnail: record.thumbnails?.find((thumbnail) => thumbnail.trim()) || '',
+    thumbnails,
+    thumbnail: thumbnails[0] ?? '',
     creators: record.creators || [],
     description: record.description || '',
     duration: record.duration,

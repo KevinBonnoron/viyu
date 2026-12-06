@@ -47,11 +47,6 @@ export interface VideoUrl {
   url: string;
 }
 
-export interface RefreshResult {
-  refreshed: number;
-  failed: number;
-}
-
 export interface SeenResult {
   ok: boolean;
 }
@@ -87,19 +82,6 @@ export async function request(route: string, options: RequestOptions = {}): Prom
     throw await responseError(response);
   }
   return readResponse(response, options.responseType);
-}
-
-const inflight = new Map<string, Promise<unknown>>();
-
-/** Runs `start` unless a call under the same key is already running, in which case that call's result is shared. */
-function dedupe<T>(key: string, start: () => Promise<T>): Promise<T> {
-  const running = inflight.get(key);
-  if (running) {
-    return running as Promise<T>;
-  }
-  const started = start().finally(() => inflight.delete(key));
-  inflight.set(key, started);
-  return started;
 }
 
 // --- URLs that are not requests ---------------------------------------------------------------------------------
@@ -172,9 +154,6 @@ export const api = {
     move: (from: string, to: string, subscriptionIds: string[], { copy }: { copy?: boolean } = {}) =>
       request<MoveSubscriptionsResult>('/subscriptions/move', { method: 'POST', body: { from, to, subscriptionIds, copy: copy || undefined } }),
     live: (profile: string, { signal }: Aborts = {}) => request<SubscriptionLive[]>('/subscriptions/live', { query: { profile }, signal }),
-    /** Concurrent refreshes of one profile share a single call. */
-    refresh: (profile: string) =>
-      dedupe(`subscriptions.refresh:${profile}`, () => request<RefreshResult>('/subscriptions/refresh', { method: 'POST', query: { profile } })),
   },
 
   notifications: {

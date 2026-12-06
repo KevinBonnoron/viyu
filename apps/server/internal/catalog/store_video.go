@@ -137,6 +137,7 @@ func (s *Store) upsertVideo(v *platform.Video, channelID, ownerID string) (*core
 		if !v.FullMetadata && !r.IsNew() {
 			mergeListingVideo(v, videoBase(r))
 		}
+		s.cleanThumbnails(v)
 		now := time.Now()
 		r.Load(map[string]any{
 			"thumbnails":  v.Thumbnails,

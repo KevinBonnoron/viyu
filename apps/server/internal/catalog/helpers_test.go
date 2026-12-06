@@ -31,9 +31,10 @@ type fakePlatform struct {
 	single            bool
 }
 
-func (p fakePlatform) ID() string                  { return p.id }
-func (p fakePlatform) SingleTitle() bool           { return p.single }
-func (p fakePlatform) ValidVideoID(id string) bool { return fakeID.MatchString(id) }
+func (p fakePlatform) ID() string                                             { return p.id }
+func (p fakePlatform) SingleTitle() bool                                      { return p.single }
+func (p fakePlatform) CleanThumbnails(_ string, thumbnails []string) []string { return thumbnails }
+func (p fakePlatform) ValidVideoID(id string) bool                            { return fakeID.MatchString(id) }
 func (p fakePlatform) ValidChannelID(id string) bool {
 	return fakeID.MatchString(strings.TrimPrefix(id, "@"))
 }

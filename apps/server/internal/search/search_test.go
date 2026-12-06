@@ -24,9 +24,10 @@ type fakePlatform struct {
 	search func(ctx context.Context, session platform.Session, query string, page int) (platform.SearchPage, error)
 }
 
-func (p fakePlatform) ID() string                          { return p.id }
-func (p fakePlatform) ChannelIDAliases(id string) []string { return []string{id} }
-func (p fakePlatform) SingleTitle() bool                   { return false }
+func (p fakePlatform) ID() string                                             { return p.id }
+func (p fakePlatform) ChannelIDAliases(id string) []string                    { return []string{id} }
+func (p fakePlatform) SingleTitle() bool                                      { return false }
+func (p fakePlatform) CleanThumbnails(_ string, thumbnails []string) []string { return thumbnails }
 func (p fakePlatform) Search(ctx context.Context, session platform.Session, query string, page int) (platform.SearchPage, error) {
 	return p.search(ctx, session, query, page)
 }

@@ -58,9 +58,9 @@ func channelNameSegmentKeys(name string) []string {
 // channel name, exactly one channel per platform, and none already in a creator. A subscription the user
 // separated (ungrouped, see Ungroup) is never touched, so what the user separated stays separated. It
 // returns how many creators it created. All the creators are written in one transaction.
-func (s *Service) AutoGroup(profileID string) (int, error) {
+func AutoGroup(app core.App, profileID string) (int, error) {
 	created := 0
-	err := s.app.RunInTransaction(func(tx core.App) error {
+	err := app.RunInTransaction(func(tx core.App) error {
 		created = 0
 		subscriptions, err := tx.FindRecordsByFilter(subscriptionsCollection, "profile = {:profile} && creator = '' && ungrouped = false", "created", 0, 0, dbx.Params{"profile": profileID})
 		if err != nil || len(subscriptions) < 2 {

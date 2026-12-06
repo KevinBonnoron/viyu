@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -201,113 +200,6 @@ func TestChannelProfileStoresDoNotHideAnExpiredListing(t *testing.T) {
 	}
 	if needsRefresh() {
 		t.Fatal("a channel whose listing was just cached must not be refreshed again")
-	}
-}
-
-func TestRefreshOnlyRefreshesStaleChannelsAndToleratesFailures(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	r, l := w.refresher(t, RefresherOptions{})
-	fresh := w.freshChannel(t, "UCfresh")
-	stale := w.staleChannel(t, "UCstale")
-	broken := w.staleChannel(t, "UCbroken")
-	other := w.staleChannel(t, "UCother")
-	unknown := w.record(t, "channels", map[string]any{"platform": "peertube", "platform_id": "UCunknown", "expires_at": time.Unix(0, 0)})
-	l.fail["UCbroken"] = true
-	ctx := context.Background()
-
-	// A fresh channel is served from the cache: nothing is listed.
-	if refreshed, failed, err := r.Refresh(ctx, []*core.Record{fresh, unknown}); refreshed != 0 || failed != 0 || err != nil || len(l.askedIDs()) != 0 {
-		t.Fatalf("fresh cache: %d %d %v %v", refreshed, failed, err, l.askedIDs())
-	}
-
-	// A failing channel is counted and does not stop the ones after it.
-	refreshed, failed, err := r.Refresh(ctx, []*core.Record{fresh, broken, stale, unknown, other})
-	if err != nil || refreshed != 2 || failed != 1 {
-		t.Fatalf("refreshed=%d failed=%d err=%v", refreshed, failed, err)
-	}
-	asked := l.askedIDs()
-	slices.Sort(asked)
-	if !slices.Equal(asked, []string{"UCbroken", "UCother", "UCstale"}) {
-		t.Fatalf("only the stale channels of known platforms are listed: %v", asked)
-	}
-	if _, err := w.store.FindVideo(alpha, "new-UCstale"); err != nil {
-		t.Fatalf("refreshed video was not cached: %v", err)
-	}
-	// What was refreshed is fresh now, what failed is still stale.
-	if NeedsRefresh(w.app, w.findChannel(t, alpha, "UCstale")) || !NeedsRefresh(w.app, w.findChannel(t, alpha, "UCbroken")) {
-		t.Fatal("the refresh must renew exactly the channels it listed")
-	}
-}
-
-func TestRefreshRunsAtMostConcurrencyListingsAtOnce(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	r, l := w.refresher(t, RefresherOptions{Concurrency: 2})
-	var channels []*core.Record
-	for i := range 6 {
-		channels = append(channels, w.staleChannel(t, fmt.Sprintf("UCpar%d", i)))
-	}
-	var running, peak atomic.Int32
-	arrived := make(chan struct{}, 6)
-	release := make(chan struct{})
-	l.mu.Lock()
-	l.gate = func(ctx context.Context, _ string) error {
-		now := running.Add(1)
-		for {
-			old := peak.Load()
-			if now <= old || peak.CompareAndSwap(old, now) {
-				break
-			}
-		}
-		arrived <- struct{}{}
-		defer running.Add(-1)
-		select {
-		case <-release:
-			return nil
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	l.mu.Unlock()
-
-	type result struct{ refreshed, failed int }
-	done := make(chan result, 1)
-	go func() {
-		refreshed, failed, _ := r.Refresh(context.Background(), channels)
-		done <- result{refreshed, failed}
-	}()
-	// Two listings are in flight together (the bound is reached), and release lets everything finish.
-	receive(t, arrived, "the first listing")
-	receive(t, arrived, "the second listing")
-	close(release)
-	if got := receive(t, done, "Refresh"); got != (result{refreshed: 6}) {
-		t.Fatalf("result: %+v", got)
-	}
-	if got := peak.Load(); got != 2 {
-		t.Fatalf("peak parallelism %d, want exactly the bound of 2", got)
-	}
-}
-
-func TestRefreshReturnsTheContextErrorWhenCancelled(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	r, l := w.refresher(t, RefresherOptions{Concurrency: 1})
-	channels := []*core.Record{w.staleChannel(t, "UCx1"), w.staleChannel(t, "UCx2"), w.staleChannel(t, "UCx3")}
-	ctx, cancel := context.WithCancel(context.Background())
-	l.mu.Lock()
-	l.gate = func(ctx context.Context, _ string) error {
-		cancel()
-		<-ctx.Done()
-		return ctx.Err()
-	}
-	l.mu.Unlock()
-	refreshed, failed, err := r.Refresh(ctx, channels)
-	if !errors.Is(err, context.Canceled) || refreshed != 0 || failed != 1 {
-		t.Fatalf("refreshed=%d failed=%d err=%v", refreshed, failed, err)
-	}
-	if asked := l.askedIDs(); len(asked) != 1 {
-		t.Fatalf("channels were listed after the cancellation: %v", asked)
 	}
 }
 
