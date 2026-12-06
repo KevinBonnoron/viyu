@@ -7,6 +7,7 @@ import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { api } from '@/lib/api';
 import { ChannelLink } from '@/lib/links';
 import { filterEnabledPlatforms } from '@/lib/source-activation';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
 import { useSources } from '@/providers/sources-provider';
@@ -33,7 +34,7 @@ const emptyState: CheckState = { news: null, failed: false, marking: false, mark
 
 const NotificationsContext = createContext<NotificationsState | null>(null);
 
-/** The account's new releases, checked once for the whole shell so the sidebar on desktop and the More panel on mobile read the same answer. */
+/** The account's new releases, checked once for the whole shell so the sidebar on desktop and the notifications page on mobile read the same answer. */
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const userId = useAuth().user?.id;
   const { isEnabled } = useSources();
@@ -137,14 +138,31 @@ export function useNotifications() {
   return context;
 }
 
-/** The creators with new releases and "Mark all as seen". Nothing is marked by looking: entries stay until marked as seen. */
-export function NotificationsList({ onNavigate }: { onNavigate?: () => void }) {
+/** "Mark all as seen", with what went wrong last time it was pressed. */
+export function MarkAllSeen() {
   const { t } = useI18n();
-  const { items, total, loaded, failed, marking, markFailed, markSeen, markCreatorSeen } = useNotifications();
+  const { total, marking, markFailed, markSeen } = useNotifications();
+  return (
+    <>
+      <span aria-live="polite" className="min-w-0 text-xs text-destructive empty:hidden">
+        {markFailed && t('notifications.markSeenFailed')}
+      </span>
+      <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-full" disabled={total === 0 || marking} onClick={() => void markSeen()}>
+        <CheckCheck aria-hidden="true" className="size-4" />
+        {t('notifications.markSeen')}
+      </Button>
+    </>
+  );
+}
+
+/** The creators with new releases and, unless the page shows it elsewhere, "Mark all as seen". Nothing is marked by looking: entries stay until marked as seen. */
+export function NotificationsList({ onNavigate, listClassName, footer = true }: { onNavigate?: () => void; listClassName?: string; footer?: boolean }) {
+  const { t } = useI18n();
+  const { items, loaded, failed, markCreatorSeen } = useNotifications();
   return (
     <>
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need to scroll a long list. */}
-      <div className="max-h-[min(50vh,24rem)] overflow-y-auto p-2 text-sm" tabIndex={0}>
+      <div className={cn('max-h-[min(50vh,24rem)] overflow-y-auto p-2 text-sm', listClassName)} tabIndex={0}>
         {!loaded && !failed && <p className="px-2 py-3 text-muted-foreground">{t('common.loading')}</p>}
         {!loaded && failed && <p className="px-2 py-3 text-muted-foreground">{t('notifications.loadFailed')}</p>}
         {loaded && items.length === 0 && <p className="px-2 py-3 text-muted-foreground">{t('notifications.empty')}</p>}
@@ -172,15 +190,11 @@ export function NotificationsList({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         )}
       </div>
-      <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
-        <span aria-live="polite" className="min-w-0 text-xs text-destructive">
-          {markFailed && t('notifications.markSeenFailed')}
-        </span>
-        <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-full" disabled={total === 0 || marking} onClick={() => void markSeen()}>
-          <CheckCheck aria-hidden="true" className="size-4" />
-          {t('notifications.markSeen')}
-        </Button>
-      </div>
+      {footer && (
+        <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
+          <MarkAllSeen />
+        </div>
+      )}
     </>
   );
 }
