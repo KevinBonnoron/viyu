@@ -1,7 +1,9 @@
 import { createFileRoute, Outlet, redirect } from '@tanstack/react-router';
 import { AppLayout } from '@/components/layout/app-layout';
-import { ProfileTheme } from '@/components/profile-theme';
+import { ProfileAccent } from '@/components/profile-accent';
 import { pb } from '@/lib/pocketbase';
+import { CollectionsProvider } from '@/providers/collections-provider';
+import { FilingProvider } from '@/providers/filing-provider';
 import { PlaybackPrivacyProvider } from '@/providers/playback-privacy-provider';
 import { ProfilesProvider } from '@/providers/profiles-provider';
 import { SourcesProvider } from '@/providers/sources-provider';
@@ -16,16 +18,20 @@ export const Route = createFileRoute('/_app')({
   },
   component: () => (
     <ProfilesProvider>
-      <ProfileTheme />
+      <ProfileAccent />
       <SourcesProvider>
         <SubscriptionsProvider>
-          <PlaybackPrivacyProvider>
-            <UndoProvider>
-              <AppLayout>
-                <Outlet />
-              </AppLayout>
-            </UndoProvider>
-          </PlaybackPrivacyProvider>
+          <CollectionsProvider>
+            <PlaybackPrivacyProvider>
+              <UndoProvider>
+                <FilingProvider>
+                  <AppLayout>
+                    <Outlet />
+                  </AppLayout>
+                </FilingProvider>
+              </UndoProvider>
+            </PlaybackPrivacyProvider>
+          </CollectionsProvider>
         </SubscriptionsProvider>
       </SourcesProvider>
     </ProfilesProvider>

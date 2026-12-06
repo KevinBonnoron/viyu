@@ -8,7 +8,8 @@ The home feed combines Viyu's own recommendations (built from your subscriptions
 connected, that source's home feed. Source pills select the local feed or one connected feed; _All_ merges them and removes
 duplicates. A platform filter narrows what is loaded. Pages load automatically as you scroll, with skeletons while waiting
 and a retry on failure. Videos you marked **Not interested** are hidden from the feed and from recommendations next to the
-player, but not from search or history.
+player, but not from search or history. Collection chips limit the feed's subscribed channels to the selected collection.
+Discovery can still suggest videos from other channels. Connected-source feeds are left out while a collection is selected.
 
 Unfinished videos show the active profile's saved playback progress on their thumbnail in **Feed** and **Subscriptions**, as
 in **History**. Live streams do not show a resume bar.
@@ -73,8 +74,11 @@ The palette does not open over another modal form or confirmation.
 
 ## Subscriptions
 
-**Subscriptions** shows the newest videos of the channels you follow. Channel avatars toggle a filter; selecting a channel
-narrows the timeline and the search field filters titles and creators. The sidebar counts the profile's subscriptions.
+**Subscriptions** shows the newest videos of the channels you follow. Above the channel avatars, collection chips (**All**,
+each collection with its count of new videos, **Unclassified**) narrow the avatars, the timeline and the series tab to one
+collection; the last chip, **Organize**, opens the collections screen (**Create collections** while there are none). Channel
+avatars toggle a filter; selecting a channel narrows the timeline and the search field filters titles
+and creators. The sidebar counts the profile's subscriptions.
 
 - The server refreshes the channels you follow in the background, once an hour when they went stale; cached videos show
   immediately and new ones appear as they are stored.
@@ -87,9 +91,21 @@ narrows the timeline and the search field filters titles and creators. The sideb
   It is hidden while you search.
 - Exact publication dates come from the platform or, for YouTube, the channel's public RSS feed. Missing dates are never
   invented, and videos with unknown dates sort last.
-- **Same creator on several platforms**: when a creator's YouTube and Twitch channels share a name, Viyu links the two
-  subscriptions on its own. The filter then shows one creator with both platform badges. **Separate** splits them for good;
-  **Group** links such a pair again. Unsubscribing from one platform leaves the other alone.
+- **Same creator on several platforms**: Viyu links matching channels automatically, and the filter shows one creator with
+  platform badges. Selecting a creator shows a bar to rename it or **Separate** its channels; selecting a lone channel
+  offers **Group with…** a channel of another platform. Suggested duplicate groups appear above the timeline.
+- **Collections** sort the channels of a profile by theme. A channel can be in several collections (a creator doing two
+  different things), or in none: **Unclassified** collects channels you subscribed to but did not file yet.
+  A creator group is always filed as a whole.
+- **Filing a channel**: on a channel page, the **Collections** button next to **Subscribed** shows where the channel is
+  filed and opens the collections to tick (or **New collection…**). Right after subscribing anywhere, the snackbar offers
+  **File**. To reverse a change made in a filing or sorting dialog, toggle the collection again in the picker; those dialogs
+  do not show an Undo snackbar.
+- **Sorting unclassified channels**: when some exist, a banner on **Subscriptions** offers **Sort**. One channel at a time,
+  tick its collections (keys 1 to 9), then **Next** (Enter) or **Skip** to leave it unclassified.
+- **Organize collections** (`/collections`) lists the collections: create, edit (name, icon), reorder by dragging, choose
+  the notifications of all their channels, or delete them (their channels stay subscribed). Clicking a collection opens
+  **Subscriptions** filtered on it.
 - **Subscriptions → Series** lists the series of your subscribed channels.
 
 ## Series
@@ -128,7 +144,9 @@ are not sent to the platforms; with a connected YouTube source, only the _watche
 
 **Notifications** (in the desktop sidebar, or in **More** on mobile) lists videos that subscribed creators released since you last looked, one line per creator (both platforms merged),
 each opening the channel. A dot on **Notifications** or **More** marks new releases until you press **Mark all as seen**. Newly subscribed channels do not
-flood you with their back catalog, and live streams do not count.
+flood you with their back catalog. Each channel page has a notifications menu next to **Collections**: **All new videos**
+(the default, live streams included), **Live streams only** or **No notifications**; the collections list sets it for every
+channel of a collection at once.
 
 ## Statistics
 

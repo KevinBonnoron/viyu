@@ -8,6 +8,11 @@ export interface VideoStatus {
   reaction?: VideoReaction;
 }
 
+export function playbackProgress(position = 0, videoDuration = 0, historyDuration = 0): number | undefined {
+  const duration = videoDuration > 0 ? videoDuration : historyDuration;
+  return duration > 0 && Number.isFinite(position) && position > 0 ? Math.min(1, position / duration) : undefined;
+}
+
 /** The statuses of the videos the given history rows and reactions mention, keyed by `videos` record id. */
 export function buildVideoStatuses(
   histories: readonly Pick<WatchHistoryRecord, 'video' | 'video_duration' | 'watched' | 'position'>[],
@@ -15,9 +20,8 @@ export function buildVideoStatuses(
 ): Map<string, VideoStatus> {
   const statuses = new Map<string, VideoStatus>();
   for (const entry of histories) {
-    const duration = entry.video_duration;
     const watched = entry.watched;
-    const progress = !watched && duration > 0 && Number.isFinite(entry.position) && entry.position > 0 ? Math.min(1, entry.position / duration) : undefined;
+    const progress = watched ? undefined : playbackProgress(entry.position, entry.video_duration);
     statuses.set(entry.video, { watched, progress });
   }
   for (const entry of reactions) {

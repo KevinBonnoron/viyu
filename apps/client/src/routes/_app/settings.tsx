@@ -1,7 +1,6 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { Languages, Palette, Search, SlidersHorizontal, UserRound, Users } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
-import { settingCollection } from '@/collections/setting.collection';
 import { PageTitle } from '@/components/page-title';
 import { SettingsAccount } from '@/components/settings-account';
 import { SettingsProfiles } from '@/components/settings-profiles';
@@ -9,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUserSettings } from '@/hooks/useUserSettings';
-import { SYSTEM_FIELDS } from '@/lib/collection-writes';
+import { saveSetting } from '@/lib/settings-writes';
 import { foldSearch } from '@/lib/text';
 import { useAuth } from '@/providers/auth-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
@@ -122,7 +121,19 @@ function SettingsPage() {
 
   return (
     <div className="w-full space-y-7">
-      <PageTitle description={t('ui.settings.description')}>{t('settings.title')}</PageTitle>
+      <PageTitle
+        description={t('ui.settings.description')}
+        actions={
+          <Button asChild variant="outline">
+            <Link to="/collections">
+              <Users aria-hidden="true" className="size-4" />
+              {t('collections.manage')}
+            </Link>
+          </Button>
+        }
+      >
+        {t('settings.title')}
+      </PageTitle>
       <div className="relative max-w-xl">
         <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
         <Input
@@ -332,27 +343,7 @@ function PlaybackSettings() {
     setPending(field);
     setFeedback({});
     try {
-      // The collection is loaded whole (the server rule keeps it to this user's row), so a missing row really is missing: no duplicate can be created.
-      if (savedSettings) {
-        await settingCollection.update(savedSettings.id, (draft) => {
-          Object.assign(draft, { [field]: value });
-        }).isPersisted.promise;
-      } else {
-        const created: SettingsRecord = {
-          id: settingCollection.utils.newId(),
-          ...SYSTEM_FIELDS,
-          user: user.id,
-          hide_shorts: false,
-          hide_watched: false,
-          hide_subscriber_only: false,
-          use_original_titles: true,
-          playback_quality: 'auto',
-          auto_skip_sponsors: false,
-          autoplay: true,
-        };
-        Object.assign(created, { [field]: value });
-        await settingCollection.insert(created).isPersisted.promise;
-      }
+      await saveSetting(user.id, savedSettings, field, value);
       setFeedback({ success: 'settings.playback.saved' });
     } catch {
       setFeedback({ error: 'settings.playback.saveError' });

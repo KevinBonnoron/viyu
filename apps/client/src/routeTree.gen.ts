@@ -15,6 +15,7 @@ import { Route as RegisterRouteImport } from './routes/register'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAdminRouteImport } from './routes/_app/admin'
+import { Route as AppCollectionsRouteImport } from './routes/_app/collections'
 import { Route as AppHistoryRouteImport } from './routes/_app/history'
 import { Route as AppLicensesRouteImport } from './routes/_app/licenses'
 import { Route as AppLikesRouteImport } from './routes/_app/likes'
@@ -55,6 +56,11 @@ const AppIndexRoute = AppIndexRouteImport.update({
 const AppAdminRoute = AppAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCollectionsRoute = AppCollectionsRouteImport.update({
+  id: '/collections',
+  path: '/collections',
   getParentRoute: () => AppRoute,
 } as any)
 const AppHistoryRoute = AppHistoryRouteImport.update({
@@ -124,6 +130,7 @@ export interface FileRoutesByFullPath {
   '/register': typeof RegisterRoute
   '/setup': typeof SetupRoute
   '/admin': typeof AppAdminRoute
+  '/collections': typeof AppCollectionsRoute
   '/history': typeof AppHistoryRoute
   '/licenses': typeof AppLicensesRoute
   '/likes': typeof AppLikesRoute
@@ -142,6 +149,7 @@ export interface FileRoutesByTo {
   '/register': typeof RegisterRoute
   '/setup': typeof SetupRoute
   '/admin': typeof AppAdminRoute
+  '/collections': typeof AppCollectionsRoute
   '/history': typeof AppHistoryRoute
   '/licenses': typeof AppLicensesRoute
   '/likes': typeof AppLikesRoute
@@ -163,6 +171,7 @@ export interface FileRoutesById {
   '/register': typeof RegisterRoute
   '/setup': typeof SetupRoute
   '/_app/admin': typeof AppAdminRoute
+  '/_app/collections': typeof AppCollectionsRoute
   '/_app/history': typeof AppHistoryRoute
   '/_app/licenses': typeof AppLicensesRoute
   '/_app/likes': typeof AppLikesRoute
@@ -185,6 +194,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/setup'
     | '/admin'
+    | '/collections'
     | '/history'
     | '/licenses'
     | '/likes'
@@ -203,6 +213,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/setup'
     | '/admin'
+    | '/collections'
     | '/history'
     | '/licenses'
     | '/likes'
@@ -223,6 +234,7 @@ export interface FileRouteTypes {
     | '/register'
     | '/setup'
     | '/_app/admin'
+    | '/_app/collections'
     | '/_app/history'
     | '/_app/licenses'
     | '/_app/likes'
@@ -287,6 +299,13 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AppAdminRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/collections': {
+      id: '/_app/collections'
+      path: '/collections'
+      fullPath: '/collections'
+      preLoaderRoute: typeof AppCollectionsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/history': {
@@ -378,6 +397,7 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppAdminRoute: typeof AppAdminRoute
+  AppCollectionsRoute: typeof AppCollectionsRoute
   AppHistoryRoute: typeof AppHistoryRoute
   AppLicensesRoute: typeof AppLicensesRoute
   AppLikesRoute: typeof AppLikesRoute
@@ -395,6 +415,7 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRoute: AppAdminRoute,
+  AppCollectionsRoute: AppCollectionsRoute,
   AppHistoryRoute: AppHistoryRoute,
   AppLicensesRoute: AppLicensesRoute,
   AppLikesRoute: AppLikesRoute,

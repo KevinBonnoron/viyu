@@ -1,4 +1,4 @@
-import { buildVideoStatuses } from '../src/lib/video-status';
+import { buildVideoStatuses, playbackProgress } from '../src/lib/video-status';
 import { expect, test } from 'bun:test';
 
 const history = (video: string, fields: Partial<{ video_duration: number; watched: boolean; position: number }> = {}) => ({
@@ -27,6 +27,12 @@ test('an unfinished video reports the fraction to resume from', () => {
 test('no duration or no position means nothing to resume', () => {
   expect(buildVideoStatuses([history('v1', { video_duration: 0, position: 30 })], []).get('v1')?.progress).toBeUndefined();
   expect(buildVideoStatuses([history('v2', { position: 0 })], []).get('v2')?.progress).toBeUndefined();
+});
+
+test('playback uses the video duration first and falls back to the saved checkpoint duration', () => {
+  expect(playbackProgress(50, 0, 100)).toBe(0.5);
+  expect(playbackProgress(50, 200, 100)).toBe(0.25);
+  expect(playbackProgress(50, 0, 0)).toBeUndefined();
 });
 
 test('a manual mark is watched without playback', () => {

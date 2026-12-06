@@ -101,6 +101,7 @@ export interface NewVideos {
   name: string;
   thumbnail: string;
   count: number;
+  channelCounts?: Record<string, number>;
 }
 
 /** `asOf` is sent back to mark exactly these videos as seen. */

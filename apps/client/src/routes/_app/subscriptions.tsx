@@ -1,18 +1,21 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
-import { Users } from 'lucide-react';
+import { FolderInput, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ChannelFilters } from '@/components/channel-filters';
+import { ChannelGroupBar } from '@/components/channel-group-bar';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
+import { CollectionFilters } from '@/components/collection-filters';
 import { ContinueWatching } from '@/components/continue-watching';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
-import { GroupWithDialog } from '@/components/group-with-dialog';
+import { useNotifications } from '@/components/notifications';
 import { PageTitle } from '@/components/page-title';
 import { PlatformBadge } from '@/components/platform-badge';
 import { PlatformFilters } from '@/components/platform-filters';
 import { ProfilesError } from '@/components/profiles-error';
 import { SeriesPage } from '@/components/series-page';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
+import { TriageDialog } from '@/components/triage-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -23,17 +26,21 @@ import { useGroupSubscriptions } from '@/hooks/useSubscriptions';
 import { useSubscriptionsLive } from '@/hooks/useSubscriptionsLive';
 import { useHideSubscriberOnly, useUserSettings } from '@/hooks/useUserSettings';
 import { buildChannelFilters, filterChannels, filterIdentity, isChannelGroup, matchesChannels, ungroupedDuplicates } from '@/lib/channel-groups';
+import { buildRows, rowSubscriptions, unclassifiedRows } from '@/lib/collection-rows';
+import { ALL_SCOPE, type CollectionScope, effectiveScope, hasUnclassified, newVideoCounts, scopeSubscriptions } from '@/lib/collection-scope';
 import { platformName } from '@/lib/platforms';
 import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
 import { foldSearch } from '@/lib/text';
+import { useCollections } from '@/providers/collections-provider';
 import { useI18n } from '@/providers/i18n-provider';
 import { useProfiles } from '@/providers/profiles-provider';
-import { type SubscriptionItem, useSubscriptions } from '@/providers/subscriptions-provider';
+import { useSubscriptions } from '@/providers/subscriptions-provider';
 import type { ChannelRecord, ChannelResult, SubscriptionLive, VideoResult } from '@/types';
 
 export const Route = createFileRoute('/_app/subscriptions')({
-  validateSearch: (search: Record<string, unknown>): { tab?: 'videos' | 'series' } => ({
+  validateSearch: (search: Record<string, unknown>): { tab?: 'videos' | 'series'; collection?: string } => ({
     tab: search.tab === 'series' || search.tab === 'videos' ? search.tab : undefined,
+    collection: typeof search.collection === 'string' && search.collection !== '' ? search.collection : undefined,
   }),
   beforeLoad: ({ location, search }) => {
     const params = new URLSearchParams(location.searchStr);
@@ -46,48 +53,76 @@ export const Route = createFileRoute('/_app/subscriptions')({
 
 function SubscriptionsPage() {
   const { activeProfile } = useProfiles();
-  const { tab } = Route.useSearch();
-  return <ProfileSubscriptions key={activeProfile?.id ?? ''} series={tab === 'series'} />;
+  const { tab, collection } = Route.useSearch();
+  return <ProfileSubscriptions key={activeProfile?.id ?? ''} series={tab === 'series'} collection={collection} />;
 }
 
-function ProfileSubscriptions({ series }: { series: boolean }) {
+function ProfileSubscriptions({ series, collection }: { series: boolean; collection?: string }) {
   const { t, language } = useI18n();
   const { data: subscriptions, byChannel, isReady } = useSubscriptions();
   const { activeProfile, isError, retry } = useProfiles();
+  const { collections } = useCollections();
+  const { items: newVideos } = useNotifications();
   const [selected, setSelected] = useState<string>();
-  const [groupWithOpen, setGroupWithOpen] = useState(false);
+  const [chosenScope, setChosenScope] = useState<CollectionScope>(collection ?? ALL_SCOPE);
   const [search, setSearch] = useState('');
   const [order, setOrder] = useState<ChronologicalOrder>('desc');
   const query = foldSearch(search.trim());
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [seriesCount, setSeriesCount] = useState<number | null>(null);
+  const known = useMemo(() => new Set(collections.map((collection) => collection.id)), [collections]);
+  const anyUnclassified = useMemo(() => hasUnclassified(subscriptions, known), [subscriptions, known]);
+  const scope = effectiveScope(chosenScope, known, anyUnclassified);
+  const scopeCounts = useMemo(() => newVideoCounts(newVideos, byChannel, known), [newVideos, byChannel, known]);
+  const scoped = useMemo(() => scopeSubscriptions(subscriptions, scope, known), [subscriptions, scope, known]);
   const filters = useMemo(
     () =>
-      buildChannelFilters(subscriptions).sort(
+      buildChannelFilters(scoped).sort(
         (a, b) => a.name.localeCompare(b.name, language, { sensitivity: 'base', numeric: true }) || filterIdentity(a).localeCompare(filterIdentity(b)),
       ),
-    [subscriptions, language],
+    [scoped, language],
   );
   const selectedFilter = filters.find((filter) => filterIdentity(filter) === selected);
-  const selectedChannels = useMemo(() => (selectedFilter ? filterChannels(selectedFilter) : undefined), [selectedFilter]);
+  const selectedChannels = useMemo(
+    () => (selectedFilter ? filterChannels(selectedFilter) : scope === ALL_SCOPE ? undefined : filters.flatMap(filterChannels)),
+    [selectedFilter, scope, filters],
+  );
+  const emptyScope = isReady && scope !== ALL_SCOPE && scoped.length === 0;
+  useEffect(() => {
+    // Neither tab is shown for an empty collection; each reports its own count again once it is back.
+    if (emptyScope) {
+      setVideoCount(0);
+      setSeriesCount(0);
+    }
+  }, [emptyScope]);
+  // A collection named by the link (from the collections list) becomes the chip scope; the chips keep it from there.
+  useEffect(() => {
+    if (collection) {
+      setChosenScope(collection);
+    }
+  }, [collection]);
+  // The channels in no collection, sorted one at a time in the triage dialog (which takes the queue as it was when it opened).
+  const [sorting, setSorting] = useState<string[]>();
+  const unclassified = useMemo(
+    () =>
+      collections.length > 0
+        ? unclassifiedRows(
+            buildRows(subscriptions, language),
+            collections.map((item) => item.id),
+          )
+        : [],
+    [subscriptions, collections, language],
+  );
+  const unclassifiedChannels = unclassified.reduce(
+    (total, row) => total + rowSubscriptions(row).filter((subscription) => !(subscription.collections ?? []).some((id) => known.has(id))).length,
+    0,
+  );
+  const singleSubscription = selectedFilter && !isChannelGroup(selectedFilter) ? byChannel.get(selectedFilter.id) : undefined;
   const duplicates = useMemo(
     () => ungroupedDuplicates(subscriptions).sort((a, b) => a.name.localeCompare(b.name, language, { sensitivity: 'base', numeric: true })),
     [subscriptions, language],
   );
   const grouping = useGroupSubscriptions();
-  // A single channel selected on the bar: the subscription a manual grouping starts from.
-  const singleSubscription = selectedFilter && !isChannelGroup(selectedFilter) ? byChannel.get(selectedFilter.id) : undefined;
-  const groupWith = async (target: SubscriptionItem) => {
-    if (!singleSubscription) {
-      return;
-    }
-    const members = await grouping.group(`with:${target.id}`, [singleSubscription.id, target.id]);
-    setGroupWithOpen(false);
-    const creator = members?.find((member) => member.creator)?.creator;
-    if (creator) {
-      setSelected(`group:${creator}`);
-    }
-  };
   const subscriptionKey = useMemo(
     () =>
       subscriptions
@@ -109,6 +144,9 @@ function ProfileSubscriptions({ series }: { series: boolean }) {
     <div className="space-y-6">
       <PageTitle description={t('ui.library.subscriptionsDescription')}>{t('nav.subscriptions')}</PageTitle>
       <div className="space-y-2">
+        {isReady && (
+          <CollectionFilters collections={collections} selected={scope} unclassified={anyUnclassified} counts={scopeCounts} manage onSelect={setChosenScope} />
+        )}
         <div className="min-w-0">
           {!isReady ? (
             <div aria-hidden="true" className="flex max-w-full gap-2 overflow-hidden py-1">
@@ -160,60 +198,28 @@ function ProfileSubscriptions({ series }: { series: boolean }) {
             })}
           </ul>
         )}
-        {isReady && selectedFilter && isChannelGroup(selectedFilter) && (
+        {isReady && unclassified.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
-            <span className="flex shrink-0 -space-x-1">
-              {selectedFilter.channels.map((channel) => (
-                <PlatformBadge key={channel.platform} platform={channel.platform} className="size-6 rounded-full" />
-              ))}
-            </span>
+            <FolderInput aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
             <span className="min-w-0 flex-1 text-muted-foreground">
-              {t('subscriptions.group.joined', {
-                name: selectedFilter.name,
-                platforms: selectedFilter.channels.map((channel) => platformName(channel.platform)).join(' / '),
-              })}
+              {t(unclassifiedChannels === 1 ? 'collections.unclassifiedOne' : 'collections.unclassifiedMany', { count: unclassifiedChannels })}
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label={t('subscriptions.group.separateLabel', {
-                name: selectedFilter.name,
-                platforms: selectedFilter.channels.map((channel) => platformName(channel.platform)).join(' / '),
-              })}
-              disabled={!!grouping.pendingKey}
-              onClick={() => void grouping.ungroup(selectedFilter.id)}
-            >
-              {t('subscriptions.group.separate')}
+            <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setSorting(unclassified.map((row) => row.key))}>
+              {t('collections.sort')}
             </Button>
           </div>
         )}
-        {isReady && selectedFilter && !isChannelGroup(selectedFilter) && singleSubscription && (
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
-            <PlatformBadge platform={selectedFilter.platform} className="size-6 rounded-full" />
-            <span className="min-w-0 flex-1 text-muted-foreground">
-              {t('subscriptions.groupWith.hint', { name: selectedFilter.name, platform: platformName(selectedFilter.platform) })}
-            </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-haspopup="dialog"
-              aria-label={t('subscriptions.groupWith.actionLabel', { name: selectedFilter.name })}
-              disabled={!!grouping.pendingKey}
-              onClick={() => setGroupWithOpen(true)}
-            >
-              {t('subscriptions.groupWith.action')}
-            </Button>
-          </div>
-        )}
-        {groupWithOpen && selectedFilter && !isChannelGroup(selectedFilter) && singleSubscription && (
-          <GroupWithDialog
+        {isReady && selectedFilter && (
+          <ChannelGroupBar
+            key={filterIdentity(selectedFilter)}
+            selected={selectedFilter}
+            subscription={singleSubscription}
             subscriptions={subscriptions}
-            channel={selectedFilter}
-            pending={!!grouping.pendingKey}
-            onChoose={(target) => void groupWith(target)}
-            onClose={() => setGroupWithOpen(false)}
+            grouping={grouping}
+            onGrouped={() => {
+              const grouped = filterIdentity(selectedFilter);
+              setSelected((current) => (current === grouped ? undefined : current));
+            }}
           />
         )}
         {grouping.error && <ErrorSnackbar message={t('subscriptions.group.failed')} action={t('common.dismiss')} onAction={grouping.dismissError} />}
@@ -255,19 +261,28 @@ function ProfileSubscriptions({ series }: { series: boolean }) {
           </div>
         </div>
       </div>
-      <div hidden={series} className="space-y-6">
-        <LocalSubscriptions
-          selectedChannels={selectedChannels}
-          live={live}
-          onCountChange={setVideoCount}
-          active={!series}
-          query={search.trim()}
-          order={order}
-        />
-      </div>
-      <div hidden={!series}>
-        <SeriesPage selectedChannels={selectedChannels} onCountChange={setSeriesCount} query={query} order={order} />
-      </div>
+      {emptyScope ? (
+        <p role="status" className="py-10 text-center text-sm text-muted-foreground">
+          {t('collections.empty')}
+        </p>
+      ) : (
+        <>
+          <div hidden={series} className="space-y-6">
+            <LocalSubscriptions
+              selectedChannels={selectedChannels}
+              live={live}
+              onCountChange={setVideoCount}
+              active={!series}
+              query={search.trim()}
+              order={order}
+            />
+          </div>
+          <div hidden={!series}>
+            <SeriesPage selectedChannels={selectedChannels} onCountChange={setSeriesCount} query={query} order={order} />
+          </div>
+        </>
+      )}
+      {sorting && <TriageDialog queue={sorting} onClose={() => setSorting(undefined)} />}
     </div>
   );
 }

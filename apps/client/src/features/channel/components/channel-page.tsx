@@ -2,6 +2,8 @@ import { Link } from '@tanstack/react-router';
 import { UserCheck, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ChannelAvatar } from '@/components/channel-avatar';
+import { ChannelCollectionsButton } from '@/components/channel-collections-button';
+import { ChannelNotify } from '@/components/channel-notify';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
 import { CoverImage } from '@/components/cover-image';
 import { PageTitle } from '@/components/page-title';
@@ -178,6 +180,8 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
               {subscription.subscribed ? <UserCheck aria-hidden="true" className="size-4" /> : <UserPlus aria-hidden="true" className="size-4" />}
               {t(subscription.subscribed ? 'player.subscribed' : 'player.subscribe')}
             </Button>
+            <ChannelCollectionsButton channelId={channelId} className="grow rounded-full lg:grow-0" />
+            <ChannelNotify channelId={channelId} name={channel.name} className="grow rounded-full lg:grow-0" />
           </div>
           {(createdDate || channel.country || videoCount != null || viewCount != null) && (
             <dl className="col-span-full grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 text-sm sm:flex sm:flex-wrap sm:gap-x-8">

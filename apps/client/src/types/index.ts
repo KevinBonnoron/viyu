@@ -2,6 +2,7 @@ export * from './admin.type';
 export * from './base.type';
 export * from './channel.type';
 export * from './chat.type';
+export * from './collection.type';
 export * from './comment.type';
 export * from './platform.type';
 export * from './playlist.type';
