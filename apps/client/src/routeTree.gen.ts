@@ -19,6 +19,7 @@ import { Route as AppCollectionsRouteImport } from './routes/_app/collections'
 import { Route as AppHistoryRouteImport } from './routes/_app/history'
 import { Route as AppLicensesRouteImport } from './routes/_app/licenses'
 import { Route as AppLikesRouteImport } from './routes/_app/likes'
+import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppSourcesRouteImport } from './routes/_app/sources'
@@ -78,6 +79,11 @@ const AppLikesRoute = AppLikesRouteImport.update({
   path: '/likes',
   getParentRoute: () => AppRoute,
 } as any)
+const AppNotificationsRoute = AppNotificationsRouteImport.update({
+  id: '/notifications',
+  path: '/notifications',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSearchRoute = AppSearchRouteImport.update({
   id: '/search',
   path: '/search',
@@ -134,6 +140,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof AppHistoryRoute
   '/licenses': typeof AppLicensesRoute
   '/likes': typeof AppLikesRoute
+  '/notifications': typeof AppNotificationsRoute
   '/search': typeof AppSearchRoute
   '/settings': typeof AppSettingsRoute
   '/sources': typeof AppSourcesRoute
@@ -153,6 +160,7 @@ export interface FileRoutesByTo {
   '/history': typeof AppHistoryRoute
   '/licenses': typeof AppLicensesRoute
   '/likes': typeof AppLikesRoute
+  '/notifications': typeof AppNotificationsRoute
   '/search': typeof AppSearchRoute
   '/settings': typeof AppSettingsRoute
   '/sources': typeof AppSourcesRoute
@@ -175,6 +183,7 @@ export interface FileRoutesById {
   '/_app/history': typeof AppHistoryRoute
   '/_app/licenses': typeof AppLicensesRoute
   '/_app/likes': typeof AppLikesRoute
+  '/_app/notifications': typeof AppNotificationsRoute
   '/_app/search': typeof AppSearchRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/sources': typeof AppSourcesRoute
@@ -198,6 +207,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/licenses'
     | '/likes'
+    | '/notifications'
     | '/search'
     | '/settings'
     | '/sources'
@@ -217,6 +227,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/licenses'
     | '/likes'
+    | '/notifications'
     | '/search'
     | '/settings'
     | '/sources'
@@ -238,6 +249,7 @@ export interface FileRouteTypes {
     | '/_app/history'
     | '/_app/licenses'
     | '/_app/likes'
+    | '/_app/notifications'
     | '/_app/search'
     | '/_app/settings'
     | '/_app/sources'
@@ -329,6 +341,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppLikesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/notifications': {
+      id: '/_app/notifications'
+      path: '/notifications'
+      fullPath: '/notifications'
+      preLoaderRoute: typeof AppNotificationsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/search': {
       id: '/_app/search'
       path: '/search'
@@ -401,6 +420,7 @@ interface AppRouteChildren {
   AppHistoryRoute: typeof AppHistoryRoute
   AppLicensesRoute: typeof AppLicensesRoute
   AppLikesRoute: typeof AppLikesRoute
+  AppNotificationsRoute: typeof AppNotificationsRoute
   AppSearchRoute: typeof AppSearchRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppSourcesRoute: typeof AppSourcesRoute
@@ -419,6 +439,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppHistoryRoute: AppHistoryRoute,
   AppLicensesRoute: AppLicensesRoute,
   AppLikesRoute: AppLikesRoute,
+  AppNotificationsRoute: AppNotificationsRoute,
   AppSearchRoute: AppSearchRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppSourcesRoute: AppSourcesRoute,

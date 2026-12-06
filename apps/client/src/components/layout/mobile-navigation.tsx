@@ -1,8 +1,9 @@
 import { Link, useRouterState } from '@tanstack/react-router';
-import { BarChart3, Command, Heart, LogOut, MoreHorizontal, Server, Settings, Settings2, X } from 'lucide-react';
-import { useState } from 'react';
+import { BarChart3, Bell, Command, Heart, LogOut, Server, Settings, Settings2 } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
+import { AccountAvatar, accountDisplayName } from '@/components/account-avatar';
 import { AccountSwitcher } from '@/components/account-switcher';
-import { NotificationsList, useNotifications } from '@/components/notifications';
+import { useNotifications } from '@/components/notifications';
 import { useThemeToggle } from '@/components/theme-toggle';
 import { Dialog } from '@/components/ui/dialog';
 import { changeServer, isStandaloneClient } from '@/lib/server';
@@ -14,6 +15,17 @@ import { navigation } from './sidebar';
 
 const primaryItems = [navigation[0].items[0], navigation[0].items[1], navigation[1].items[0], navigation[1].items[1]];
 
+/** The pages the account tab stands for: everything the sheet links to. */
+const accountPaths = ['/likes', '/stats', '/sources', '/settings', '/admin', '/notifications'];
+
+const tabClass = 'relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium';
+const rowClass = 'flex min-h-10 w-full items-center gap-3 rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted';
+const rowIconClass = 'size-4 shrink-0 text-muted-foreground';
+
+function SheetDivider() {
+  return <hr className="my-1.5" />;
+}
+
 export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => void }) {
   const { t } = useI18n();
   const currentPath = useRouterState({ select: (state) => state.location.pathname });
@@ -23,9 +35,15 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
   const [serverError, setServerError] = useState(false);
   const notifications = useNotifications();
   const theme = useThemeToggle();
-  const moreActive = ['/likes', '/stats', '/sources', '/settings', '/admin'].some((path) => currentPath.startsWith(path));
+  const accountActive = accountPaths.some((path) => currentPath.startsWith(path));
 
   const close = () => setOpen(false);
+  const sheetLink = (to: '/likes' | '/stats' | '/sources' | '/settings', icon: ReactNode, label: string) => (
+    <Link to={to} onClick={close} className={rowClass}>
+      {icon}
+      {label}
+    </Link>
+  );
   return (
     <>
       <nav
@@ -42,10 +60,7 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
                 title={t(label)}
                 aria-label={t(label)}
                 aria-current={active ? 'page' : undefined}
-                className={cn(
-                  'relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium',
-                  active ? 'text-primary' : 'text-muted-foreground',
-                )}
+                className={cn(tabClass, active ? 'text-primary' : 'text-muted-foreground')}
               >
                 <Icon aria-hidden="true" className="size-5" strokeWidth={active ? 2.2 : 1.8} />
                 <span>{t(label)}</span>
@@ -57,130 +72,124 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
               </Link>
             );
           })}
-          <button
-            type="button"
-            aria-label={notifications.total > 0 ? `${t('ui.shell.more')} · ${t('notifications.unread', { count: notifications.total })}` : t('ui.shell.more')}
-            aria-expanded={open}
-            aria-controls="mobile-more-dialog"
-            onClick={() => {
-              notifications.refresh();
-              setOpen(true);
-            }}
-            className={cn(
-              'relative flex min-h-16 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium',
-              moreActive ? 'text-primary' : 'text-muted-foreground',
-            )}
-          >
-            <MoreHorizontal aria-hidden="true" className="size-5" />
-            <span>{t('ui.shell.more')}</span>
-            {notifications.total > 0 && (
-              <span aria-hidden="true" className="absolute right-1/2 top-2 size-2.5 translate-x-4 rounded-full bg-primary ring-2 ring-sidebar" />
-            )}
-          </button>
+          {user && (
+            <button
+              type="button"
+              aria-label={
+                notifications.total > 0
+                  ? `${accountDisplayName(user)} · ${t('notifications.unread', { count: notifications.total })}`
+                  : accountDisplayName(user)
+              }
+              aria-expanded={open}
+              aria-controls="mobile-account-dialog"
+              onClick={() => {
+                notifications.refresh();
+                setOpen(true);
+              }}
+              className={cn(tabClass, accountActive ? 'text-primary' : 'text-muted-foreground')}
+            >
+              <span className="relative">
+                <AccountAvatar user={user} className={cn('size-5 text-[10px]', accountActive && 'ring-2 ring-primary')} />
+                {notifications.total > 0 && (
+                  <span aria-hidden="true" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-primary ring-2 ring-sidebar" />
+                )}
+              </span>
+              <span className="block w-full truncate text-center">{accountDisplayName(user)}</span>
+            </button>
+          )}
         </div>
       </nav>
-      <Dialog
-        open={open}
-        id="mobile-more-dialog"
-        aria-label={t('ui.shell.more')}
-        onClose={close}
-        closeOnBackdrop
-        className="m-0 mt-auto max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-popover p-0 text-popover-foreground shadow-2xl backdrop:backdrop-blur-none sm:p-0"
-      >
-        <div className="mx-auto max-w-lg p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-lg font-semibold">{t('ui.shell.more')}</h2>
-            <button type="button" aria-label={t('common.dismiss')} onClick={close} className="rounded-lg p-2 text-muted-foreground hover:bg-muted">
-              <X aria-hidden="true" className="size-5" />
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Link to="/likes" onClick={close} className="flex items-center gap-2 rounded-xl border p-3 text-sm hover:bg-muted">
-              <Heart aria-hidden="true" className="size-4" />
-              {t('nav.likes')}
+      {user && (
+        <Dialog
+          open={open}
+          id="mobile-account-dialog"
+          aria-label={t('ui.shell.account')}
+          onClose={close}
+          closeOnBackdrop
+          className="m-0 mt-auto max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-b-none rounded-t-2xl border-x-0 border-b-0 bg-popover p-0 text-popover-foreground shadow-2xl backdrop:backdrop-blur-none sm:p-0"
+        >
+          <div className="mx-auto max-w-lg px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
+            <div aria-current="true" className="flex items-center gap-3 px-2 py-1">
+              <AccountAvatar user={user} className="size-10 text-base" />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium">{accountDisplayName(user)}</span>
+                {String(user.name ?? '').trim() && <span className="block truncate text-xs text-muted-foreground">{String(user.email ?? '')}</span>}
+              </span>
+            </div>
+            <AccountSwitcher current={user} onClose={close} compact />
+            <SheetDivider />
+            <Link to="/notifications" onClick={close} className={rowClass}>
+              <Bell aria-hidden="true" className={rowIconClass} />
+              <span className="min-w-0 flex-1 truncate">{t('notifications.title')}</span>
+              {notifications.total > 0 && (
+                <span
+                  role="img"
+                  aria-label={t('notifications.unread', { count: notifications.total })}
+                  className="rounded-full bg-primary px-1.5 text-[11px] font-medium leading-5 text-primary-foreground"
+                >
+                  {notifications.total > 99 ? '99+' : notifications.total}
+                </span>
+              )}
             </Link>
-            <Link to="/stats" onClick={close} className="flex items-center gap-2 rounded-xl border p-3 text-sm hover:bg-muted">
-              <BarChart3 aria-hidden="true" className="size-4" />
-              {t('nav.stats')}
-            </Link>
-            <Link to="/sources" onClick={close} className="flex items-center gap-2 rounded-xl border p-3 text-sm hover:bg-muted">
-              <Settings aria-hidden="true" className="size-4" />
-              {t('nav.sources')}
-            </Link>
-            <Link to="/settings" onClick={close} className="flex items-center gap-2 rounded-xl border p-3 text-sm hover:bg-muted">
-              <Settings2 aria-hidden="true" className="size-4" />
-              {t('nav.settings')}
-            </Link>
+            {sheetLink('/likes', <Heart aria-hidden="true" className={rowIconClass} />, t('nav.likes'))}
+            {sheetLink('/stats', <BarChart3 aria-hidden="true" className={rowIconClass} />, t('nav.stats'))}
+            {sheetLink('/sources', <Settings aria-hidden="true" className={rowIconClass} />, t('nav.sources'))}
+            {sheetLink('/settings', <Settings2 aria-hidden="true" className={rowIconClass} />, t('nav.settings'))}
             {isAdmin && (
-              <Link to="/admin" search={{ tab: 'settings' }} onClick={close} className="flex items-center gap-2 rounded-xl border p-3 text-sm hover:bg-muted">
-                <Settings2 aria-hidden="true" className="size-4" />
+              <Link to="/admin" search={{ tab: 'settings' }} onClick={close} className={rowClass}>
+                <Settings2 aria-hidden="true" className={rowIconClass} />
                 {t('admin.settings')}
               </Link>
             )}
+            <SheetDivider />
             <button
               type="button"
               onClick={() => {
                 close();
                 onOpenCommands();
               }}
-              className="flex items-center gap-2 rounded-xl border p-3 text-left text-sm hover:bg-muted"
+              className={rowClass}
             >
-              <Command aria-hidden="true" className="size-4" />
+              <Command aria-hidden="true" className={rowIconClass} />
               {t('commands.title')}
             </button>
-            <button
-              type="button"
-              aria-pressed={theme.dark}
-              onClick={theme.toggle}
-              className="flex min-w-0 items-center gap-2 rounded-xl border p-3 text-left text-sm hover:bg-muted"
-            >
-              <theme.Icon aria-hidden="true" className="size-4 shrink-0" />
+            <button type="button" aria-pressed={theme.dark} onClick={theme.toggle} className={rowClass}>
+              <theme.Icon aria-hidden="true" className={rowIconClass} />
               <span className="min-w-0 truncate">{theme.label}</span>
             </button>
-          </div>
-          <section aria-labelledby="mobile-notifications-title" className="mt-5 overflow-hidden rounded-xl border">
-            <h3 id="mobile-notifications-title" className="px-4 pt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              {notifications.total > 0 ? t('notifications.unread', { count: notifications.total }) : t('notifications.title')}
-            </h3>
-            <NotificationsList onNavigate={close} />
-          </section>
-          <section className="mt-5 border-t pt-4">
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('accounts.label')}</h3>
-            <AccountSwitcher current={user} onClose={close} />
-          </section>
-          {isStandaloneClient && (
-            <button
-              type="button"
-              onClick={() => {
-                setServerError(false);
-                void changeServer().catch(() => setServerError(true));
-              }}
-              className="mt-4 flex w-full items-center gap-2 rounded-xl border p-3 text-sm hover:bg-muted"
-            >
-              <Server aria-hidden="true" className="size-4" />
-              {t('server.change')}
-            </button>
-          )}
-          {serverError && (
-            <p role="alert" className="mt-2 text-xs text-destructive">
-              {t('server.errors.storage')}
-            </p>
-          )}
-          {user && (
+            {isStandaloneClient && (
+              <button
+                type="button"
+                onClick={() => {
+                  setServerError(false);
+                  void changeServer().catch(() => setServerError(true));
+                }}
+                className={rowClass}
+              >
+                <Server aria-hidden="true" className={rowIconClass} />
+                {t('server.change')}
+              </button>
+            )}
+            {serverError && (
+              <p role="alert" className="px-2 py-1 text-xs text-destructive">
+                {t('server.errors.storage')}
+              </p>
+            )}
+            <SheetDivider />
             <button
               type="button"
               onClick={() => {
                 close();
                 logout();
               }}
-              className="mt-2 flex w-full items-center gap-2 rounded-xl border p-3 text-sm text-destructive hover:bg-muted"
+              className={cn(rowClass, 'text-destructive')}
             >
-              <LogOut aria-hidden="true" className="size-4" />
+              <LogOut aria-hidden="true" className="size-4 shrink-0" />
               {t('nav.logout')}
             </button>
-          )}
-        </div>
-      </Dialog>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }
