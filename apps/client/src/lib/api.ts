@@ -3,7 +3,7 @@ import type {
   ChannelLive,
   ChannelResult,
   ChatReplayPage,
-  MoveSubscriptionsResult,
+  CreatorRecord,
   NewVideosResponse,
   SearchPage,
   Source,
@@ -97,7 +97,8 @@ interface Aborts {
 export const api = {
   search: (q: string, { source, platform, page = 1, signal }: Aborts & { source?: string; platform?: string; page?: number } = {}) =>
     request<SearchPage>('/search', { query: { q, page, source, platform }, signal }),
-  feed: (profile: string, { signal }: Aborts = {}) => request<VideoResult[]>('/feed', { query: { profile }, signal }),
+  feed: (profile: string, collection?: string, { signal }: Aborts = {}) =>
+    request<VideoResult[]>('/feed', { query: { profile, collection: collection || undefined }, signal }),
   recommendations: (profile: string, video: string, { signal }: Aborts = {}) =>
     request<VideoResult[]>('/recommendations', { query: { profile, video }, signal }),
   stats: (profile: string, period: StatsPeriod, { signal }: Aborts = {}) => request<Stats>('/stats', { query: { profile, period }, signal, cache: 'no-store' }),
@@ -123,12 +124,13 @@ export const api = {
   subscriptions: {
     create: (profile: string, channelId: string, { creator }: { creator?: string } = {}) =>
       request<SubscriptionRecord>('/subscriptions', { method: 'POST', body: { profile, channelId, creator: creator || undefined } }),
-    group: (profile: string, subscriptionIds: string[]) =>
-      request<SubscriptionRecord[]>('/subscriptions/group', { method: 'POST', body: { profile, subscriptionIds } }),
+    group: (profile: string, subscriptionIds: string[], { name }: { name?: string } = {}) =>
+      request<SubscriptionRecord[]>('/subscriptions/group', { method: 'POST', body: { profile, subscriptionIds, name } }),
     ungroup: (profile: string, creator: string) => request<SubscriptionRecord[]>('/subscriptions/ungroup', { method: 'POST', body: { profile, creator } }),
-    /** Moves subscriptions to another profile of the account, or copies them (the source keeps them). */
-    move: (from: string, to: string, subscriptionIds: string[], { copy }: { copy?: boolean } = {}) =>
-      request<MoveSubscriptionsResult>('/subscriptions/move', { method: 'POST', body: { from, to, subscriptionIds, copy: copy || undefined } }),
+    renameGroup: (profile: string, creator: string, name: string) =>
+      request<CreatorRecord>('/subscriptions/rename-group', { method: 'POST', body: { profile, creator, name } }),
+    detach: (profile: string, subscription: string) =>
+      request<SubscriptionRecord[]>('/subscriptions/detach', { method: 'POST', body: { profile, subscription } }),
     live: (profile: string, { signal }: Aborts = {}) => request<SubscriptionLive[]>('/subscriptions/live', { query: { profile }, signal }),
   },
 

@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   Languages,
+  LayoutGrid,
   LoaderCircle,
   LogOut,
   Monitor,
@@ -65,6 +66,7 @@ export function CommandMenu({
     ),
     { id: 'sources', title: t('nav.sources'), group: navigationGroup, icon: Plug, run: () => navigate({ to: '/sources' }) },
     { id: 'series', title: t('nav.series'), group: navigationGroup, icon: Users, run: () => navigate({ to: '/subscriptions', search: { tab: 'series' } }) },
+    { id: 'collections', title: t('collections.manage'), group: navigationGroup, icon: LayoutGrid, run: () => navigate({ to: '/collections' }) },
     ...(['account', 'profiles', 'appearance', 'language', 'playback'] as const).map((tab) => ({
       id: `settings:${tab}`,
       title: t(tab === 'profiles' ? 'profiles.manage' : `settings.tabs.${tab}`),

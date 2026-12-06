@@ -42,6 +42,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const profileId = activeProfile?.id;
   const { isEnabled } = useSources();
   const [stored, setStored] = useState<ProfileState>(() => emptyState(profileId));
+  const [revision, setRevision] = useState(0);
   const state = stored.profileId === profileId ? stored : emptyState(profileId);
   const latest = useRef(state.news);
   latest.current = state.news;
@@ -50,38 +51,28 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     setStored((previous) => ({ ...(previous.profileId === forProfile ? previous : emptyState(forProfile)), ...patch }));
   }, []);
 
-  const list = useCallback(
-    (forProfile: string, signal?: AbortSignal) =>
-      api.notifications
-        .list(forProfile)
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+
+  useAbortableEffect(
+    (signal) => {
+      if (!profileId) {
+        return;
+      }
+      void api.notifications
+        .list(profileId, { signal })
         .then((news) => {
-          if (!signal?.aborted) {
-            update(forProfile, { news, failed: false });
+          if (!signal.aborted) {
+            update(profileId, { news, failed: false });
           }
         })
         .catch(() => {
-          if (!signal?.aborted) {
-            update(forProfile, { failed: true });
+          if (!signal.aborted) {
+            update(profileId, { failed: true });
           }
-        }),
-    [update],
-  );
-
-  // Read when the shell mounts and whenever the list is opened (`refresh`); the server stores new videos on its own.
-  useAbortableEffect(
-    (signal) => {
-      if (profileId) {
-        void list(profileId, signal);
-      }
+        });
     },
-    [profileId, list],
+    [profileId, revision, update],
   );
-
-  const refresh = useCallback(() => {
-    if (profileId) {
-      void list(profileId);
-    }
-  }, [profileId, list]);
 
   // Marks what the panel lists as seen, up to the moment it was listed: a video released meanwhile stays new.
   const markSeen = useCallback(async () => {

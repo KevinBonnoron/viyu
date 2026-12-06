@@ -7,6 +7,9 @@ export interface CreatorRecord extends PocketBaseRecord {
   name?: string;
 }
 
+/** Which of a channel's new releases notify: all of them, only streams going live, or none. */
+export type SubscriptionNotify = 'all' | 'live' | 'none';
+
 export interface SubscriptionRecord extends PocketBaseRecord {
   profile: string;
   channel: string;
@@ -14,18 +17,12 @@ export interface SubscriptionRecord extends PocketBaseRecord {
   creator?: string;
   /** Set once the user separated the channel from its creator: the server then never groups it again by itself. */
   ungrouped?: boolean;
+  /** The profile has seen this channel's releases up to this date: later ones are new. */
+  seen_at: string;
+  notify: SubscriptionNotify;
+  collections?: string[];
   expand?: {
     channel?: ChannelRecord;
     creator?: CreatorRecord;
   };
-}
-
-/** What moving (or copying) subscriptions between two profiles did; the ids are the rows now on the target profile. */
-export interface MoveSubscriptionsResult {
-  /** Subscriptions that arrived on the target profile. */
-  moved: number;
-  /** Subscriptions the target already had: the source row was dropped, not duplicated. */
-  merged: number;
-  movedIds: string[];
-  mergedIds: string[];
 }

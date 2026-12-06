@@ -8,6 +8,7 @@ import { recordTitles } from '@/features/video/utils/titles';
 import { videoRecordToResult } from '@/features/video/utils/video-utils';
 import { useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { VideoLink } from '@/lib/links';
+import { playbackProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import type { VideoRecord } from '@/types';
 
@@ -54,7 +55,6 @@ export function SavedVideoGrid({
               onRemove={() => setRemovingEntry(entry)}
             />
           ) : undefined;
-          const duration = video?.duration || entry.video_duration || 0;
           return (
             <div className="min-w-0">
               {video ? (
@@ -64,7 +64,7 @@ export function SavedVideoGrid({
                   actions={actions}
                   series={entry.series}
                   enrichMetadata={!showProgress}
-                  progress={showProgress && duration > 0 ? Math.min(1, Math.max(0, (entry.position || 0) / duration)) : undefined}
+                  progress={showProgress ? playbackProgress(entry.position, video.duration, entry.video_duration) : undefined}
                 />
               ) : (
                 <div className="relative">
