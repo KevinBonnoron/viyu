@@ -2,11 +2,13 @@ import { Link } from '@tanstack/react-router';
 import { ListVideo } from 'lucide-react';
 import { useEffect } from 'react';
 import type { ChronologicalOrder } from '@/components/chronological-order-select';
+import { CoverImage } from '@/components/cover-image';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VirtualGrid } from '@/components/virtual-grid';
+import { thumbnailCandidates } from '@/features/video/utils/video-presentation';
 import { useSubscribedSeries } from '@/hooks/useSeriesRecords';
 import { ChannelLink } from '@/lib/links';
 import { foldSearch } from '@/lib/text';
@@ -66,13 +68,7 @@ export function SeriesPage({
             return (
               <article className="overflow-hidden rounded-2xl border bg-card">
                 <Link to="/series/$seriesId" params={{ seriesId: series.id }} className="group block focus-visible:outline-2 focus-visible:outline-ring">
-                  <div className="flex aspect-video items-center justify-center bg-muted">
-                    {series.thumbnail ? (
-                      <img src={series.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
-                    ) : (
-                      <ListVideo aria-hidden="true" className="size-12 text-muted-foreground" />
-                    )}
-                  </div>
+                  <CoverImage candidates={thumbnailCandidates(series)} />
                   <h2 className="px-4 pt-4 font-semibold group-hover:underline">{series.title}</h2>
                 </Link>
                 <div className="space-y-2 p-4 pt-2 text-sm text-muted-foreground">

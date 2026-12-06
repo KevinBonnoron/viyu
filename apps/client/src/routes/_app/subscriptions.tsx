@@ -2,6 +2,7 @@ import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { FolderInput, Users } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { subscribedVideoCollection } from '@/collections/subscribed-video.collection';
+import type { WatchHistoryScope } from '@/collections/watch-history.collection';
 import { ChannelFilters } from '@/components/channel-filters';
 import { ChannelGroupBar } from '@/components/channel-group-bar';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
@@ -20,13 +21,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
-import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useContinueWatching } from '@/hooks/useContinueWatching';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useGroupSubscriptions } from '@/hooks/useSubscriptions';
 import { useSubscriptionsLive } from '@/hooks/useSubscriptionsLive';
 import { useHideSubscriberOnly, useUserSettings } from '@/hooks/useUserSettings';
-import { api } from '@/lib/api';
 import { buildChannelFilters, filterChannels, filterIdentity, isChannelGroup, matchesChannels, ungroupedDuplicates } from '@/lib/channel-groups';
 import { buildRows, unclassifiedRows } from '@/lib/collection-rows';
 import {
@@ -319,9 +318,6 @@ function LocalSubscriptions({
   const hideSubscriberOnly = useHideSubscriberOnly();
   const { isReady: settingsReady, isError: settingsError } = useUserSettings();
   const searched = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
-  const [attempt, setAttempt] = useState(0);
-  // New videos a refresh stores reach the timeline through the collection's realtime updates: the timeline is not rebuilt.
-  const [refresh, setRefresh] = useState({ pending: true, failed: false });
   const channels = useMemo(
     () =>
       new Map(
@@ -329,14 +325,6 @@ function LocalSubscriptions({
           subscription.channelInfo ? [[subscription.channel, subscription.channelInfo]] : [],
         ),
       ),
-    [subscriptions],
-  );
-  const membership = useMemo(
-    () =>
-      subscriptions
-        .map((subscription) => subscription.id)
-        .sort()
-        .join(','),
     [subscriptions],
   );
   const [platform, setPlatform] = useState<string>();
@@ -367,16 +355,13 @@ function LocalSubscriptions({
   const timelineCollectionId = scope === ALL_SCOPE || scope === UNCLASSIFIED_SCOPE ? undefined : scope;
   const narrowed = channelSelected || !!activePlatform || scope === UNCLASSIFIED_SCOPE || hasHidden;
   // The shelf is hidden while searching; the videos it shows are left out of the timeline below it, not shown twice.
-  const resume = useContinueWatching(channelIds, !searched);
-  const resumeReady = resume.isReady || resume.isError;
-  const resumeScope = `${channelIds.join(',')}|${searched}`;
-  const [readyResumeScope, setReadyResumeScope] = useState('');
-  useEffect(() => {
-    if (resumeReady) {
-      setReadyResumeScope(resumeScope);
-    }
-  }, [resumeReady, resumeScope]);
-  const waitingForResume = !resumeReady && readyResumeScope !== resumeScope;
+  // PocketBase filters its history by the same scope as the timeline, so the first page already holds what it can show.
+  const resumeScope = useMemo<WatchHistoryScope>(
+    () => (narrowed ? { kind: 'channels', ids: channelIds } : timelineCollectionId ? { kind: 'collection', id: timelineCollectionId } : { kind: 'subscribed' }),
+    [narrowed, channelIds, timelineCollectionId],
+  );
+  const resume = useContinueWatching(resumeScope, !searched);
+  const waitingForResume = !resume.isFirstPageReady && !resume.isError;
   const empty = isReady && subscriptions.length === 0;
   // Streams in progress come first, whatever the page of videos loaded below: they honour the selected channels, the platform and the search.
   const liveVideos = useMemo<VideoResult[]>(() => {
@@ -420,29 +405,6 @@ function LocalSubscriptions({
       ];
     });
   }, [live, channels, selectedChannels, activePlatform, searched]);
-
-  // Expired channel listings are refreshed once per subscription set, not per filter change.
-  useAbortableEffect(
-    (signal) => {
-      if (!isReady || membership === '') {
-        return;
-      }
-      setRefresh((current) => ({ ...current, pending: true, failed: false }));
-      return api.subscriptions
-        .refresh()
-        .then((result) => {
-          if (!signal.aborted) {
-            setRefresh({ pending: false, failed: result.failed > 0 });
-          }
-        })
-        .catch(() => {
-          if (!signal.aborted) {
-            setRefresh((current) => ({ ...current, pending: false, failed: true }));
-          }
-        });
-    },
-    [isReady, membership, attempt],
-  );
 
   useEffect(() => {
     if (!isReady) {
@@ -493,9 +455,6 @@ function LocalSubscriptions({
         liveVideos={liveVideos}
         visible={active && !waitingForResume}
         excludedIds={resume.ids}
-        refreshing={refresh.pending}
-        refreshFailed={refresh.failed}
-        onRetryRefresh={() => setAttempt((value) => value + 1)}
         onCountChange={onCountChange}
       />
     </>

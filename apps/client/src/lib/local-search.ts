@@ -60,6 +60,7 @@ export interface LocalVideoMatch {
 /** Presents a local video record like a search answer, so cards, links and the player treat it the same. */
 export function localVideoResult({ record, channel }: LocalVideoMatch): VideoResult {
   const { title, originalTitle } = recordTitles(record.titles);
+  const thumbnails = record.thumbnails ?? [];
   return {
     id: record.id,
     platform: record.platform,
@@ -70,8 +71,8 @@ export function localVideoResult({ record, channel }: LocalVideoMatch): VideoRes
     channelId: channel?.id ?? (typeof record.channel === 'string' ? record.channel : ''),
     channelName: channel?.name ?? '',
     channelThumbnail: channel?.thumbnail ?? '',
-    thumbnail: record.thumbnails?.[0] ?? '',
-    thumbnails: record.thumbnails ?? [],
+    thumbnail: thumbnails[0] ?? '',
+    thumbnails,
     duration: record.duration ?? 0,
     description: record.description ?? '',
     tags: record.tags ?? [],

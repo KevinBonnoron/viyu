@@ -158,7 +158,6 @@ export const en = {
   'common.delete': 'Delete',
   'ui.shell.skipNavigation': 'Skip to content',
   'ui.shell.navigation': 'Main navigation',
-  'ui.shell.more': 'More',
   'ui.shell.discover': 'Discover',
   'ui.shell.library': 'Library',
   'ui.shell.account': 'Viyu account',

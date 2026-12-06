@@ -161,7 +161,6 @@ export const fr = {
   'common.delete': 'Supprimer',
   'ui.shell.skipNavigation': 'Aller au contenu',
   'ui.shell.navigation': 'Navigation principale',
-  'ui.shell.more': 'Plus',
   'ui.shell.discover': 'Découvrir',
   'ui.shell.library': 'Bibliothèque',
   'ui.shell.account': 'Compte Viyu',

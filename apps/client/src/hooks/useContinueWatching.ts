@@ -1,6 +1,6 @@
 import { and, createCollection, eq, gt, localOnlyCollectionOptions, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { watchHistoryCollection } from '@/collections/watch-history.collection';
+import { scopedWatchHistoryCollection, type WatchHistoryScope, watchHistoryCollection, watchHistoryScopeKey } from '@/collections/watch-history.collection';
 import { videoRecordToResult } from '@/features/video/utils/video-utils';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { useReactions } from '@/hooks/useVideoStatuses';
@@ -22,15 +22,17 @@ export interface Resumable {
 }
 
 /**
- * The videos the account started and did not finish, the last one played first, at most `SHOWN`. `channelIds`
- * (`channels` record ids) restricts them to those channels. Disabled shelves have no candidates. A video leaves the list
- * when it is finished, marked watched or dismissed.
+ * The videos the account started and did not finish, the last one played first, at most `SHOWN`. `scope` restricts them to
+ * some channels, which PocketBase filters (no scope: every channel). Disabled shelves have no candidates. A video leaves the
+ * list when it is finished, marked watched or dismissed.
  * `ids` are the `videos` record ids of the list, for the page to leave them out of the list it shows below.
+ * `isFirstPageReady` is when the first page of rows and the reactions are known: the list may still grow from there, when
+ * that page held too few videos to show.
  */
 export function useContinueWatching(
-  channelIds?: readonly string[],
+  scope?: WatchHistoryScope,
   enabled = true,
-): { items: Resumable[]; ids: ReadonlySet<string>; isReady: boolean; isError: boolean; retry: () => void } {
+): { items: Resumable[]; ids: ReadonlySet<string>; isReady: boolean; isFirstPageReady: boolean; isError: boolean; retry: () => void } {
   const userId = useAuth().user?.id ?? '';
   const { isEnabled } = useSources();
   const { settings, isReady: settingsReady, isError: settingsError } = useUserSettings();
@@ -38,29 +40,33 @@ export function useContinueWatching(
   const hideSubscriberOnly = settingsReady && !settingsError && settings?.hide_subscriber_only === true;
   const scopedUserId = enabled ? userId : '';
   const [attempt, setAttempt] = useState(0);
+  // A scope of no channel has no history to ask for.
+  const nothing = scope?.kind === 'channels' && scope.ids.length === 0;
+  const source = !scopedUserId || nothing ? noHistory : scope ? scopedWatchHistoryCollection(scopedUserId, scope) : watchHistoryCollection;
+  const sourceKey = !scopedUserId || nothing ? '' : scope ? watchHistoryScopeKey(scopedUserId, scope) : scopedUserId;
   const { data, isReady, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useLiveInfiniteQuery(
     (q) =>
       q
-        .from({ history: scopedUserId ? watchHistoryCollection : noHistory })
+        .from({ history: source })
         .where(({ history }) => and(eq(history.user, scopedUserId), eq(history.watched, false), gt(history.position, 0)))
         .orderBy(({ history }) => history.watched_at, 'desc')
         .orderBy(({ history }) => history.id),
-    { pageSize: PAGE_SIZE, queryKey: ['continue-watching', scopedUserId, attempt] },
+    { pageSize: PAGE_SIZE, queryKey: ['continue-watching', sourceKey, attempt] },
   );
   const candidates = useMemo<Resumable[]>(
     () =>
-      pickResumable(settingsSettled && scopedUserId ? data : [], { channelIds, isEnabled, hideSubscriberOnly }).map((row) => ({
+      pickResumable(settingsSettled && scopedUserId ? data : [], { isEnabled, hideSubscriberOnly }).map((row) => ({
         row,
         video: videoRecordToResult(row.expand.video),
       })),
-    [settingsSettled, scopedUserId, data, channelIds, isEnabled, hideSubscriberOnly],
+    [settingsSettled, scopedUserId, data, isEnabled, hideSubscriberOnly],
   );
   const { rows: reactions, isReady: visibilityReady, isError: visibilityError, retry: retryVisibility } = useReactions(!!scopedUserId);
   const visible = useMemo(() => {
     const dismissed = new Set(reactions.filter((row) => row.reaction === 'not_interested').map((row) => row.video));
     return candidates.filter((item) => !dismissed.has(item.video.id));
   }, [candidates, reactions]);
-  const needsMore = settingsSettled && !!scopedUserId && (channelIds === undefined || channelIds.length > 0) && visible.length < SHOWN && hasNextPage;
+  const needsMore = settingsSettled && !!scopedUserId && visible.length < SHOWN && hasNextPage;
   useEffect(() => {
     if (needsMore && isReady && visibilityReady && !isError && !visibilityError && !isFetchingNextPage) {
       void fetchNextPage();
@@ -104,6 +110,7 @@ export function useContinueWatching(
     items,
     ids,
     isReady: !enabled || (!!userId && settingsSettled && isReady && visibilityReady && !needsMore && !isFetchingNextPage),
+    isFirstPageReady: !enabled || (!!userId && settingsSettled && isReady && visibilityReady),
     isError: enabled && (isError || visibilityError),
     retry,
   };

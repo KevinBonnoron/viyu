@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router';
-import { ListVideo, UserCheck, UserPlus } from 'lucide-react';
+import { UserCheck, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { videoCollection } from '@/collections/video.collection';
 import { ChannelAvatar } from '@/components/channel-avatar';
 import { ChannelCollectionsButton } from '@/components/channel-collections-button';
 import { ChannelNotify } from '@/components/channel-notify';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
+import { CoverImage } from '@/components/cover-image';
 import { PageTitle } from '@/components/page-title';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
 import { Button } from '@/components/ui/button';
@@ -14,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Snackbar } from '@/components/ui/snackbar';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { VirtualGrid } from '@/components/virtual-grid';
+import { thumbnailCandidates } from '@/features/video/utils/video-presentation';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelPlaylists } from '@/hooks/useChannelPlaylists';
@@ -279,9 +281,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
           liveVideos={[]}
           excludedIds={NO_VIDEOS}
           visible={activeTab === 'videos'}
-          refreshing={syncing}
-          refreshFailed={false}
-          onRetryRefresh={() => setRetry((value) => value + 1)}
+          syncing={syncing}
           matchChannelNames={false}
           emptyMessage={t('channel.empty')}
           decorate={viaSession}
@@ -468,13 +468,7 @@ function ChannelSeries({
             return (
               <article className="overflow-hidden rounded-2xl border bg-card">
                 <Link to="/series/$seriesId" params={{ seriesId: series.id }} className="group block focus-visible:outline-2 focus-visible:outline-ring">
-                  <div className="flex aspect-video items-center justify-center bg-muted">
-                    {series.thumbnail ? (
-                      <img src={series.thumbnail} alt="" loading="lazy" className="size-full object-cover" />
-                    ) : (
-                      <ListVideo aria-hidden="true" className="size-12 text-muted-foreground" />
-                    )}
-                  </div>
+                  <CoverImage candidates={thumbnailCandidates(series)} />
                   <h2 className="px-4 pt-4 font-semibold group-hover:underline">{series.title}</h2>
                 </Link>
                 <div className="space-y-2 p-4 pt-2 text-sm text-muted-foreground">
@@ -511,7 +505,7 @@ function ChannelPlaylists({
 }: {
   channelId: string;
   playlists: PlaylistRecord[];
-  covers: ReadonlyMap<string, string>;
+  covers: ReadonlyMap<string, string[]>;
   isReady: boolean;
   failed: boolean;
   syncing: boolean;
@@ -535,16 +529,9 @@ function ChannelPlaylists({
           className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
           renderItem={(playlist) => {
             const first = playlist.videos[0];
-            const thumbnail = covers.get(playlist.id);
             const cover = (
               <>
-                <div className="flex aspect-video items-center justify-center bg-muted">
-                  {thumbnail ? (
-                    <img src={thumbnail} alt="" loading="lazy" className="size-full object-cover" />
-                  ) : (
-                    <ListVideo aria-hidden="true" className="size-12 text-muted-foreground" />
-                  )}
-                </div>
+                <CoverImage candidates={covers.get(playlist.id) ?? []} />
                 <h2 className="px-4 pt-4 font-semibold group-hover:underline">{playlist.name}</h2>
               </>
             );

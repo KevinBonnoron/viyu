@@ -11,13 +11,14 @@ import { useI18n } from '@/providers/i18n-provider';
 /**
  * The accounts this device remembers, the signed-in one marked. Choosing another signs in with its remembered token and reloads
  * the app; a refused token is dropped and `onExpired` says what to do next. `onClose` runs when the menu around it should close
- * without leaving the page.
+ * without leaving the page. `compact` is for a menu that already shows the signed-in account: it lists only the others, in shorter rows.
  */
 export function AccountSwitcher({
   current,
   onClose,
   onExpired = (account) => openLogin({ email: account.email }),
   addAccount = true,
+  compact = false,
   className,
 }: {
   /** The signed-in account, if any: it is listed even when this device does not remember it. */
@@ -25,13 +26,16 @@ export function AccountSwitcher({
   onClose?: () => void;
   onExpired?: (account: RememberedAccount) => void;
   addAccount?: boolean;
+  compact?: boolean;
   className?: string;
 }) {
   const { t } = useI18n();
   const remembered = useRememberedAccounts();
   const [pending, setPending] = useState<string>();
   const [unreachable, setUnreachable] = useState(false);
-  const sessionOnly = current && !remembered.some((account) => account.id === current.id) ? current : undefined;
+  const sessionOnly = !compact && current && !remembered.some((account) => account.id === current.id) ? current : undefined;
+  const listed = compact ? remembered.filter((account) => account.id !== current?.id) : remembered;
+  const rowHeight = compact ? 'min-h-10 py-1' : 'py-2';
 
   const choose = async (account: RememberedAccount) => {
     if (account.id === current?.id) {
@@ -67,7 +71,7 @@ export function AccountSwitcher({
             </div>
           </li>
         )}
-        {remembered.map((account) => {
+        {listed.map((account) => {
           const record = accountRecord(account);
           const selected = account.id === current?.id;
           const name = accountDisplayName(record);
@@ -79,7 +83,8 @@ export function AccountSwitcher({
                 disabled={pending !== undefined}
                 onClick={() => void choose(account)}
                 className={cn(
-                  'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-muted',
+                  'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted',
+                  rowHeight,
                   pending === account.id && 'opacity-60',
                 )}
               >
@@ -112,7 +117,7 @@ export function AccountSwitcher({
         <button
           type="button"
           onClick={() => openLogin({ add: true })}
-          className="mt-1 flex w-full items-center gap-2.5 rounded-lg px-2 py-2.5 text-sm transition-colors hover:bg-muted"
+          className={cn('flex w-full items-center gap-2.5 rounded-lg px-2 text-sm transition-colors hover:bg-muted', compact ? 'min-h-10 py-1' : 'mt-1 py-2.5')}
         >
           <Plus aria-hidden="true" className="size-4 text-muted-foreground" />
           {t('accounts.add')}

@@ -2,6 +2,7 @@ import { createLiveQueryCollection, eq, inArray, useLiveQuery } from '@tanstack/
 import { useMemo } from 'react';
 import { playlistCollection } from '@/collections/playlist.collection';
 import { videoCollection } from '@/collections/video.collection';
+import { thumbnailCandidates } from '@/features/video/utils/video-presentation';
 import { videoRecordToResult } from '@/features/video/utils/video-utils';
 import { asRowSource, useChunkedRows } from '@/hooks/useChunkedRows';
 import type { PlaylistRecord, VideoRecord } from '@/types';
@@ -10,11 +11,11 @@ const NONE: PlaylistRecord[] = [];
 
 /**
  * The playlists a channel published, in the order its platform lists them, kept current by realtime updates, with the
- * cover of each: its own thumbnail, else its first video's.
+ * cover candidates of each: its own thumbnail, then its first video's.
  */
 export function useChannelPlaylists(channelId: string): {
   playlists: PlaylistRecord[];
-  covers: ReadonlyMap<string, string>;
+  covers: ReadonlyMap<string, string[]>;
   isReady: boolean;
   isError: boolean;
 } {
@@ -39,8 +40,10 @@ export function useChannelPlaylists(channelId: string): {
     ),
   );
   const covers = useMemo(() => {
-    const thumbnails = new Map(videos.rows.map((record) => [record.id, videoRecordToResult(record).thumbnail]));
-    return new Map(playlists.map((playlist) => [playlist.id, playlist.thumbnail || thumbnails.get(playlist.videos[0]) || '']));
+    const thumbnails = new Map(videos.rows.map((record) => [record.id, videoRecordToResult(record).thumbnails ?? []]));
+    return new Map(
+      playlists.map((playlist) => [playlist.id, thumbnailCandidates({ thumbnail: playlist.thumbnail }, { thumbnails: thumbnails.get(playlist.videos[0]) })]),
+    );
   }, [playlists, videos.rows]);
   return { playlists, covers, isReady, isError };
 }
