@@ -43,15 +43,15 @@ func TestSyncMigrationConvertsARetypedFieldAndKeepsItsValues(t *testing.T) {
 	}
 }
 
-// A database created from an older snapshot (here: series without their `order` field and without one
+// A database created from an older snapshot (here: series without their `latest_published` field and without one
 // index) is brought up to schema.json by the sync migration, and its records survive it.
 func TestSyncMigrationUpgradesAnOlderDatabaseAndKeepsItsRecords(t *testing.T) {
 	app := freshApp(t)
 	series := collection(t, app, "series")
-	if series.Fields.GetByName("curated") == nil {
-		t.Fatal("the test expects schema.json to define series.curated")
+	if series.Fields.GetByName("latest_published") == nil {
+		t.Fatal("the test expects schema.json to define series.latest_published")
 	}
-	series.Fields.RemoveByName("curated")
+	series.Fields.RemoveByName("latest_published")
 	indexes := len(series.Indexes)
 	if indexes == 0 {
 		t.Fatal("the test expects series to have an index")
@@ -67,7 +67,7 @@ func TestSyncMigrationUpgradesAnOlderDatabaseAndKeepsItsRecords(t *testing.T) {
 	}
 
 	synced := collection(t, app, "series")
-	if synced.Fields.GetByName("curated") == nil {
+	if synced.Fields.GetByName("latest_published") == nil {
 		t.Fatal("the missing field was not added back")
 	}
 	if len(synced.Indexes) != indexes {

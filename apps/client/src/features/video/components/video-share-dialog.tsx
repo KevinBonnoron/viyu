@@ -11,25 +11,37 @@ import { useI18n } from '@/providers/i18n-provider';
 import type { VideoResult } from '@/types';
 
 /** The page address a recipient can open, like `VideoLink` builds it: a record page, or the channel's live page for a stream in progress. A connected source is the sharer's own, so it is never part of the link. The link points at the server: a native shell's own origin is not an address anyone can open. */
-function useShareHref(video: VideoResult, series?: string): string {
+function useShareHref(video: VideoResult, series?: string, playlist?: string): string {
   const router = useRouter();
   return useMemo(() => {
-    const target = videoTarget({ id: video.id, channelId: video.channelId, live: video.live }, { series });
+    const target = videoTarget({ id: video.id, channelId: video.channelId, live: video.live }, { series, playlist });
     const location =
       target.kind === 'live'
         ? router.buildLocation({ to: '/live/$channelId', params: { channelId: target.channelId } })
-        : router.buildLocation({ to: '/player/$videoId', params: { videoId: target.videoId }, search: { series: target.series } });
+        : router.buildLocation({ to: '/player/$videoId', params: { videoId: target.videoId }, search: { series: target.series, playlist: target.playlist } });
     return serverBase() + location.href;
-  }, [router, video.id, video.channelId, video.live, series]);
+  }, [router, video.id, video.channelId, video.live, series, playlist]);
 }
 
 /**
  * Offers the video's link, optionally carrying the position it is watched at. A stream in progress has no
  * timecode to share: the checkbox does not exist there.
  */
-export function ShareDialog({ video, series, getTime, onClose }: { video: VideoResult; series?: string; getTime: () => number; onClose: () => void }) {
+export function ShareDialog({
+  video,
+  series,
+  playlist,
+  getTime,
+  onClose,
+}: {
+  video: VideoResult;
+  series?: string;
+  playlist?: string;
+  getTime: () => number;
+  onClose: () => void;
+}) {
   const { t } = useI18n();
-  const base = useShareHref(video, series);
+  const base = useShareHref(video, series, playlist);
   const live = !!video.live;
   // The position is captured when the dialog opens, not on every render of the ticking clock.
   const [seconds] = useState(() => Math.floor(getTime()));

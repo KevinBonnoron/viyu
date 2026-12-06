@@ -19,6 +19,7 @@ func reshapeData(app core.App) error {
 	}{
 		{"channels", reshapeChannels},
 		{"videos", reshapeVideos},
+		{"series", dropCuratedSeries},
 		{"companion devices", dropCompanionDevices},
 	}
 	for _, step := range steps {
@@ -121,6 +122,23 @@ func reshapeVideos(app core.App) error {
 			WHERE [[live]] = 1`,
 	} {
 		if err := exec(app, query); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// dropCuratedSeries deletes the series that mirrored a playlist of the channel: playlists have their own collection.
+func dropCuratedSeries(app core.App) error {
+	if !storedField(app, "series", "curated") {
+		return nil
+	}
+	curated, err := app.FindRecordsByFilter("series", "curated = true", "", 0, 0)
+	if err != nil {
+		return err
+	}
+	for _, record := range curated {
+		if err := app.Delete(record); err != nil {
 			return err
 		}
 	}

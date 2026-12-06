@@ -383,6 +383,8 @@ export const fr = {
   'playlists.empty': 'Aucune playlist trouvée pour cette chaîne.',
   'playlists.noSearchResults': 'Aucune playlist ne correspond à votre recherche.',
   'playlists.play': 'Lire la playlist {name}',
+  'playlists.open': 'Ouvrir les playlists',
+  'playlists.notFound': 'Cette playlist n’est plus disponible.',
   'sources.description':
     'Connectez votre compte pour parcourir ses fils. Vos sources connectées restent distinctes des recommandations, abonnements et de l’historique Viyu.',
   'sources.loading': 'Chargement des sources…',

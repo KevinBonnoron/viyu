@@ -7,6 +7,11 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
+const (
+	OrderEpisode     = "episode"
+	OrderPublication = "publication"
+)
+
 // publication reads a Video.Published value; the zero time when it is unknown.
 func publication(value string) time.Time { return platform.ParsePublished(value) }
 

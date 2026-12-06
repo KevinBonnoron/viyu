@@ -44,8 +44,8 @@ func NewStore(app core.App, store *catalog.Store, platforms *platform.Registry, 
 // cannot be stored ends with an empty ID, and so does every series when Save fails.
 //
 // The videos of a series are stored by record id, found with batched queries; a video that is not stored is
-// left out. A series record is written only when its set of videos changed, since every save is a realtime
-// event pushed to all clients. catalogComplete says whether list was inferred from the channel's whole
+// left out. A series record is written only when its set of videos or its summary changed, since every save
+// is a realtime event pushed to all clients. catalogComplete says whether list was inferred from the channel's whole
 // catalog: only then does the list tell which series no longer exist and which videos left one. An
 // incomplete catalog only adds: it never removes a stored member nor a stored series.
 func (s *Store) Save(channelRecordID string, catalogComplete bool, list []Series) error {
@@ -93,9 +93,9 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 		}
 		kept[name] = true
 		record := byName[name]
-		curated := entry.Order == OrderCollection
 		videoIDs := memberIDs(entry, records)
 		isNew := record == nil
+		changed := isNew
 		if isNew {
 			record = core.NewRecord(collection)
 			record.Set("channel", channel.Id)
@@ -103,25 +103,23 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 		} else {
 			stored := record.GetStringSlice("videos")
 			if !catalogComplete {
-				// A catalog that is still loading cannot say what a collection leaves out, nor in what
-				// order: it never rewrites a series a collection ordered, and only adds to the others.
-				if record.GetBool("curated") && !curated {
-					ids[i] = record.Id
-					continue
-				}
+				// A catalog that is still loading cannot say what a series leaves out: it only adds.
 				for _, id := range stored {
 					if !slices.Contains(videoIDs, id) {
 						videoIDs = append(videoIDs, id)
 					}
 				}
 			}
-			if record.GetBool("curated") == curated && sameVideos(stored, videoIDs, curated) {
-				ids[i] = record.Id
-				continue
-			}
+			changed = !sameMembers(stored, videoIDs)
+		}
+		if setSummary(record, entry.Summary) {
+			changed = true
+		}
+		if !changed {
+			ids[i] = record.Id
+			continue
 		}
 		record.Set("videos", videoIDs)
-		record.Set("curated", curated)
 		if err := tx.Save(record); err != nil {
 			return err
 		}
@@ -130,7 +128,7 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 	}
 	if catalogComplete {
 		for name, record := range byName {
-			if !kept[name] && !record.GetBool("curated") {
+			if !kept[name] {
 				if err := tx.Delete(record); err != nil {
 					return err
 				}
@@ -160,7 +158,7 @@ func (s *Store) MembershipMatches(channelRecordID string, expected []Series) (bo
 	}
 	for _, entry := range expected {
 		record := byName[strings.TrimSpace(entry.Title)]
-		if record == nil || record.GetBool("curated") != (entry.Order == OrderCollection) || !sameVideos(record.GetStringSlice("videos"), memberIDs(entry, records), entry.Order == OrderCollection) {
+		if record == nil || !sameMembers(record.GetStringSlice("videos"), memberIDs(entry, records)) {
 			return false, nil
 		}
 	}
@@ -243,19 +241,14 @@ func (s *Store) ChannelSummariesData(channel *core.Record) ([]Series, error) {
 		for _, m := range bySeries[record.Id] {
 			video := platform.Video{RecordID: m.ID, ID: m.NativeID, Platform: entry.Platform, ChannelID: entry.ChannelID, Title: m.Title, OriginalTitle: m.Original, OriginalTitleVerified: m.Verified, Thumbnail: m.Thumbnail, Published: platform.PublishedFromStored(platform.ParsePublished(m.Published))}
 			item := Item{Video: video}
-			if !record.GetBool("curated") {
-				if parsed, ok := s.parser.Parse(TitleOf(video)); ok {
-					item.Episode, item.Season = parsed.Episode, parsed.Season
-				}
+			title := TitleOf(video)
+			if parsed, ok := s.parser.Parse(title); ok {
+				item.Episode, item.Season = parsed.Episode, parsed.Season
 			}
 			entry.Items = append(entry.Items, item)
 		}
-		if record.GetBool("curated") {
-			entry.Order = OrderCollection
-		} else {
-			s.parser.restoreOpener(&entry, nil)
-			order(&entry)
-		}
+		s.parser.restoreOpener(&entry, nil)
+		order(&entry)
 		summarize(&entry)
 		list = append(list, entry)
 	}
@@ -358,20 +351,14 @@ func (s *Store) assemble(records []*core.Record, channels map[string]*core.Recor
 				continue
 			}
 			item := Item{Video: video}
-			if !record.GetBool("curated") {
-				if parsed, ok := s.parser.Parse(TitleOf(video)); ok {
-					item.Episode, item.Season = parsed.Episode, parsed.Season
-				}
+			title := TitleOf(video)
+			if parsed, ok := s.parser.Parse(title); ok {
+				item.Episode, item.Season = parsed.Episode, parsed.Season
 			}
 			entry.Items = append(entry.Items, item)
 		}
-		if record.GetBool("curated") {
-			// The order a collection gave is the stored order of the videos.
-			entry.Order = OrderCollection
-		} else {
-			s.parser.restoreOpener(&entry, nil)
-			order(&entry)
-		}
+		s.parser.restoreOpener(&entry, nil)
+		order(&entry)
 		summarize(&entry)
 		list = append(list, entry)
 	}
@@ -466,14 +453,6 @@ func memberIDs(entry Series, records map[string]*core.Record) []string {
 		}
 	}
 	return ids
-}
-
-// sameVideos tells whether two lists hold the same record ids, in the same order when ordered.
-func sameVideos(a, b []string, ordered bool) bool {
-	if ordered {
-		return slices.Equal(a, b)
-	}
-	return sameMembers(a, b)
 }
 
 // sameMembers tells whether two lists hold the same record ids, whatever their order.

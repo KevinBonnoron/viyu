@@ -307,6 +307,43 @@ func TestStoredJoinedSeriesRestoresOpenerAfterThumbnailNumbers(t *testing.T) {
 	}
 }
 
+func TestStoredSeriesAreOrderedByEpisodeOrPublicationOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	videos, channelID := f.seed(t, "UCseries",
+		platform.Video{ID: "n1", Title: "Numbered #1", Published: "2026-01-01"},
+		platform.Video{ID: "n2", Title: "Numbered #2", Published: "2026-01-02"},
+		platform.Video{ID: "d1", Title: "Dated: the start", Published: "2026-01-01"},
+		platform.Video{ID: "d2", Title: "Dated: the end", Published: "2026-01-02"},
+	)
+	list := f.parser.Infer(videos, nil)
+	if err := f.store.Save(channelID, true, list); err != nil {
+		t.Fatal(err)
+	}
+	byChannel, err := f.store.ForChannels([]string{channelID})
+	if err != nil || len(byChannel[channelID]) == 0 {
+		t.Fatalf("series=%+v err=%v", byChannel, err)
+	}
+	for _, entry := range byChannel[channelID] {
+		if entry.Order != OrderEpisode && entry.Order != OrderPublication {
+			t.Fatalf("%q is ordered %q", entry.Title, entry.Order)
+		}
+	}
+	channel, err := f.catalog.Channel(channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	summaries, err := f.store.ChannelSummariesData(channel)
+	if err != nil || len(summaries) != len(byChannel[channelID]) {
+		t.Fatalf("summaries=%+v err=%v", summaries, err)
+	}
+	for _, entry := range summaries {
+		if entry.Order != OrderEpisode && entry.Order != OrderPublication {
+			t.Fatalf("summary %q is ordered %q", entry.Title, entry.Order)
+		}
+	}
+}
+
 func TestSaveWritesARecordOnlyWhenItsVideosChange(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -8,13 +8,25 @@ import { seedVideoMeta } from './records';
 type AnchorProps = Omit<ComponentPropsWithoutRef<'a'>, 'href'>;
 
 /** A link to a video: its live page while it is a stream in progress, its record page otherwise (see `link-targets.ts`). */
-export function VideoLink({ video, series, source, ...anchor }: AnchorProps & { video: VideoTargetInput; series?: string; source?: string }) {
-  const target = videoTarget(video, { series, source });
+export function VideoLink({
+  video,
+  series,
+  playlist,
+  source,
+  ...anchor
+}: AnchorProps & { video: VideoTargetInput; series?: string; playlist?: string; source?: string }) {
+  const target = videoTarget(video, { series, playlist, source });
   if (target.kind === 'live') {
     return <Link to="/live/$channelId" params={{ channelId: target.channelId }} {...anchor} />;
   }
   return (
-    <Link to="/player/$videoId" params={{ videoId: target.videoId }} search={{ series: target.series }} state={{ viyuSource: target.source }} {...anchor} />
+    <Link
+      to="/player/$videoId"
+      params={{ videoId: target.videoId }}
+      search={{ series: target.series, playlist: target.playlist }}
+      state={{ viyuSource: target.source }}
+      {...anchor}
+    />
   );
 }
 
@@ -41,7 +53,7 @@ export function ChannelLink({
 export function useOpenVideo() {
   const navigate = useNavigate();
   return useCallback(
-    (video: VideoTargetInput, options: { series?: string; source?: string; t?: number; replace?: boolean } = {}) => {
+    (video: VideoTargetInput, options: { series?: string; playlist?: string; source?: string; t?: number; replace?: boolean } = {}) => {
       const target = videoTarget(video, options);
       if (target.kind === 'live') {
         return navigate({ to: '/live/$channelId', params: { channelId: target.channelId }, replace: options.replace });
@@ -49,7 +61,7 @@ export function useOpenVideo() {
       return navigate({
         to: '/player/$videoId',
         params: { videoId: target.videoId },
-        search: { series: target.series, t: options.t },
+        search: { series: target.series, playlist: target.playlist, t: options.t },
         state: { viyuSource: target.source },
         replace: options.replace,
       });

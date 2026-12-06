@@ -554,6 +554,7 @@ function ChannelPlaylists({
                 {first ? (
                   <VideoLink
                     video={{ id: first, channelId }}
+                    playlist={playlist.id}
                     aria-label={t('playlists.play', { name: playlist.name })}
                     className="group block focus-visible:outline-2 focus-visible:outline-ring"
                   >

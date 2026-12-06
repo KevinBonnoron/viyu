@@ -24,6 +24,23 @@ describe('videoTarget', () => {
     });
     expect(videoTarget({ id: 'rec1', source: 'twitch' }, { series: 'ser1' })).toEqual({ kind: 'record', videoId: 'rec1', series: 'ser1', source: 'twitch' });
   });
+
+  test('a playlist is a list to play in, unless a series already is', () => {
+    expect(videoTarget({ id: 'rec1' }, { playlist: 'pl1' })).toEqual({
+      kind: 'record',
+      videoId: 'rec1',
+      series: undefined,
+      playlist: 'pl1',
+      source: undefined,
+    });
+    expect(videoTarget({ id: 'rec1' }, { series: 'ser1', playlist: 'pl1' })).toEqual({
+      kind: 'record',
+      videoId: 'rec1',
+      series: 'ser1',
+      playlist: undefined,
+      source: undefined,
+    });
+  });
 });
 
 describe('channelTarget', () => {
