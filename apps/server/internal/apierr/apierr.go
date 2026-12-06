@@ -62,8 +62,6 @@ const (
 	CodeConflict          = "CONFLICT"
 	CodeShuttingDown      = "SHUTTING_DOWN"
 	CodeUpstreamRateLimit = "SOURCE_RATE_LIMITED"
-
-	CodeCompanionUnauthorized = "COMPANION_UNAUTHORIZED"
 )
 
 // RequestFailed is the generic upstream failure: the platform or the downloader did not answer.
@@ -119,11 +117,6 @@ func SourceAuthRequired() *Error {
 // AuthRequired asks for a signed-in account.
 func AuthRequired() *Error {
 	return New(http.StatusUnauthorized, CodeAuthRequired, "Sign in to continue.")
-}
-
-// CompanionUnauthorized is a companion request whose device token is missing, unknown or revoked.
-func CompanionUnauthorized() *Error {
-	return New(http.StatusUnauthorized, CodeCompanionUnauthorized, "This browser is not paired with Viyu, or its pairing was removed. Pair it again from Sources.")
 }
 
 // StreamUnavailable is a video that cannot be streamed.

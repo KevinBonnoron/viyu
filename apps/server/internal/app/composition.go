@@ -13,7 +13,6 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/chat"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/comments"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/companion"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/feed"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/httpapi"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
@@ -134,7 +133,6 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 		Search:        searchService,
 		Accounts:      accounts.New(app, store, accountSources, platforms),
 		Subscriptions: subscriptionsService,
-		Companion:     companion.New(app, store, subscriptionsService, accountSources),
 		Feed:          feed.New(app, store, accountSources, refresher, seriesStore, discovery),
 		Stats:         stats.New(app, store, accountSources),
 		Refresher:     refresher,

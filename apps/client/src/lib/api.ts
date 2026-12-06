@@ -4,8 +4,6 @@ import type {
   ChannelResult,
   ChannelSync,
   ChatReplayPage,
-  CompanionDevice,
-  CompanionPairing,
   MoveSubscriptionsResult,
   NewVideosResponse,
   SearchPage,
@@ -205,13 +203,6 @@ export const api = {
       request<SourceFeed>(path`/sources/${platform}/feed`, { query: { kind, page, limit: 30 }, signal }),
     markWatched: (platform: string, videoId: string, playedSeconds: number, durationSeconds: number) =>
       request<WatchMarked>(path`/sources/${platform}/watch`, { method: 'POST', body: { videoId, playedSeconds, durationSeconds } }),
-  },
-
-  companion: {
-    /** Issues a one-time pairing code for the profile; the extension trades it for a device token. */
-    createPairing: (profile: string) => request<CompanionPairing>('/companion/pairings', { method: 'POST', body: { profile } }),
-    devices: ({ signal }: Aborts = {}) => request<CompanionDevice[]>('/companion/devices', { signal, cache: 'no-store' }),
-    revoke: (id: string) => request<void>(path`/companion/devices/${id}`, { method: 'DELETE' }),
   },
 
   account: {

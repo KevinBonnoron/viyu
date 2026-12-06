@@ -568,11 +568,6 @@
           "type": "bool"
         },
         {
-          "id": "bool4020100093",
-          "name": "synced",
-          "type": "bool"
-        },
-        {
           "cascadeDelete": true,
           "collectionId": "pbc_3414089001",
           "id": "relation2170006031",
@@ -1203,83 +1198,6 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_source_activation_user_platform ON source_activations (user, platform)"
-      ],
-      "listRule": null,
-      "viewRule": null,
-      "createRule": null,
-      "updateRule": null,
-      "deleteRule": null
-    },
-    {
-      "name": "companion_devices",
-      "id": "pbc_4020100100",
-      "type": "base",
-      "fields": [
-        {
-          "autogeneratePattern": "[a-z0-9]{15}",
-          "id": "text3208210256",
-          "max": 15,
-          "min": 15,
-          "name": "id",
-          "pattern": "^[a-z0-9]+$",
-          "primaryKey": true,
-          "required": true,
-          "system": true,
-          "type": "text"
-        },
-        {
-          "id": "text4020100101",
-          "max": 80,
-          "name": "name",
-          "required": true,
-          "type": "text"
-        },
-        {
-          "hidden": true,
-          "id": "text4020100102",
-          "max": 64,
-          "name": "token_hash",
-          "required": true,
-          "type": "text"
-        },
-        {
-          "id": "date4020100103",
-          "name": "last_sync_at",
-          "type": "date"
-        },
-        {
-          "cascadeDelete": true,
-          "collectionId": "_pb_users_auth_",
-          "id": "relation4020100104",
-          "maxSelect": 1,
-          "name": "user",
-          "required": true,
-          "type": "relation"
-        },
-        {
-          "cascadeDelete": true,
-          "collectionId": "pbc_3414089001",
-          "id": "relation4020100105",
-          "maxSelect": 1,
-          "name": "profile",
-          "required": true,
-          "type": "relation"
-        },
-        {
-          "name": "created",
-          "type": "autodate",
-          "onCreate": true
-        },
-        {
-          "name": "updated",
-          "type": "autodate",
-          "onCreate": true,
-          "onUpdate": true
-        }
-      ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_companion_device_token ON companion_devices (token_hash)",
-        "CREATE INDEX idx_companion_devices_user ON companion_devices (user)"
       ],
       "listRule": null,
       "viewRule": null,
