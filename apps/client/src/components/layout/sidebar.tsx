@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { AccountAvatar, accountDisplayName } from '@/components/account-avatar';
+import { AccountSwitcher } from '@/components/account-switcher';
 import { Brand } from '@/components/brand';
 import { NotificationsList, useNotifications } from '@/components/notifications';
 import { useThemeToggle } from '@/components/theme-toggle';
@@ -280,6 +281,10 @@ export function Sidebar({ collapsed, onToggle, onOpenCommands }: { collapsed: bo
                 <div className="mb-1 border-b px-2.5 py-3">
                   <p className="truncate text-sm font-medium">{accountDisplayName(user)}</p>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">{user.email}</p>
+                </div>
+                <div className="mb-1 border-b pb-1">
+                  <p className="px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">{t('accounts.label')}</p>
+                  <AccountSwitcher current={user} onClose={() => setShowMenu(false)} />
                 </div>
                 <Link to="/settings" onClick={() => setShowMenu(false)} className="flex items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-sm hover:bg-muted">
                   <Settings aria-hidden="true" className="size-4 text-muted-foreground" />

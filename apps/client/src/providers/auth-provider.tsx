@@ -1,5 +1,6 @@
 import type { RecordModel } from 'pocketbase';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import { forgetAccount, rememberAccount } from '@/lib/accounts';
 import { pb } from '@/lib/pocketbase';
 import { clearRemoteSession } from '@/lib/server';
 import { keepSessionFresh, signedInHere } from '@/lib/session';
@@ -11,7 +12,8 @@ interface AuthContextValue {
   adminReady: boolean;
   adminError: boolean;
   retryAdmin: () => void;
-  login: (email: string, password: string) => Promise<void>;
+  /** Signs in; `remember` adds the account to the ones this device remembers (a token is kept, never the password). */
+  login: (email: string, password: string, remember: boolean) => Promise<void>;
   register: (email: string, password: string, passwordConfirm: string) => Promise<void>;
   logout: () => void;
 }
@@ -59,19 +61,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signedIn = !!user;
   useEffect(() => (signedIn ? keepSessionFresh() : undefined), [signedIn]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const { record } = await pb.collection('users').authWithPassword(email, password);
+  const login = useCallback(async (email: string, password: string, remember: boolean) => {
+    const { token, record } = await pb.collection('users').authWithPassword(email, password);
     signedInHere(record.id);
+    if (remember) {
+      rememberAccount(token, record);
+    }
   }, []);
 
   const register = useCallback(async (email: string, password: string, passwordConfirm: string) => {
     await pb.collection('users').create({ email, password, passwordConfirm });
-    const { record } = await pb.collection('users').authWithPassword(email, password);
+    const { token, record } = await pb.collection('users').authWithPassword(email, password);
     signedInHere(record.id);
+    rememberAccount(token, record);
   }, []);
 
   const logout = useCallback(() => {
-    // Also forgets the resume positions this device kept for the account.
+    // The account is forgotten with its token, and the resume positions this device kept for it.
+    if (pb.authStore.record) {
+      forgetAccount(pb.authStore.record.id);
+    }
     clearRemoteSession();
     window.location.assign('/login');
   }, []);
