@@ -11,7 +11,6 @@ func TestRecommendationsKeepTheHistoricalSeriesSuccessorFirstOutsideSeriesMode(t
 	t.Parallel()
 	app, handler := libApp(t)
 	owner := testUser(t, app, "historical-recommendations@example.test")
-	profile := libProfile(t, app, owner, "Viewer")
 	ids := make(map[string]string)
 	for _, video := range []platform.Video{
 		{ID: "historya022", Title: "Z Event 2017 #22 : Trackmania", Published: "2017-09-19T04:00:01Z"},
@@ -32,7 +31,7 @@ func TestRecommendationsKeepTheHistoricalSeriesSuccessorFirstOutsideSeriesMode(t
 	})
 
 	// The route has no series context: the API must preserve the contextual recommendation order itself.
-	got := libRecommendations(t, handler, profile.Id, ids["historya023"], tokenOf(t, owner))
+	got := libRecommendations(t, handler, ids["historya023"], tokenOf(t, owner))
 	if len(got) != 4 || got[0] != ids["historya024"] {
 		t.Fatalf("recommendations = %v, want episode 24 first", got)
 	}
@@ -41,9 +40,9 @@ func TestRecommendationsKeepTheHistoricalSeriesSuccessorFirstOutsideSeriesMode(t
 	}
 
 	libRecord(t, app, "watch_history", map[string]any{
-		"profile": profile.Id, "video": ids["historya024"], "watched_at": "2026-11-01 00:00:00.000Z",
+		"user": owner.Id, "video": ids["historya024"], "watched_at": "2026-11-01 00:00:00.000Z",
 	})
-	got = libRecommendations(t, handler, profile.Id, ids["historya023"], tokenOf(t, owner))
+	got = libRecommendations(t, handler, ids["historya023"], tokenOf(t, owner))
 	if slices.Contains(got, ids["historya024"]) {
 		t.Fatalf("already watched successor was suggested again: %v", got)
 	}

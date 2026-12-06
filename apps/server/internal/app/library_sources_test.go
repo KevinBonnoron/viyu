@@ -352,7 +352,6 @@ func TestADisabledSourceRefusesRequestsAboutItWithoutReachingIt(t *testing.T) {
 	twitchOption, twitchCalls := libCountedTwitch(t)
 	app, handler := libApp(t, youtube, twitchOption)
 	user := testUser(t, app, "refuse-activation@example.test")
-	profile := profileOf(t, app, user)
 	token := tokenOf(t, user)
 	twitchVideo := storedVideo(t, app, platform.Video{ID: "123", Platform: "twitch", ChannelID: "zerator", ChannelName: "ZeratoR"})
 	twitchChannel := recordIDOf(t, app, "channels", "zerator", "twitch")
@@ -369,7 +368,7 @@ func TestADisabledSourceRefusesRequestsAboutItWithoutReachingIt(t *testing.T) {
 	} {
 		libFail(t, request(t, handler, path, token), http.StatusConflict, "SOURCE_DISABLED")
 	}
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]string{"profile": profile.Id, "channelId": twitchChannel}), http.StatusConflict, "SOURCE_DISABLED")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]string{"channelId": twitchChannel}), http.StatusConflict, "SOURCE_DISABLED")
 	if twitchCalls.Load() != twitchBefore {
 		t.Fatalf("Twitch was reached %d time(s) for a request it should never have seen", twitchCalls.Load()-twitchBefore)
 	}
@@ -469,11 +468,10 @@ esac`)
 	twitchOption, twitchRequests := libLiveTwitch(t)
 	app, handler := libApp(t, libBinary(binary), twitchOption)
 	owner := testUser(t, app, "live-activation@example.test")
-	profile := libProfile(t, app, owner, "Live")
 	token := tokenOf(t, owner)
-	libSubscribe(t, app, profile, "twitch", "zerator", "ZeratoR")
-	libSubscribe(t, app, profile, "youtube", liveChannel, "On air")
-	path := "/api/subscriptions/live?profile=" + profile.Id
+	libSubscribe(t, app, owner, "twitch", "zerator", "ZeratoR")
+	libSubscribe(t, app, owner, "youtube", liveChannel, "On air")
+	const path = "/api/subscriptions/live"
 	platformsOf := func() []string {
 		t.Helper()
 		var found []string

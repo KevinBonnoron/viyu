@@ -38,7 +38,6 @@ type fixture struct {
 	svc     *Service
 	sources *sources.Service
 	user    *core.Record
-	profile *core.Record
 }
 
 func newFixture(t *testing.T, email string) *fixture {
@@ -52,7 +51,6 @@ func newFixture(t *testing.T, email string) *fixture {
 	}
 	f := &fixture{t: t, app: app, sources: accounts, svc: New(app, catalog.New(app, registry, catalog.Options{}), accounts)}
 	f.user = f.newUser(email)
-	f.profile = f.save("profiles", map[string]any{"user": f.user.Id, "name": "Stats"})
 	return f
 }
 
@@ -93,19 +91,19 @@ func (f *fixture) video(platformID, id, channelID, category string, tags []strin
 
 func (f *fixture) watch(video *core.Record, seconds float64, watched time.Time) {
 	f.t.Helper()
-	f.save("watch_history", map[string]any{"profile": f.profile.Id, "video": video.Id, "watched_at": watched.UTC().Format(platform.StoredLayout), "duration_watched": seconds})
+	f.save("watch_history", map[string]any{"user": f.user.Id, "video": video.Id, "watched_at": watched.UTC().Format(platform.StoredLayout), "duration_watched": seconds})
 }
 
 func (f *fixture) compute(period string) Stats {
 	f.t.Helper()
-	stats, err := f.svc.Compute(f.user.Id, f.profile.Id, period)
+	stats, err := f.svc.Compute(f.user.Id, period)
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	return stats
 }
 
-func TestStatsRankWhatTheProfileWatchedByTimeAndCountVideosOnce(t *testing.T) {
+func TestStatsRankWhatTheAccountWatchedByTimeAndCountVideosOnce(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "stats-rank@example.test")
 	studio := f.save("channels", map[string]any{"platform": alpha, "platform_id": "UCstudio", "name": "Studio", "thumbnail": "https://img.example/studio.jpg"})
@@ -154,7 +152,7 @@ func TestStatsRankWhatTheProfileWatchedByTimeAndCountVideosOnce(t *testing.T) {
 	}
 }
 
-func TestStatsOfAnEmptyProfileAreZeroedNotNull(t *testing.T) {
+func TestStatsOfAnEmptyHistoryAreZeroedNotNull(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "stats-empty@example.test")
 	encoded, err := json.Marshal(f.compute("all"))
@@ -219,7 +217,7 @@ func TestStatsPeriodKeepsOnlyRecentEntriesAndMonthsAreChronological(t *testing.T
 func TestStatsRefuseAnUnknownPeriod(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "stats-unknown@example.test")
-	_, err := f.svc.Compute(f.user.Id, f.profile.Id, "forever")
+	_, err := f.svc.Compute(f.user.Id, "forever")
 	var safe *apierr.Error
 	if !errors.As(err, &safe) || safe.Code != apierr.CodeInvalidRequest || safe.Status != 400 {
 		t.Fatalf("unknown period: %v", err)
@@ -239,19 +237,19 @@ func TestStatsOnlyKeepTheLastTwelveMonths(t *testing.T) {
 	}
 }
 
-func TestStatsLeaveOutDisabledPlatformsAndOtherProfiles(t *testing.T) {
+func TestStatsLeaveOutDisabledPlatformsAndOtherAccounts(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, "stats-scope@example.test")
-	otherProfile := f.save("profiles", map[string]any{"user": f.user.Id, "name": "Other"})
+	other := f.newUser("stats-scope-other@example.test")
 	yt := f.video(alpha, "yt", "", "Gaming", []string{"rpg"})
 	tw := f.video(beta, "tw", "", "Just Chatting", []string{"talk"})
 	now := time.Now()
 	f.watch(yt, 100, now)
 	f.watch(tw, 200, now)
-	f.save("watch_history", map[string]any{"profile": otherProfile.Id, "video": yt.Id, "watched_at": now.UTC().Format(platform.StoredLayout), "duration_watched": 9000})
+	f.save("watch_history", map[string]any{"user": other.Id, "video": yt.Id, "watched_at": now.UTC().Format(platform.StoredLayout), "duration_watched": 9000})
 
 	if stats := f.compute(""); stats.Totals.Videos != 2 || stats.Totals.Seconds != 300 {
-		t.Fatalf("another profile's history leaked in: %+v", stats.Totals)
+		t.Fatalf("another account's history leaked in: %+v", stats.Totals)
 	}
 	if err := f.sources.SetEnabled(f.user.Id, beta, false); err != nil {
 		t.Fatal(err)

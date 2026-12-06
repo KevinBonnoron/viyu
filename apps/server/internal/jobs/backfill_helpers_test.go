@@ -136,11 +136,10 @@ func (w *world) user(t *testing.T) *core.Record {
 	return record
 }
 
-// subscribe subscribes a new profile to the channel record.
+// subscribe subscribes a new account to the channel record.
 func (w *world) subscribe(t *testing.T, channel *core.Record) {
 	t.Helper()
-	profile := w.record(t, "profiles", map[string]any{"user": w.user(t).Id, "name": "Profile"})
-	w.record(t, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
+	w.record(t, "subscriptions", map[string]any{"user": w.user(t).Id, "channel": channel.Id})
 }
 
 // channel stores a channel and returns its record.

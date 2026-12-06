@@ -22,7 +22,7 @@ type scored struct {
 	samePeriod bool
 }
 
-// scoreVideo combines profile and anchor context. Without an anchor date, the usual recency boost applies.
+// scoreVideo combines the account's interests and anchor context. Without an anchor date, the usual recency boost applies.
 func scoreVideo(v platform.Video, frequency map[string]int, a *anchor, now time.Time) float64 {
 	score := 5.0
 	for _, tag := range v.Tags {
@@ -49,7 +49,7 @@ func scoreVideo(v platform.Video, frequency map[string]int, a *anchor, now time.
 }
 
 // rankVideo computes the period tier and proximity once per candidate. A one-year window on either side
-// takes precedence over the contextual score, which otherwise could be dominated by many profile likes.
+// takes precedence over the contextual score, which otherwise could be dominated by many likes.
 func rankVideo(v platform.Video, frequency map[string]int, a *anchor, now time.Time) scored {
 	result := scored{video: v, score: scoreVideo(v, frequency, a, now)}
 	if a != nil && !a.published.IsZero() {

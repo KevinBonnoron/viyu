@@ -35,7 +35,6 @@ func New(opts Options) *pocketbase.PocketBase {
 	app := pocketbase.NewWithConfig(pocketbase.Config{DefaultDataDir: opts.DataDir})
 	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{Automigrate: false, Dir: "migrations", TemplateLang: migratecmd.TemplateLangGo})
 	accounts.RegisterAdminRoles(app)
-	accounts.RegisterHooks(app)
 	subscriptions.RegisterHooks(app)
 	app.OnBootstrap().BindFunc(bootstrapSuperuser)
 

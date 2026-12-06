@@ -33,7 +33,6 @@ type wakes struct{ profiles, publications int }
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	app := testutil.NewApp(t)
-	RegisterHooks(app)
 	registerRoleGuards(app)
 	yt := youtube.New(youtube.Options{Runner: ytdlp.New(ytdlp.Options{Binary: "/nonexistent/yt-dlp"})})
 	registry := platform.NewRegistry(yt)
@@ -92,11 +91,6 @@ func (e *env) user(t *testing.T, email, role string) (*core.Record, string) {
 	return record, token
 }
 
-func (e *env) profile(t *testing.T, user *core.Record, name string) *core.Record {
-	t.Helper()
-	return e.record(t, "profiles", map[string]any{"user": user.Id, "name": name})
-}
-
 func (e *env) record(t *testing.T, collection string, values map[string]any) *core.Record {
 	t.Helper()
 	schema, err := e.app.FindCollectionByNameOrId(collection)
@@ -123,15 +117,6 @@ func (e *env) video(t *testing.T, id string) *core.Record {
 		t.Fatal(err)
 	}
 	return record
-}
-
-func (e *env) firstProfile(t *testing.T, userID string) *core.Record {
-	t.Helper()
-	profile, err := e.app.FindFirstRecordByFilter("profiles", "user = {:user}", map[string]any{"user": userID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return profile
 }
 
 func send(t *testing.T, handler http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {

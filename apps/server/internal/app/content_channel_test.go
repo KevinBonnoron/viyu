@@ -37,9 +37,8 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 	quiet := func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour }
 	app, handler := newApp(t, quiet, option)
 	user, token := viewerOf(t, handler)
-	profile := profileOf(t, app, user)
-	_, channelID := contentSubscribe(t, app, profile, "twitch", "channel", "")
-	feedPath := "/api/feed?profile=" + profile.Id
+	_, channelID := contentSubscribe(t, app, user, "twitch", "channel", "")
+	const feedPath = "/api/feed"
 
 	// Nothing is stored yet: the feed says so at once instead of running the downloader for the page.
 	if videos := contentDecode[[]platform.Video](t, request(t, handler, feedPath, token)); len(videos) != 0 {
@@ -67,7 +66,7 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 	if page.Channel.ID != channelID {
 		t.Fatalf("the channel link did not resolve the canonical owner: %+v", page)
 	}
-	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?profile="+profile.Id+"&video="+videoID, token)); len(recommended) != 0 {
+	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?video="+videoID, token)); len(recommended) != 0 {
 		t.Fatalf("the only video is the one being watched: %+v", recommended)
 	}
 }
@@ -81,7 +80,7 @@ func TestTheUpkeepRefreshesStaleSubscriptionsWithoutAnyRequest(t *testing.T) {
 		o.Jobs.UpkeepEvery = 20 * time.Millisecond
 	}
 	app, _ := newApp(t, every, option)
-	contentSubscribe(t, app, profileOf(t, app, testUser(t, app, "upkeep-owner@example.test")), "twitch", "channel", "")
+	contentSubscribe(t, app, testUser(t, app, "upkeep-owner@example.test"), "twitch", "channel", "")
 	waitFor(t, "the upkeep to list the stale channel", func() bool {
 		_, err := newStore(app).FindVideo("twitch", "123")
 		return err == nil

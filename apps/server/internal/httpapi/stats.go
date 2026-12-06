@@ -6,14 +6,10 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
-// profileStats answers GET /api/stats?profile=&period=: what the profile watched, from its history.
-func (s *Server) profileStats(e *core.RequestEvent) error {
+// accountStats answers GET /api/stats?period=: what the caller watched, from its history.
+func (s *Server) accountStats(e *core.RequestEvent) error {
 	noStore(e)
-	profile, err := s.profileParam(e)
-	if err != nil {
-		return err
-	}
-	stats, err := s.Stats.Compute(e.Auth.Id, profile.Id, e.Request.URL.Query().Get("period"))
+	stats, err := s.Stats.Compute(e.Auth.Id, e.Request.URL.Query().Get("period"))
 	if err != nil {
 		return err
 	}

@@ -10,9 +10,9 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
 )
 
-// CheckCollection returns Collection not found unless the collection belongs to the profile.
-func CheckCollection(app core.App, profileID, collectionID string) error {
-	_, err := app.FindFirstRecordByFilter(collectionsCollection, "id = {:id} && profile = {:profile}", dbx.Params{"id": collectionID, "profile": profileID})
+// CheckCollection returns Collection not found unless the collection belongs to the account.
+func CheckCollection(app core.App, userID, collectionID string) error {
+	_, err := app.FindFirstRecordByFilter(collectionsCollection, "id = {:id} && user = {:user}", dbx.Params{"id": collectionID, "user": userID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return apierr.NotFound("Collection")
 	}

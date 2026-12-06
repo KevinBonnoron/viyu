@@ -30,7 +30,7 @@ func TestRoutesThatReachTheNetworkRequireAnAccount(t *testing.T) {
 		{http.MethodGet, "/api/channel/" + channel, ""},
 		{http.MethodGet, "/api/channel/" + channel + "?source=youtube", ""},
 		{http.MethodGet, "/api/channel/" + channel + "/live", ""},
-		{http.MethodGet, "/api/subscriptions/live?profile=x", ""},
+		{http.MethodGet, "/api/subscriptions/live", ""},
 		{http.MethodGet, "/api/sources/youtube/feed", ""},
 		{http.MethodPost, "/api/sources/youtube/watch", `{"videoId":"` + video + `","played":30,"duration":120}`},
 		{http.MethodGet, "/api/chat/live/zerator", ""},

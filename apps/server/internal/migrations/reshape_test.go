@@ -4,9 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 )
 
 func dropFields(t *testing.T, app core.App, name string, fields ...string) {
@@ -29,49 +27,10 @@ func addFields(t *testing.T, app core.App, name string, fields ...core.Field) {
 	}
 }
 
-func saveAt(t *testing.T, app core.App, name string, values map[string]any, created string) *core.Record {
-	t.Helper()
-	r := core.NewRecord(collection(t, app, name))
-	r.Load(values)
-	at, err := types.ParseDateTime(created)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.SetRaw("created", at)
-	if err := app.Save(r); err != nil {
-		t.Fatalf("save %s: %v", name, err)
-	}
-	return r
-}
-
-func reload(t *testing.T, app core.App, name, id string) *core.Record {
-	t.Helper()
-	r, err := app.FindRecordById(name, id)
-	if err != nil {
-		t.Fatalf("%s %s: %v", name, id, err)
-	}
-	return r
-}
-
-func recordsOf(t *testing.T, app core.App, name, filter string, params dbx.Params) []*core.Record {
-	t.Helper()
-	rows, err := app.FindRecordsByFilter(name, filter, "", 0, 0, params)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rows
-}
-
-func sync(t *testing.T, app core.App) {
-	t.Helper()
-	if err := syncSnapshot(app); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func legacyApp(t *testing.T) core.App {
 	t.Helper()
-	app := previousApp(t)
+	app := freshApp(t)
+	profileApp(t, app)
 	users := collection(t, app, "users")
 	for _, name := range []string{"playlists", "jobs"} {
 		if err := app.Delete(collection(t, app, name)); err != nil {
@@ -102,6 +61,16 @@ func legacyApp(t *testing.T) core.App {
 	}
 	dropFields(t, app, "series", "thumbnail", "latest_published", "order")
 	addFields(t, app, "series", &core.BoolField{Name: "curated"})
+	addFields(t, app, "profiles", &core.DateField{Name: "notifications_seen_at"})
+	// The update rule names fields the legacy table does not have: it is replaced while they are swapped.
+	subscriptions := collection(t, app, "subscriptions")
+	subscriptions.UpdateRule = nil
+	subscriptions.Fields.RemoveByName("seen_at")
+	subscriptions.Fields.RemoveByName("notify")
+	subscriptions.Fields.Add(&core.BoolField{Name: "synced"})
+	if err := app.Save(subscriptions); err != nil {
+		t.Fatal(err)
+	}
 
 	channels := collection(t, app, "channels")
 	catalogs := core.NewBaseCollection("channel_catalogs", "pbc_2591226406")
@@ -127,13 +96,29 @@ func legacyApp(t *testing.T) core.App {
 	if err := app.Save(entries); err != nil {
 		t.Fatal(err)
 	}
+	seen := core.NewBaseCollection("notification_seen", "pbc_4020100070")
+	seen.Fields.Add(
+		&core.DateField{Name: "seen_at", Required: true},
+		&core.RelationField{Name: "profile", CollectionId: collection(t, app, "profiles").Id, MaxSelect: 1, Required: true, CascadeDelete: true},
+		&core.RelationField{Name: "channel", CollectionId: channels.Id, MaxSelect: 1, Required: true, CascadeDelete: true},
+		&core.AutodateField{Name: "created", OnCreate: true},
+		&core.AutodateField{Name: "updated", OnCreate: true, OnUpdate: true},
+	)
+	seen.Indexes = []string{"CREATE UNIQUE INDEX idx_notification_seen_profile_channel ON notification_seen (profile, channel)"}
+	if err := app.Save(seen); err != nil {
+		t.Fatal(err)
+	}
+	addCompanionDevices(t, app)
 	return app
 }
 
 func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	app := legacyApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "reshape@example.test", "role": "user"})
-	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "First", "position": 0})
+	bystander := saveRecord(t, app, "users", map[string]any{"email": "bystander@example.test", "role": "user"})
+	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "First", "position": 0, "notifications_seen_at": "2026-02-01 00:00:00.000Z"})
+	other := saveRecord(t, app, "profiles", map[string]any{"user": bystander.Id, "name": "Other", "position": 0})
+	accentRow := saveRecord(t, app, "settings", map[string]any{"user": user.Id, "accent": "rose"})
 
 	listed := saveRecord(t, app, "channels", map[string]any{
 		"platform": "youtube", "platform_id": "listed", "name": "Listed", "subscriber_count": 1200, "channel_created_at": "2015-03-01",
@@ -151,8 +136,18 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	mirrored := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Mirrored", "curated": true, "videos": []string{fetched.Id}})
 	inferred := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Inferred", "videos": []string{fetched.Id}})
 	history := saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": fetched.Id, "series": mirrored.Id, "watched_at": "2026-03-03 00:00:00.000Z"})
-	subscription := saveRecord(t, app, "subscriptions", map[string]any{"profile": first.Id, "channel": stub.Id})
-	addCompanionDevices(t, app)
+
+	// Subscriptions: one with no marker (seen_at = created), one whose channel marker is later than the
+	// profile's, one whose profile marker is the latest, and one whose markers are older than its creation.
+	sub := func(profile, channel *core.Record, created string) *core.Record {
+		return saveAt(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id}, created, "")
+	}
+	noMarker := sub(other, listed, "2026-03-10 00:00:00.000Z")
+	channelMarker := sub(first, listed, "2026-01-10 00:00:00.000Z")
+	profileMarker := sub(first, quiet, "2026-01-11 00:00:00.000Z")
+	recent := sub(first, stub, "2026-03-20 00:00:00.000Z")
+	saveRecord(t, app, "notification_seen", map[string]any{"profile": first.Id, "channel": listed.Id, "seen_at": "2026-02-15 00:00:00.000Z"})
+	saveRecord(t, app, "notification_seen", map[string]any{"profile": first.Id, "channel": stub.Id, "seen_at": "2026-01-01 00:00:00.000Z"})
 	saveRecord(t, app, "companion_devices", map[string]any{"name": "Chrome", "token_hash": "hash-reshape", "user": user.Id, "profile": first.Id})
 
 	sync(t, app)
@@ -196,17 +191,38 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	if got := reload(t, app, "watch_history", history.Id); got.GetString("series") != "" {
 		t.Fatalf("history still points at the deleted series: %s", got.GetString("series"))
 	}
-	if got := reload(t, app, "subscriptions", subscription.Id); got.GetString("profile") != first.Id || got.GetString("channel") != stub.Id {
-		t.Fatalf("a subscription did not survive: %v", got)
+
+	// The account's accent was always on the account: it stays, and an account without one has no row for it.
+	if got := reload(t, app, "settings", accentRow.Id).GetString("accent"); got != "rose" {
+		t.Fatalf("accent of the account = %q", got)
+	}
+	if n, _ := app.CountRecords("settings"); n != 1 {
+		t.Fatalf("%d settings rows, want only the account's own", n)
+	}
+
+	for label, want := range map[string]struct {
+		row    *core.Record
+		seenAt string
+	}{
+		"no marker":      {noMarker, "2026-03-10 00:00:00.000Z"},
+		"channel marker": {channelMarker, "2026-02-15 00:00:00.000Z"},
+		"profile marker": {profileMarker, "2026-02-01 00:00:00.000Z"},
+		"recent":         {recent, "2026-03-20 00:00:00.000Z"},
+	} {
+		got := reload(t, app, "subscriptions", want.row.Id)
+		if got.GetDateTime("seen_at").String() != want.seenAt || got.GetString("notify") != "all" {
+			t.Fatalf("%s: seen_at=%s notify=%s", label, got.GetDateTime("seen_at"), got.GetString("notify"))
+		}
 	}
 
 	if _, err := app.FindCollectionByNameOrId("companion_devices"); err == nil {
 		t.Fatal("companion_devices was not dropped")
 	}
 	for collection, fields := range map[string][]string{
-		"channels": {"subscriber_count", "channel_created_at", "profile_synced_at", "expires_at", "owners"},
-		"videos":   {"creators", "expires_at", "live", "owners"},
-		"series":   {"curated"},
+		"channels":      {"subscriber_count", "channel_created_at", "profile_synced_at", "expires_at", "owners"},
+		"videos":        {"creators", "expires_at", "live", "owners"},
+		"series":        {"curated"},
+		"subscriptions": {"synced"},
 	} {
 		for _, field := range fields {
 			if storedField(app, collection, field) {
@@ -214,6 +230,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 			}
 		}
 	}
+	requireAccountSchema(t, app)
 
 	before := snapshotOf(t, app)
 	sync(t, app)
@@ -228,6 +245,8 @@ func snapshotOf(t *testing.T, app core.App) string {
 	for _, query := range []string{
 		`SELECT id || '|' || COALESCE(totals, '') || '|' || COALESCE(synced, '') || '|' || COALESCE(platform_created_at, '') FROM channels ORDER BY id`,
 		`SELECT id || '|' || COALESCE(fetched_at, '') || '|' || COALESCE(credits, '') || '|' || COALESCE(metadata, '') || '|' || COALESCE(duration, 0) FROM videos ORDER BY id`,
+		`SELECT id || '|' || COALESCE(user, '') || '|' || COALESCE(accent, '') FROM settings ORDER BY id`,
+		`SELECT id || '|' || COALESCE(user, '') || '|' || COALESCE(seen_at, '') || '|' || COALESCE(notify, '') FROM subscriptions ORDER BY id`,
 	} {
 		var rows []string
 		if err := app.DB().NewQuery(query).Column(&rows); err != nil {

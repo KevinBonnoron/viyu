@@ -9,6 +9,7 @@ import (
 func companionApp(t *testing.T) core.App {
 	t.Helper()
 	app := freshApp(t)
+	profileApp(t, app)
 	users, profiles := collection(t, app, "users"), collection(t, app, "profiles")
 	devices := core.NewBaseCollection("companion_devices", "pbc_4020100100")
 	devices.Fields.Add(
@@ -64,7 +65,7 @@ func TestSyncDropsTheCompanionDevicesAndTheSyncedMarkAndKeepsTheSubscriptions(t 
 	}
 	for _, kept := range []*core.Record{byCompanion, byHand} {
 		got, err := app.FindRecordById("subscriptions", kept.Id)
-		if err != nil || got.GetString("profile") != profile.Id || got.GetString("channel") != kept.GetString("channel") {
+		if err != nil || got.GetString("user") != user.Id || got.GetString("channel") != kept.GetString("channel") {
 			t.Fatalf("a subscription did not survive: %v %v", got, err)
 		}
 	}
@@ -89,9 +90,8 @@ func TestSyncDropsTheCompanionDevicesAndTheSyncedMarkAndKeepsTheSubscriptions(t 
 func TestSyncOfADatabaseWithoutTheCompanionChangesNothing(t *testing.T) {
 	app := freshApp(t)
 	user := saveRecord(t, app, "users", map[string]any{"email": "plain@example.test", "role": "user"})
-	profile := saveRecord(t, app, "profiles", map[string]any{"name": "Plain", "user": user.Id})
 	channel := saveRecord(t, app, "channels", map[string]any{"platform": "youtube", "platform_id": "plain"})
-	saveRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
+	saveRecord(t, app, "subscriptions", map[string]any{"user": user.Id, "channel": channel.Id})
 
 	if err := dropCompanionDevices(app); err != nil {
 		t.Fatal(err)

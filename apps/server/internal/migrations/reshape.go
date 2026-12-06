@@ -148,7 +148,7 @@ func dropCuratedSeries(app core.App) error {
 	return nil
 }
 
-// Capture the original markers before any subscription is moved to another profile.
+// Capture the original markers before any subscription is merged with another profile's.
 func reshapeSubscriptions(app core.App) error {
 	if !storedField(app, "profiles", "notifications_seen_at") {
 		return nil

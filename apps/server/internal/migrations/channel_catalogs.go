@@ -11,8 +11,6 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-const idBatch = 500
-
 // migrateChannelCatalogs moves what channel_catalogs and channel_catalog_entries hold to videos.delisted_at,
 // channels.synced, playlists and jobs, then deletes the two collections. It runs between the import of the
 // snapshot and the drop of the fields it no longer defines, while the old collections still exist.

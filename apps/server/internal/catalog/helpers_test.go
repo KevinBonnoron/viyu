@@ -77,11 +77,6 @@ func testUser(t testing.TB, app core.App, email string) *core.Record {
 	return record
 }
 
-func testProfile(t testing.TB, app core.App, user *core.Record, name string) *core.Record {
-	t.Helper()
-	return testRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": name})
-}
-
 func testRecord(t testing.TB, app core.App, collection string, values map[string]any) *core.Record {
 	t.Helper()
 	schema, err := app.FindCollectionByNameOrId(collection)

@@ -107,9 +107,8 @@ func TestAdminUserCRUDValidationAndPublicShape(t *testing.T) {
 	if err != nil || !target.ValidatePassword("new-user-password-123") {
 		t.Fatalf("invalid created user: %v", err)
 	}
-	profile, err := app.FindFirstRecordByFilter("profiles", "user = {:user}", dbx.Params{"user": created.ID})
-	if err != nil || profile.GetString("name") != "Ada" {
-		t.Fatalf("the default profile was not created by the users hook: %v", err)
+	if count, err := app.CountRecords("collections", dbx.HashExp{"user": created.ID}); err != nil || count != 0 {
+		t.Fatalf("a created account starts with %d collections: %v", count, err)
 	}
 
 	path := "/api/admin/users/" + created.ID
@@ -178,10 +177,11 @@ func TestAdminUserCRUDValidationAndPublicShape(t *testing.T) {
 	videoID := storedVideo(t, app, platform.Video{ID: "admin-cascade", Title: "Cascade"})
 	channelID := storedChannel(t, app, testPlatforms().Default().ID(), "UCadmincascadeadmincasc", "")
 	owned := []*core.Record{
-		profile,
-		acctRecord(t, app, "video_reactions", map[string]any{"profile": profile.Id, "video": videoID, "reaction": "like"}),
-		acctRecord(t, app, "watch_history", map[string]any{"profile": profile.Id, "video": videoID, "watched_at": "2026-01-01 00:00:00.000Z"}),
-		acctRecord(t, app, "subscriptions", map[string]any{"profile": profile.Id, "channel": channelID}),
+		acctRecord(t, app, "collections", map[string]any{"user": target.Id, "name": "Cascade"}),
+		acctRecord(t, app, "creators", map[string]any{"user": target.Id, "name": "Cascade"}),
+		acctRecord(t, app, "video_reactions", map[string]any{"user": target.Id, "video": videoID, "reaction": "like"}),
+		acctRecord(t, app, "watch_history", map[string]any{"user": target.Id, "video": videoID, "watched_at": "2026-01-01 00:00:00.000Z"}),
+		acctRecord(t, app, "subscriptions", map[string]any{"user": target.Id, "channel": channelID}),
 		acctRecord(t, app, "settings", map[string]any{"user": target.Id}),
 	}
 	if res := send(t, handler, http.MethodDelete, path, token, ""); res.Code != http.StatusNoContent || res.Body.Len() != 0 {
