@@ -136,7 +136,7 @@ func (p *Parser) WithEpisodes(list []Series, episodes map[string]int) {
 // names no series by itself (nothing tells which side is the series): it only joins one that other
 // videos, numbered, already establish.
 func (p *Parser) openerLabel(title string) string {
-	parts := titleSeparator.Split(strings.TrimSpace(title), -1)
+	parts := splitTitle(strings.TrimSpace(title))
 	if len(parts) < 2 {
 		return ""
 	}
