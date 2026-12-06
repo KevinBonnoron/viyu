@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { LocalAuthStore } from 'pocketbase';
-import { clearPlaybackPositions } from '@/features/video/utils/playback-position';
+import { clearPlaybackPositions, clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { pb, setApiBase } from '@/lib/pocketbase';
 import { normalizeServerUrl, ServerConfigError } from '@/lib/server-url';
 
@@ -39,8 +39,11 @@ export async function bootstrapSession(): Promise<void> {
 
 /** Ends the session on this device: the stored token and every resume position kept for the account. */
 export function clearRemoteSession(): void {
+  const userId = pb.authStore.record?.id;
   pb.authStore.clear();
-  clearPlaybackPositions();
+  if (userId) {
+    clearUserPlaybackPositions(userId);
+  }
   if (currentBase) {
     try {
       localStorage.removeItem(sessionKey('pocketbase_auth', currentBase));
@@ -77,6 +80,7 @@ export async function connectToServer(value: string): Promise<string> {
 
 export async function changeServer(): Promise<void> {
   clearRemoteSession();
+  clearPlaybackPositions();
   try {
     if (Capacitor.isNativePlatform()) {
       await Preferences.remove({ key: SERVER_KEY });

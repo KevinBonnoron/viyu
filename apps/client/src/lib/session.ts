@@ -1,4 +1,5 @@
 import { isTokenExpired } from 'pocketbase';
+import { forgetAccount, loginUrl, refreshRememberedAccount } from '@/lib/accounts';
 import { pb } from '@/lib/pocketbase';
 import { clearRemoteSession } from '@/lib/server';
 import { reloadsForSessionChange } from '@/lib/session-change';
@@ -10,15 +11,20 @@ const NEAR_EXPIRY_SECONDS = 24 * 60 * 60;
 
 /**
  * The server refused the session (401): the stored token is useless, so it is dropped with everything kept for the
- * account, and the viewer is sent to the login page. A refusal while nobody is signed in changes nothing.
+ * account (it is no longer remembered either), and the viewer is sent to the login page with the account's email filled
+ * in. A refusal while nobody is signed in changes nothing.
  */
 export function handleUnauthorized(): void {
   if (!pb.authStore.token) {
     return;
   }
+  const account = pb.authStore.record;
+  if (account) {
+    forgetAccount(account.id);
+  }
   clearRemoteSession();
   if (!ANONYMOUS_PATHS.has(window.location.pathname)) {
-    window.location.assign('/login');
+    window.location.assign(loginUrl({ email: String(account?.email ?? '') }));
   }
 }
 
@@ -31,8 +37,9 @@ export function signedInHere(userId: string): void {
 }
 
 /**
- * Makes every PocketBase request that the server answers with 401 end the session, and reloads the page when another
- * tab changes the shared session to another account or to nobody. Call once at boot.
+ * Makes every PocketBase request that the server answers with 401 end the session, keeps a remembered account's token
+ * current, and reloads the page when another tab changes the shared session to another account or to nobody. Call once
+ * at boot.
  */
 export function installSessionHandlers(): void {
   pb.afterSend = (response: Response, data: unknown) => {
@@ -50,6 +57,11 @@ export function installSessionHandlers(): void {
         window.location.reload();
       }
     }, 0);
+  });
+  pb.authStore.onChange((token, record) => {
+    if (record) {
+      refreshRememberedAccount(token, record);
+    }
   });
 }
 
