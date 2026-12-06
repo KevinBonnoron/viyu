@@ -4,7 +4,7 @@ import type { VideoRecord } from './video.type';
 export type VideoReaction = 'like' | 'dislike' | 'not_interested';
 
 export interface VideoReactionRecord extends PocketBaseRecord {
-  profile: string;
+  user: string;
   video: string;
   reaction: VideoReaction;
   expand?: {

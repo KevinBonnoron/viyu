@@ -1,4 +1,4 @@
-/** A scope narrows a profile's channels to one collection, to the unclassified ones, or to none of those (all). */
+/** A scope narrows the account's channels to one collection, to the unclassified ones, or to none of those (all). */
 export type CollectionScope = string;
 
 export const ALL_SCOPE: CollectionScope = '';

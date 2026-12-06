@@ -3,7 +3,7 @@ import type { ChannelRecord } from './channel.type';
 
 /** The link between one creator's subscribed channels on several platforms; the server writes it, and deletes it once fewer than two channels share it. */
 export interface CreatorRecord extends PocketBaseRecord {
-  profile: string;
+  user: string;
   name?: string;
 }
 
@@ -11,13 +11,13 @@ export interface CreatorRecord extends PocketBaseRecord {
 export type SubscriptionNotify = 'all' | 'live' | 'none';
 
 export interface SubscriptionRecord extends PocketBaseRecord {
-  profile: string;
+  user: string;
   channel: string;
   /** The creator the channel is linked to, when it is grouped with another platform's channel. */
   creator?: string;
   /** Set once the user separated the channel from its creator: the server then never groups it again by itself. */
   ungrouped?: boolean;
-  /** The profile has seen this channel's releases up to this date: later ones are new. */
+  /** The account has seen this channel's releases up to this date: later ones are new. */
   seen_at: string;
   notify: SubscriptionNotify;
   collections?: string[];

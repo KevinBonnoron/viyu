@@ -5,11 +5,11 @@ import { useAuth } from '@/providers/auth-provider';
 import type { VideoResult, WatchHistoryRecord } from '@/types';
 
 /**
- * Where playback of a video starts, decided once its details and the profile's history row are known: a start time shared
+ * Where playback of a video starts, decided once its details and the account's history row are known: a start time shared
  * in the link wins, then the position this device remembered if it is newer than the history row, then the row's own
  * position. A stream has nothing to resume: it always starts at its live edge.
  */
-export function useResumePosition({ profileId, videoId, startAt, video }: { profileId: string; videoId: string; startAt?: number; video: VideoResult | null }) {
+export function useResumePosition({ videoId, startAt, video }: { videoId: string; startAt?: number; video: VideoResult | null }) {
   const { user } = useAuth();
   const { row, isReady, isError } = useVideoHistory(videoId);
   /** The position to seek to when the media is ready; 0 once applied. */
@@ -27,7 +27,7 @@ export function useResumePosition({ profileId, videoId, startAt, video }: { prof
     initialRow.current = row;
     let position = Math.max(0, row?.position || 0);
     try {
-      const saved = JSON.parse(localStorage.getItem(playbackPositionKey(user.id, profileId, videoId)) ?? 'null');
+      const saved = JSON.parse(localStorage.getItem(playbackPositionKey(user.id, videoId)) ?? 'null');
       if (
         saved &&
         Number.isFinite(saved.position) &&
@@ -50,7 +50,7 @@ export function useResumePosition({ profileId, videoId, startAt, video }: { prof
     setResumePosition(position);
     initialized.current = true;
     setReady(true);
-  }, [user, profileId, videoId, video, row, isReady, isError, startAt]);
+  }, [user, videoId, video, row, isReady, isError, startAt]);
 
   /** Asks for playback to continue from `seconds` (a retried stream, a seek before the media is ready). */
   const moveTo = useCallback((seconds: number) => {

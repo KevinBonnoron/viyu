@@ -137,35 +137,35 @@ function useSeriesRequest<T>({
   };
 }
 
-/** The ids of the channels the active profile is subscribed to, and their key; `isSettled` once the subscriptions are known (or failed to load, which must not block the pages forever). */
+/** The ids of the channels the account is subscribed to, and their key; `isSettled` once the subscriptions are known (or failed to load, which must not block the pages forever). */
 function useSubscribedChannels() {
   const { data, isReady, isError } = useSubscriptions();
   const channelIds = useMemo(() => [...new Set(data.map((subscription) => subscription.channel))].sort(), [data]);
   return { channelIds, channelKey: channelIds.join(','), isSettled: isReady || isError };
 }
 
-/** The series of the active profile's subscriptions (summaries, sync and analysis state), re-read when a `series` record of those channels changes. */
-export function useSeriesSummaries(profileId: string) {
+/** The series of the account's subscriptions (summaries, sync and analysis state), re-read when a `series` record of those channels changes. */
+export function useSeriesSummaries() {
   const { channelIds, channelKey, isSettled } = useSubscribedChannels();
   const records = useSeriesRecords(channelIds);
   // The subscription set is known before the request starts: loading earlier would start one that is replaced once it arrives.
   const request = useSeriesRequest<SeriesResponse>({
-    scope: profileId,
+    scope: 'summaries',
     refreshKey: `${channelKey}|${records.changeKey}`,
     enabled: isSettled && (records.isReady || records.isError),
-    load: (signal) => seriesApi.list(profileId, { signal }),
+    load: (signal) => seriesApi.list({ signal }),
   });
   return { result: request.value, error: request.error, retry: request.retry };
 }
 
-export function useSeriesDetails(profileId: string, seriesId?: string) {
+export function useSeriesDetails(seriesId?: string) {
   const { channelKey, isSettled } = useSubscribedChannels();
   const record = useSeriesRecord(seriesId);
   const request = useSeriesRequest<SeriesDetailResponse>({
-    scope: `${profileId}:${seriesId ?? ''}`,
+    scope: seriesId ?? '',
     refreshKey: `${channelKey}|${record.changeKey}`,
     enabled: !!seriesId && isSettled && (record.isReady || record.isError),
-    load: (signal) => seriesApi.detail(seriesId ?? '', profileId, { signal }),
+    load: (signal) => seriesApi.detail(seriesId ?? '', { signal }),
   });
   return {
     series: request.value?.series ?? null,

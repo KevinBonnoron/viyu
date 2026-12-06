@@ -53,7 +53,7 @@ function toRow<T extends RowSubscription>(members: T[], creator?: string): Colle
 }
 
 /**
- * The rows of a profile's subscriptions, sorted by name: the channels a creator links share one row, named after the creator when
+ * The rows of the account's subscriptions, sorted by name: the channels a creator links share one row, named after the creator when
  * it has a name; every other channel has its own. Subscriptions whose channel is not loaded are left out.
  */
 export function buildRows<T extends RowSubscription>(subscriptions: readonly T[], language?: string): CollectionRow<T>[] {

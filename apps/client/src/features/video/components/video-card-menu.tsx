@@ -6,7 +6,6 @@ import { markNotInterested } from '@/lib/reactions';
 import { markVideoWatched, removeVideoHistory } from '@/lib/watch-history';
 import { useAuth } from '@/providers/auth-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useUndo } from '@/providers/undo-provider';
 
 const MENU_WIDTH = 240;
@@ -22,29 +21,8 @@ type MenuProps = {
   onRemove?: () => void;
 };
 
-export function VideoCardMenu(props: MenuProps) {
-  const { user } = useAuth();
-  const { activeProfile } = useProfiles();
-  return (
-    <ProfileVideoCardMenu
-      key={`${user?.id}:${activeProfile?.id}`}
-      {...props}
-      userId={user?.id ?? ''}
-      profileId={activeProfile?.user === user?.id ? (activeProfile?.id ?? '') : ''}
-    />
-  );
-}
-
-function ProfileVideoCardMenu({
-  video,
-  watched = false,
-  canMarkWatched = false,
-  canDismiss = false,
-  disabled = false,
-  onRemove,
-  userId,
-  profileId,
-}: MenuProps & { userId: string; profileId: string }) {
+export function VideoCardMenu({ video, watched = false, canMarkWatched = false, canDismiss = false, disabled = false, onRemove }: MenuProps) {
+  const userId = useAuth().user?.id ?? '';
   const { t } = useI18n();
   const offerUndo = useUndo();
   const menuId = useId();
@@ -57,7 +35,7 @@ function ProfileVideoCardMenu({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<TranslationKey | false>(false);
   const [copied, setCopied] = useState(false);
-  const unavailable = disabled || !userId || !profileId;
+  const unavailable = disabled || !userId;
 
   // Virtualized rows are transformed, so each row is its own stacking context: an in-place menu
   // would paint under the following rows. The menu therefore renders in a portal, anchored to the
@@ -137,7 +115,7 @@ function ProfileVideoCardMenu({
     setPending(true);
     setError(false);
     try {
-      const undo = watched ? await removeVideoHistory(userId, profileId, video.video) : await markVideoWatched(profileId, video.video);
+      const undo = watched ? await removeVideoHistory(userId, video.video) : await markVideoWatched(userId, video.video);
       offerUndo(t(watched ? 'video.markedUnwatched' : 'video.markedWatched', { title: video.title }), undo);
       if (mounted.current) {
         close();
@@ -160,7 +138,7 @@ function ProfileVideoCardMenu({
     setPending(true);
     setError(false);
     try {
-      const undo = await markNotInterested(profileId, video.video);
+      const undo = await markNotInterested(userId, video.video);
       offerUndo(t('video.markedNotInterested', { title: video.title }), undo);
       if (mounted.current) {
         close();

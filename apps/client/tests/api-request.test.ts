@@ -30,8 +30,8 @@ test('an object body is JSON-encoded and declared as JSON', () => {
 });
 
 test('a string body is sent as it is, still declared as JSON', () => {
-  const init = requestInit({ method: 'POST', body: '{"profiles":[]}' });
-  expect(init.body).toBe('{"profiles":[]}');
+  const init = requestInit({ method: 'POST', body: '{"subscriptions":[]}' });
+  expect(init.body).toBe('{"subscriptions":[]}');
   expect(new Headers(init.headers).get('Content-Type')).toBe('application/json');
 });
 

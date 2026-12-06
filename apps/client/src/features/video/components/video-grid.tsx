@@ -8,7 +8,6 @@ import { useUserSettings } from '@/hooks/useUserSettings';
 import { useVisibleVideos } from '@/hooks/useVisibleVideos';
 import type { VideoStatus } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import type { VideoResult } from '@/types';
 import { VideoCard } from './video-card';
 import { VideoCardMenu } from './video-card-menu';
@@ -51,22 +50,20 @@ export function VideoGrid({
     discovery: !showWatched,
     hideDismissed: !showWatched,
   });
-  const { activeProfile } = useProfiles();
   const { isReady: settingsReady, isError: settingsError } = useUserSettings();
   const isReady = statusesReady && settingsReady;
   const isError = statusesError || settingsError;
   // Appending a page must not withdraw the checked cards or publish unchecked ones.
-  const published = useRef<{ profileId: string | undefined; statuses: ReadonlyMap<string, VideoStatus>; ids: ReadonlySet<string> }>({
-    profileId: undefined,
+  const published = useRef<{ statuses: ReadonlyMap<string, VideoStatus>; ids: ReadonlySet<string> }>({
     statuses: new Map(),
     ids: new Set(),
   });
-  const checked = isReady ? visible : visible.filter((video) => published.current.profileId === activeProfile?.id && published.current.ids.has(video.id));
+  const checked = isReady ? visible : visible.filter((video) => published.current.ids.has(video.id));
   useEffect(() => {
     if (isReady) {
-      published.current = { profileId: activeProfile?.id, statuses, ids: new Set(visible.map((video) => video.id)) };
+      published.current = { statuses, ids: new Set(visible.map((video) => video.id)) };
     }
-  }, [isReady, activeProfile?.id, statuses, visible]);
+  }, [isReady, statuses, visible]);
   // A stream in progress comes before everything else; the rest is newest first.
   const ordered = useMemo(
     () =>

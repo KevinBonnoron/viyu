@@ -3,7 +3,6 @@ import { Check, Play } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CollapsibleCard } from '@/components/collapsible-card';
 import { PageTitle, PageTitleSkeleton } from '@/components/page-title';
-import { ProfilesError } from '@/components/profiles-error';
 import { RecordNotFound } from '@/components/record-not-found';
 import { SeriesItemLabel, SeriesSyncStatus } from '@/components/series';
 import { Button } from '@/components/ui/button';
@@ -15,7 +14,6 @@ import { groupBySeason } from '@/lib/series-seasons';
 import { cn } from '@/lib/utils';
 import type { VideoStatus } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import type { SeriesItem } from '@/types/series.type';
 
 const ROW_SKELETONS = ['first', 'second', 'third', 'fourth'];
@@ -25,14 +23,7 @@ export const Route = createFileRoute('/_app/series/$seriesId')({ component: Seri
 /** `seriesId` is a `series` record id. */
 function SeriesPage() {
   const { seriesId } = Route.useParams();
-  const { activeProfile, isError, retry } = useProfiles();
-  if (isError) {
-    return <ProfilesError onRetry={retry} />;
-  }
-  if (!activeProfile) {
-    return <SeriesSkeleton />;
-  }
-  return <SeriesDetail key={`${activeProfile.id}:${seriesId}`} profileId={activeProfile.id} seriesId={seriesId} />;
+  return <SeriesDetail key={seriesId} seriesId={seriesId} />;
 }
 
 /** The rows the episodes will take, in the same card: shown while the series loads and, below the episodes, while more are still being found. */
@@ -66,9 +57,9 @@ function SeriesSkeleton() {
   );
 }
 
-function SeriesDetail({ profileId, seriesId }: { profileId: string; seriesId: string }) {
+function SeriesDetail({ seriesId }: { seriesId: string }) {
   const { t } = useI18n();
-  const { series, sync, episodes, dates, error, loading, retry } = useSeriesDetails(profileId, seriesId);
+  const { series, sync, episodes, dates, error, loading, retry } = useSeriesDetails(seriesId);
   const videoIds = useMemo(() => series?.items.map((item) => item.video.id) ?? [], [series]);
   const { statuses } = useVideoStatuses(videoIds);
   const blocks = series ? groupBySeason(series.items) : [];

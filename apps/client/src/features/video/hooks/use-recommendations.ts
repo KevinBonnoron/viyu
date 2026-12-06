@@ -8,8 +8,8 @@ import type { VideoResult } from '@/types';
 const NONE: VideoResult[] = [];
 
 /** The server's recommendations for a video, loaded once for everything on the player page that shows them. */
-export function useRecommendations(profileId: string, videoId: string, enabled = true) {
-  const key = `${profileId}:${videoId}`;
+export function useRecommendations(videoId: string, enabled = true) {
+  const key = videoId;
   const [result, setResult] = useState<{ key: string; videos: VideoResult[] }>();
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState<TranslationKey>();
@@ -25,7 +25,7 @@ export function useRecommendations(profileId: string, videoId: string, enabled =
       setLoading(true);
       setError(undefined);
       return api
-        .recommendations(profileId, videoId, { signal })
+        .recommendations(videoId, { signal })
         .then((results) => {
           if (!signal.aborted) {
             setResult({ key, videos: results });

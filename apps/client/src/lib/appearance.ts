@@ -24,7 +24,7 @@ import {
 // Relative import: `bun test` does not resolve the `@/` alias.
 import { ACCENTS, type Accent } from '../providers/theme-provider';
 
-/** Icons a profile or a collection can show. Keys are stored on the record. */
+/** Icons a collection can show. Keys are stored on the record. */
 export const ICONS = {
   'user-round': UserRound,
   smile: Smile,

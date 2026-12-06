@@ -36,7 +36,7 @@ export const adminFr = {
   'admin.editUserNamed': 'Modifier {name}',
   'admin.deleteUser': 'Supprimer l’utilisateur',
   'admin.deleteUserNamed': 'Supprimer {name}',
-  'admin.deleteUserConfirm': 'Supprimer définitivement {email}, tous ses profils et les données de son compte ? Cette action est irréversible.',
+  'admin.deleteUserConfirm': 'Supprimer définitivement {email} et toutes les données de son compte ? Cette action est irréversible.',
   'admin.name': 'Nom',
   'admin.email': 'Adresse e-mail',
   'admin.role': 'Rôle',

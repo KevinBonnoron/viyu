@@ -360,7 +360,6 @@ function AccountDataSection() {
       setSuccess('settings.account.data.imported');
       setSummary(
         t('settings.account.data.importSummary', {
-          profiles: counts.profiles,
           subscriptions: counts.subscriptions,
           reactions: counts.reactions,
           history: counts.history,

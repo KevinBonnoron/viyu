@@ -12,4 +12,6 @@ export interface SettingsRecord extends PocketBaseRecord {
   playback_quality: PlaybackQuality | '';
   auto_skip_sponsors: boolean;
   autoplay: boolean;
+  /** Accent palette name; empty means the application's default palette. */
+  accent?: string;
 }

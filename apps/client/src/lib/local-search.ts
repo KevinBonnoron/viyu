@@ -24,7 +24,7 @@ const videoFuseOptions: IFuseOptions<VideoRecord> = {
 /**
  * Instant local search over records Viyu already holds, the way melody-manager searches the library:
  * purely client-side, so the answer is there in the same keystroke. Channels are the known channels
- * (subscriptions and everything cached); videos are the ones the profile actually knows (its history
+ * (subscriptions and everything cached); videos are the ones the account actually knows (its history
  * and likes) — the videos table holds every video ever seen, far too much to index for a palette.
  */
 export function searchLocalChannels(channels: ChannelRecord[], query: string, platform?: string): ChannelRecord[] {

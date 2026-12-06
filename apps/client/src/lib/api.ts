@@ -49,7 +49,6 @@ export interface WatchMarked {
 
 /** What an account import restored, by kind. */
 export interface ImportSummary {
-  profiles: number;
   subscriptions: number;
   reactions: number;
   history: number;
@@ -97,11 +96,9 @@ interface Aborts {
 export const api = {
   search: (q: string, { source, platform, page = 1, signal }: Aborts & { source?: string; platform?: string; page?: number } = {}) =>
     request<SearchPage>('/search', { query: { q, page, source, platform }, signal }),
-  feed: (profile: string, collection?: string, { signal }: Aborts = {}) =>
-    request<VideoResult[]>('/feed', { query: { profile, collection: collection || undefined }, signal }),
-  recommendations: (profile: string, video: string, { signal }: Aborts = {}) =>
-    request<VideoResult[]>('/recommendations', { query: { profile, video }, signal }),
-  stats: (profile: string, period: StatsPeriod, { signal }: Aborts = {}) => request<Stats>('/stats', { query: { profile, period }, signal, cache: 'no-store' }),
+  feed: (collection?: string, { signal }: Aborts = {}) => request<VideoResult[]>('/feed', { query: { collection: collection || undefined }, signal }),
+  recommendations: (video: string, { signal }: Aborts = {}) => request<VideoResult[]>('/recommendations', { query: { video }, signal }),
+  stats: (period: StatsPeriod, { signal }: Aborts = {}) => request<Stats>('/stats', { query: { period }, signal, cache: 'no-store' }),
   resolveLink: (url: string, { signal }: Aborts = {}) => request<ResolvedLink>('/resolve', { method: 'POST', body: { url }, signal }),
 
   videos: {
@@ -122,26 +119,24 @@ export const api = {
   },
 
   subscriptions: {
-    create: (profile: string, channelId: string, { creator }: { creator?: string } = {}) =>
-      request<SubscriptionRecord>('/subscriptions', { method: 'POST', body: { profile, channelId, creator: creator || undefined } }),
-    group: (profile: string, subscriptionIds: string[], { name }: { name?: string } = {}) =>
-      request<SubscriptionRecord[]>('/subscriptions/group', { method: 'POST', body: { profile, subscriptionIds, name } }),
-    ungroup: (profile: string, creator: string) => request<SubscriptionRecord[]>('/subscriptions/ungroup', { method: 'POST', body: { profile, creator } }),
-    renameGroup: (profile: string, creator: string, name: string) =>
-      request<CreatorRecord>('/subscriptions/rename-group', { method: 'POST', body: { profile, creator, name } }),
-    detach: (profile: string, subscription: string) =>
-      request<SubscriptionRecord[]>('/subscriptions/detach', { method: 'POST', body: { profile, subscription } }),
-    live: (profile: string, { signal }: Aborts = {}) => request<SubscriptionLive[]>('/subscriptions/live', { query: { profile }, signal }),
+    create: (channelId: string, { creator }: { creator?: string } = {}) =>
+      request<SubscriptionRecord>('/subscriptions', { method: 'POST', body: { channelId, creator: creator || undefined } }),
+    group: (subscriptionIds: string[], { name }: { name?: string } = {}) =>
+      request<SubscriptionRecord[]>('/subscriptions/group', { method: 'POST', body: { subscriptionIds, name } }),
+    ungroup: (creator: string) => request<SubscriptionRecord[]>('/subscriptions/ungroup', { method: 'POST', body: { creator } }),
+    renameGroup: (creator: string, name: string) => request<CreatorRecord>('/subscriptions/rename-group', { method: 'POST', body: { creator, name } }),
+    detach: (subscription: string) => request<SubscriptionRecord[]>('/subscriptions/detach', { method: 'POST', body: { subscription } }),
+    live: ({ signal }: Aborts = {}) => request<SubscriptionLive[]>('/subscriptions/live', { signal }),
   },
 
   notifications: {
-    list: (profile: string, { signal }: Aborts = {}) => request<NewVideosResponse>('/notifications', { query: { profile }, signal, cache: 'no-store' }),
-    markSeen: (profile: string, asOf: string, { channel }: { channel?: string } = {}) =>
-      request<SeenResult>('/notifications/seen', { method: 'POST', body: { profile, asOf, channel: channel || undefined } }),
+    list: ({ signal }: Aborts = {}) => request<NewVideosResponse>('/notifications', { signal, cache: 'no-store' }),
+    markSeen: (asOf: string, { channel }: { channel?: string } = {}) =>
+      request<SeenResult>('/notifications/seen', { method: 'POST', body: { asOf, channel: channel || undefined } }),
   },
 
   history: {
-    clear: (profile: string) => request<void>('/history', { method: 'DELETE', query: { profile } }),
+    clear: () => request<void>('/history', { method: 'DELETE' }),
   },
 
   chat: {

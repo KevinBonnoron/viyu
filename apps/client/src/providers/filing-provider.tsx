@@ -1,34 +1,20 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, useContext, useState } from 'react';
 import { ChannelFilingDialog } from '@/components/channel-filing-dialog';
-import { useProfiles } from '@/providers/profiles-provider';
 
-type OpenFiling = (channelId: string, profileId: string) => void;
-
-const FilingContext = createContext<OpenFiling | null>(null);
+const FilingContext = createContext<((channelId: string) => void) | null>(null);
 
 /** Hosts the dialog that files a channel into collections, so the "File" action of a snackbar can open it from anywhere. */
 export function FilingProvider({ children }: { children: ReactNode }) {
-  const { activeProfile } = useProfiles();
-  const activeProfileId = useRef(activeProfile?.id);
-  activeProfileId.current = activeProfile?.id;
-  const [target, setTarget] = useState<{ channelId: string; profileId: string }>();
-  const openFiling = useCallback<OpenFiling>((channelId, profileId) => {
-    if (activeProfileId.current === profileId) {
-      setTarget({ channelId, profileId });
-    }
-  }, []);
-  useEffect(() => setTarget(undefined), [activeProfile?.id]);
+  const [channelId, setChannelId] = useState<string>();
   return (
-    <FilingContext.Provider value={openFiling}>
+    <FilingContext.Provider value={setChannelId}>
       {children}
-      {target && target.profileId === activeProfile?.id && (
-        <ChannelFilingDialog key={`${target.profileId}:${target.channelId}`} channelId={target.channelId} onClose={() => setTarget(undefined)} />
-      )}
+      {channelId && <ChannelFilingDialog key={channelId} channelId={channelId} onClose={() => setChannelId(undefined)} />}
     </FilingContext.Provider>
   );
 }
 
-export function useOpenFiling(): OpenFiling {
+export function useOpenFiling(): (channelId: string) => void {
   const context = useContext(FilingContext);
   if (!context) {
     throw new Error('useOpenFiling must be used within FilingProvider');

@@ -2,11 +2,8 @@ import { type RefObject, type SyntheticEvent, useCallback, useEffect, useRef, us
 
 const HMR_KEY = 'viyu.hmr.playback';
 
-/** The paused intent a video starts with: paused when its history is held, else what a Vite full reload handed over (development only), else none. */
-function initialPausedIntent(holdHistory: boolean, videoId: string, profileId: string, source: string | undefined): boolean | null {
-  if (holdHistory) {
-    return true;
-  }
+/** The paused intent a video starts with: what a Vite full reload handed over (development only), else none. */
+function initialPausedIntent(videoId: string, source: string | undefined): boolean | null {
   if (!import.meta.hot) {
     return null;
   }
@@ -14,11 +11,7 @@ function initialPausedIntent(holdHistory: boolean, videoId: string, profileId: s
     const raw = sessionStorage.getItem(HMR_KEY);
     sessionStorage.removeItem(HMR_KEY);
     const saved = JSON.parse(raw ?? 'null');
-    return saved?.video === videoId &&
-      saved.profile === profileId &&
-      saved.source === (source ?? '') &&
-      saved.expiresAt > Date.now() &&
-      typeof saved.paused === 'boolean'
+    return saved?.video === videoId && saved.source === (source ?? '') && saved.expiresAt > Date.now() && typeof saved.paused === 'boolean'
       ? saved.paused
       : null;
   } catch {
@@ -28,7 +21,7 @@ function initialPausedIntent(holdHistory: boolean, videoId: string, profileId: s
 
 /**
  * Whether the video starts by itself, and how. The viewer's intent (`pausedIntent`: null until they play or pause) wins over
- * the `autoplay` setting; a profile that did not choose the video starts paused. The `autoplay` attribute alone is not
+ * the `autoplay` setting. The `autoplay` attribute alone is not
  * reliable: hls.js attaches the media after the element exists, and a browser may refuse sound without a user gesture. So
  * playback is asked for once the first data is ready; if the browser refuses, it stays paused until the viewer presses
  * play. Autoplay never changes the viewer's sound settings.
@@ -36,21 +29,17 @@ function initialPausedIntent(holdHistory: boolean, videoId: string, profileId: s
 export function useAutoplay({
   videoRef,
   videoId,
-  profileId,
   source,
-  holdHistory,
   defaultAutoplay,
   streamVersion,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   videoId: string;
-  profileId: string;
   source?: string;
-  holdHistory: boolean;
   defaultAutoplay: boolean;
   streamVersion: number;
 }) {
-  const [pausedIntent, updatePausedIntent] = useState<boolean | null>(() => initialPausedIntent(holdHistory, videoId, profileId, source));
+  const [pausedIntent, updatePausedIntent] = useState<boolean | null>(() => initialPausedIntent(videoId, source));
   const pausedIntentRef = useRef(pausedIntent);
   const autoplayVersion = useRef(-1);
 
@@ -69,14 +58,14 @@ export function useAutoplay({
       const paused = video && video.readyState > 0 ? video.paused : (pausedIntentRef.current ?? !defaultAutoplay);
       try {
         // Dev-only handoff, consumed once after Vite's full reload; no position.
-        sessionStorage.setItem(HMR_KEY, JSON.stringify({ video: videoId, profile: profileId, source: source ?? '', paused, expiresAt: Date.now() + 60_000 }));
+        sessionStorage.setItem(HMR_KEY, JSON.stringify({ video: videoId, source: source ?? '', paused, expiresAt: Date.now() + 60_000 }));
       } catch {
         // Fast Refresh still preserves the in-memory intent without storage.
       }
     };
     hot.on('vite:beforeFullReload', remember);
     return () => hot.off('vite:beforeFullReload', remember);
-  }, [videoRef, videoId, profileId, source, defaultAutoplay]);
+  }, [videoRef, videoId, source, defaultAutoplay]);
 
   const handleCanPlay = (event: SyntheticEvent<HTMLVideoElement>) => {
     const video = event.currentTarget;
