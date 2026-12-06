@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
-
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
@@ -17,7 +15,7 @@ import (
 // libSubscriptionJSON is a subscription as the client reads it.
 type libSubscriptionJSON struct {
 	ID        string `json:"id"`
-	Profile   string `json:"profile"`
+	User      string `json:"user"`
 	Channel   string `json:"channel"`
 	Creator   string `json:"creator"`
 	Ungrouped bool   `json:"ungrouped"`
@@ -27,11 +25,10 @@ func TestSubscribingIsOneSubscriptionWhateverTheRequestsAndTheBodyIsNotTrusted(t
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner := testUser(t, app, "subscribe@example.test")
-	profile := profileOf(t, app, owner)
 	token := tokenOf(t, owner)
 	channelRecord := storedChannel(t, app, "youtube", libChannelID("public"), "Public")
 	// The channel is addressed by its record id; the platform and the name of the body are not trusted.
-	body := map[string]string{"profile": profile.Id, "platform": "twitch", "channelId": channelRecord, "name": "Private"}
+	body := map[string]string{"platform": "twitch", "channelId": channelRecord, "name": "Private"}
 
 	const count = 4
 	var wg sync.WaitGroup
@@ -55,7 +52,7 @@ func TestSubscribingIsOneSubscriptionWhateverTheRequestsAndTheBodyIsNotTrusted(t
 		t.Fatalf("subscriptions: %d %v", len(subs), err)
 	}
 	for answer := range answers {
-		if answer.ID != subs[0].Id || answer.Profile != profile.Id || answer.Channel != channelRecord {
+		if answer.ID != subs[0].Id || answer.User != owner.Id || answer.Channel != channelRecord {
 			t.Fatalf("every request is answered with the one subscription: %+v want %s", answer, subs[0].Id)
 		}
 	}
@@ -70,9 +67,7 @@ func TestSubscribingIsOneSubscriptionWhateverTheRequestsAndTheBodyIsNotTrusted(t
 func TestSubscribingRefusesWhatCannotBeFollowed(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
-	owner, other := testUser(t, app, "create-owner@example.test"), testUser(t, app, "create-other@example.test")
-	profile, foreign := profileOf(t, app, owner), profileOf(t, app, other)
-	token := tokenOf(t, owner)
+	token := tokenOf(t, testUser(t, app, "create-owner@example.test"))
 	good := storedChannel(t, app, "youtube", libChannelID("good"), "Good")
 	malformed := storedChannel(t, app, "youtube", "UCshort", "Malformed")
 	subscribe := func(token string, body map[string]string) *httptest.ResponseRecorder {
@@ -85,15 +80,13 @@ func TestSubscribingRefusesWhatCannotBeFollowed(t *testing.T) {
 		status int
 		code   string
 	}{
-		"anonymous":             {"", map[string]string{"profile": profile.Id, "channelId": good}, http.StatusUnauthorized, ""},
-		"a native id":           {token, map[string]string{"profile": profile.Id, "channelId": libChannelID("good")}, http.StatusBadRequest, "INVALID_REQUEST"},
-		"no channel":            {token, map[string]string{"profile": profile.Id}, http.StatusBadRequest, "INVALID_REQUEST"},
-		"a channel never known": {token, map[string]string{"profile": profile.Id, "channelId": "neverseen00000"}, http.StatusBadRequest, "INVALID_REQUEST"},
-		"a malformed channel":   {token, map[string]string{"profile": profile.Id, "channelId": malformed}, http.StatusBadRequest, "INVALID_REQUEST"},
-		"another account":       {token, map[string]string{"profile": foreign.Id, "channelId": good}, http.StatusNotFound, "NOT_FOUND"},
-		"an unknown profile":    {token, map[string]string{"profile": "missing", "channelId": good}, http.StatusNotFound, "NOT_FOUND"},
-		"a creator of nobody":   {token, map[string]string{"profile": profile.Id, "channelId": good, "creator": "nobody"}, http.StatusBadRequest, "INVALID_REQUEST"},
-		"an oversized creator":  {token, map[string]string{"profile": profile.Id, "channelId": good, "creator": strings.Repeat("g", 65)}, http.StatusBadRequest, "INVALID_REQUEST"},
+		"anonymous":             {"", map[string]string{"channelId": good}, http.StatusUnauthorized, ""},
+		"a native id":           {token, map[string]string{"channelId": libChannelID("good")}, http.StatusBadRequest, "INVALID_REQUEST"},
+		"no channel":            {token, map[string]string{}, http.StatusBadRequest, "INVALID_REQUEST"},
+		"a channel never known": {token, map[string]string{"channelId": "neverseen00000"}, http.StatusBadRequest, "INVALID_REQUEST"},
+		"a malformed channel":   {token, map[string]string{"channelId": malformed}, http.StatusBadRequest, "INVALID_REQUEST"},
+		"a creator of nobody":   {token, map[string]string{"channelId": good, "creator": "nobody"}, http.StatusBadRequest, "INVALID_REQUEST"},
+		"an oversized creator":  {token, map[string]string{"channelId": good, "creator": strings.Repeat("g", 65)}, http.StatusBadRequest, "INVALID_REQUEST"},
 	} {
 		libFail(t, subscribe(test.token, test.body), test.status, test.code)
 		if t.Failed() {
@@ -105,19 +98,18 @@ func TestSubscribingRefusesWhatCannotBeFollowed(t *testing.T) {
 	}
 }
 
-func TestSubscribingJoinsOnlyCreatorsOfTheSameProfile(t *testing.T) {
+func TestSubscribingJoinsOnlyCreatorsOfTheSameAccount(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner, other := testUser(t, app, "group-create@example.test"), testUser(t, app, "group-create-other@example.test")
-	profile, foreignProfile := profileOf(t, app, owner), profileOf(t, app, other)
 	token := tokenOf(t, owner)
-	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("create"), "Create")
-	ownerCreator := libLink(t, app, profile, "Owner", youtube)
-	foreign := libSubscribe(t, app, foreignProfile, "youtube", libChannelID("foreign"), "Foreign")
-	foreignCreator := libLink(t, app, foreignProfile, "Foreign", foreign)
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("create"), "Create")
+	ownerCreator := libLink(t, app, owner, "Owner", youtube)
+	foreign := libSubscribe(t, app, other, "youtube", libChannelID("foreign"), "Foreign")
+	foreignCreator := libLink(t, app, other, "Foreign", foreign)
 	created := storedChannel(t, app, "twitch", "create", "")
 	join := func(creator string) *httptest.ResponseRecorder {
-		return libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]any{"profile": profile.Id, "channelId": created, "creator": creator})
+		return libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]any{"channelId": created, "creator": creator})
 	}
 	libFail(t, join(foreignCreator), http.StatusBadRequest, "INVALID_REQUEST")
 	libFail(t, join(strings.Repeat("g", 65)), http.StatusBadRequest, "INVALID_REQUEST")
@@ -129,18 +121,17 @@ func TestSubscribingJoinsOnlyCreatorsOfTheSameProfile(t *testing.T) {
 	}
 	// The same platform cannot join a creator twice.
 	again := storedChannel(t, app, "youtube", libChannelID("another"), "Another")
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]any{"profile": profile.Id, "channelId": again, "creator": ownerCreator}), http.StatusBadRequest, "INVALID_REQUEST")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]any{"channelId": again, "creator": ownerCreator}), http.StatusBadRequest, "INVALID_REQUEST")
 }
 
 func TestGroupingSubscriptionsCreatesOneStableCreatorAcrossTwoPlatforms(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner := testUser(t, app, "group-owner@example.test")
-	profile := libProfile(t, app, owner, "Grouping")
 	token := tokenOf(t, owner)
-	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("zerator"), "ZeratoR")
-	twitch := libSubscribe(t, app, profile, "twitch", "zerator", "ZeratoR")
-	body := map[string]any{"profile": profile.Id, "subscriptionIds": []string{youtube.Id, twitch.Id}}
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("zerator"), "ZeratoR")
+	twitch := libSubscribe(t, app, owner, "twitch", "zerator", "ZeratoR")
+	body := map[string]any{"subscriptionIds": []string{youtube.Id, twitch.Id}}
 
 	records := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, body))
 	if len(records) != 2 {
@@ -151,7 +142,7 @@ func TestGroupingSubscriptionsCreatesOneStableCreatorAcrossTwoPlatforms(t *testi
 		t.Fatalf("subscriptions were not placed in one creator: %q %q", creator, libCreatorOf(t, app, twitch.Id))
 	}
 	for _, record := range records {
-		if record.Creator != creator || record.Profile != profile.Id {
+		if record.Creator != creator || record.User != owner.Id {
 			t.Fatalf("answer record %+v, want creator %q", record, creator)
 		}
 	}
@@ -170,13 +161,11 @@ func TestNamedGroupRenameAndDetachRoutes(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner, stranger := testUser(t, app, "named-http@example.test"), testUser(t, app, "named-http-other@example.test")
-	profile := libProfile(t, app, owner, "Mine")
-	sibling := libProfile(t, app, owner, "Sibling")
 	token, otherToken := tokenOf(t, owner), tokenOf(t, stranger)
-	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("named"), "YouTube")
-	twitch := libSubscribe(t, app, profile, "twitch", "named-http", "Twitch")
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("named"), "YouTube")
+	twitch := libSubscribe(t, app, owner, "twitch", "named-http", "Twitch")
 	group := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token,
-		map[string]any{"profile": profile.Id, "subscriptionIds": []string{youtube.Id, twitch.Id}, "name": "  Chosen  "}))
+		map[string]any{"subscriptionIds": []string{youtube.Id, twitch.Id}, "name": "  Chosen  "}))
 	if len(group) != 2 || group[0].Creator == "" || group[0].Creator != group[1].Creator {
 		t.Fatalf("group response: %+v", group)
 	}
@@ -186,22 +175,22 @@ func TestNamedGroupRenameAndDetachRoutes(t *testing.T) {
 		t.Fatalf("named creator: %v %v", stored, err)
 	}
 	renamed := libOK[struct {
-		ID      string `json:"id"`
-		Profile string `json:"profile"`
-		Name    string `json:"name"`
+		ID   string `json:"id"`
+		User string `json:"user"`
+		Name string `json:"name"`
 	}](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", token,
-		map[string]any{"profile": profile.Id, "creator": creator, "name": "  Renamed  "}))
-	if renamed.ID != creator || renamed.Profile != profile.Id || renamed.Name != "Renamed" {
+		map[string]any{"creator": creator, "name": "  Renamed  "}))
+	if renamed.ID != creator || renamed.User != owner.Id || renamed.Name != "Renamed" {
 		t.Fatalf("rename response: %+v", renamed)
 	}
 	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", token,
-		map[string]any{"profile": profile.Id, "creator": creator, "name": "  "}), http.StatusBadRequest, "INVALID_REQUEST")
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", token,
-		map[string]any{"profile": sibling.Id, "creator": creator, "name": "No"}), http.StatusNotFound, "NOT_FOUND")
+		map[string]any{"creator": creator, "name": "  "}), http.StatusBadRequest, "INVALID_REQUEST")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/rename-group", otherToken,
+		map[string]any{"creator": creator, "name": "No"}), http.StatusNotFound, "NOT_FOUND")
 	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/detach", otherToken,
-		map[string]any{"profile": profile.Id, "subscription": youtube.Id}), http.StatusNotFound, "NOT_FOUND")
+		map[string]any{"subscription": youtube.Id}), http.StatusNotFound, "NOT_FOUND")
 	detached := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/detach", token,
-		map[string]any{"profile": profile.Id, "subscription": youtube.Id}))
+		map[string]any{"subscription": youtube.Id}))
 	if len(detached) != 2 || detached[0].ID != youtube.Id || detached[0].Creator != "" || !detached[0].Ungrouped ||
 		detached[1].ID != twitch.Id || detached[1].Creator != "" {
 		t.Fatalf("detach response: %+v", detached)
@@ -210,25 +199,24 @@ func TestNamedGroupRenameAndDetachRoutes(t *testing.T) {
 		t.Fatal("the creator left with one member survived")
 	}
 	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/detach", token,
-		map[string]any{"profile": profile.Id, "subscription": youtube.Id}), http.StatusBadRequest, "INVALID_REQUEST")
+		map[string]any{"subscription": youtube.Id}), http.StatusBadRequest, "INVALID_REQUEST")
 }
 
 func TestGroupingSubscriptionsReusesAnExistingCreatorAndRefusesWhatCannotBeLinked(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner := testUser(t, app, "group-existing@example.test")
-	profile := libProfile(t, app, owner, "Existing")
 	token := tokenOf(t, owner)
-	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("existing"), "Existing")
-	existing := libLink(t, app, profile, "Existing", youtube)
-	twitch := libSubscribe(t, app, profile, "twitch", "existing", "Existing")
-	res := libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"profile": profile.Id, "subscriptionIds": []string{twitch.Id, youtube.Id}})
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("existing"), "Existing")
+	existing := libLink(t, app, owner, "Existing", youtube)
+	twitch := libSubscribe(t, app, owner, "twitch", "existing", "Existing")
+	res := libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"subscriptionIds": []string{twitch.Id, youtube.Id}})
 	if res.Code != http.StatusOK || libCreatorOf(t, app, twitch.Id) != existing || libCreatorOf(t, app, youtube.Id) != existing {
 		t.Fatalf("the existing creator was not reused: status=%d body=%s", res.Code, res.Body)
 	}
 
-	first := libSubscribe(t, app, profile, "youtube", libChannelID("first"), "First")
-	second := libSubscribe(t, app, profile, "youtube", libChannelID("second"), "Second")
+	first := libSubscribe(t, app, owner, "youtube", libChannelID("first"), "First")
+	second := libSubscribe(t, app, owner, "youtube", libChannelID("second"), "Second")
 	for name, test := range map[string]struct {
 		ids    []string
 		status int
@@ -240,7 +228,7 @@ func TestGroupingSubscriptionsReusesAnExistingCreatorAndRefusesWhatCannotBeLinke
 		"a missing":         {[]string{first.Id, "missingsubscr0"}, http.StatusNotFound},
 		"another creator":   {[]string{first.Id, twitch.Id}, http.StatusBadRequest},
 	} {
-		res := libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"profile": profile.Id, "subscriptionIds": test.ids})
+		res := libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"subscriptionIds": test.ids})
 		code := "INVALID_REQUEST"
 		if test.status == http.StatusNotFound {
 			code = "NOT_FOUND"
@@ -254,51 +242,43 @@ func TestGroupingSubscriptionsReusesAnExistingCreatorAndRefusesWhatCannotBeLinke
 		t.Fatal("a refused grouping modified subscriptions")
 	}
 	// Two creators cannot be merged: that is a conflict with what the account chose.
-	sibling := libSubscribe(t, app, profile, "twitch", "sibling", "Sibling")
-	other := libSubscribe(t, app, profile, "youtube", libChannelID("other"), "Other")
-	libLink(t, app, profile, "Second", sibling, other)
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"profile": profile.Id, "subscriptionIds": []string{youtube.Id, sibling.Id}}), http.StatusConflict, "CONFLICT")
+	sibling := libSubscribe(t, app, owner, "twitch", "sibling", "Sibling")
+	other := libSubscribe(t, app, owner, "youtube", libChannelID("other"), "Other")
+	libLink(t, app, owner, "Second", sibling, other)
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"subscriptionIds": []string{youtube.Id, sibling.Id}}), http.StatusConflict, "CONFLICT")
 }
 
-func TestGroupingAndUngroupingNeverTouchAnotherAccountsOrProfilesSubscriptions(t *testing.T) {
+func TestGroupingAndUngroupingNeverTouchAnotherAccountsSubscriptions(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner, other := testUser(t, app, "group-private-owner@example.test"), testUser(t, app, "group-private-other@example.test")
-	ownerProfile := libProfile(t, app, owner, "Owner")
-	siblingProfile := libProfile(t, app, owner, "Sibling")
-	otherProfile := libProfile(t, app, other, "Other")
 	ownerToken, otherToken := tokenOf(t, owner), tokenOf(t, other)
-	youtube := libSubscribe(t, app, ownerProfile, "youtube", libChannelID("private"), "Private")
-	twitch := libSubscribe(t, app, ownerProfile, "twitch", "private", "Elsewhere")
-	siblingTwitch := libSubscribe(t, app, siblingProfile, "twitch", "private", "Elsewhere")
-	foreignTwitch := libSubscribe(t, app, otherProfile, "twitch", "private", "Elsewhere")
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("private"), "Private")
+	twitch := libSubscribe(t, app, owner, "twitch", "private", "Elsewhere")
+	foreignTwitch := libSubscribe(t, app, other, "twitch", "private", "Elsewhere")
 	for name, test := range map[string]struct {
-		token   string
-		profile string
-		ids     []string
+		token string
+		ids   []string
 	}{
-		"another account cannot use the owner's profile":    {otherToken, ownerProfile.Id, []string{youtube.Id, twitch.Id}},
-		"the owner cannot group with another profile":       {ownerToken, ownerProfile.Id, []string{youtube.Id, siblingTwitch.Id}},
-		"the owner cannot group with another account's":     {ownerToken, ownerProfile.Id, []string{youtube.Id, foreignTwitch.Id}},
-		"another account cannot group with the owner's":     {otherToken, otherProfile.Id, []string{youtube.Id, foreignTwitch.Id}},
-		"nobody groups under a profile that does not exist": {ownerToken, "missing", []string{youtube.Id, twitch.Id}},
+		"another account cannot group the owner's":      {otherToken, []string{youtube.Id, twitch.Id}},
+		"the owner cannot group with another account's": {ownerToken, []string{youtube.Id, foreignTwitch.Id}},
+		"another account cannot group with the owner's": {otherToken, []string{youtube.Id, foreignTwitch.Id}},
 	} {
-		libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", test.token, map[string]any{"profile": test.profile, "subscriptionIds": test.ids}), http.StatusNotFound, "NOT_FOUND")
+		libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/group", test.token, map[string]any{"subscriptionIds": test.ids}), http.StatusNotFound, "NOT_FOUND")
 		if t.Failed() {
 			t.Fatalf("%s", name)
 		}
 	}
-	for _, id := range []string{youtube.Id, twitch.Id, siblingTwitch.Id, foreignTwitch.Id} {
+	for _, id := range []string{youtube.Id, twitch.Id, foreignTwitch.Id} {
 		if creator := libCreatorOf(t, app, id); creator != "" {
 			t.Fatalf("a refused request grouped %s into %q", id, creator)
 		}
 	}
 
-	grouped := libSubscribe(t, app, ownerProfile, "twitch", "mine", "Mine")
-	mine := libLink(t, app, ownerProfile, "Mine", grouped)
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", otherToken, map[string]any{"profile": ownerProfile.Id, "creator": mine}), http.StatusNotFound, "NOT_FOUND")
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", ownerToken, map[string]any{"profile": siblingProfile.Id, "creator": mine}), http.StatusNotFound, "NOT_FOUND")
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", ownerToken, map[string]any{"profile": ownerProfile.Id, "creator": ""}), http.StatusBadRequest, "INVALID_REQUEST")
+	grouped := libSubscribe(t, app, owner, "twitch", "mine", "Mine")
+	mine := libLink(t, app, owner, "Mine", grouped)
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", otherToken, map[string]any{"creator": mine}), http.StatusNotFound, "NOT_FOUND")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", ownerToken, map[string]any{"creator": ""}), http.StatusBadRequest, "INVALID_REQUEST")
 	if libCreatorOf(t, app, grouped.Id) != mine {
 		t.Fatal("the creator changed")
 	}
@@ -310,13 +290,12 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 	listing.mode(t, "fail")
 	app, handler := libApp(t, listing.option())
 	owner := testUser(t, app, "autogroup-flow@example.test")
-	profile := libProfile(t, app, owner, "Flow")
 	token := tokenOf(t, owner)
-	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("flow"), "Flow Creator")
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("flow"), "Flow Creator")
 	// The Twitch channel is stored first: a subscription is made on a channel record.
 	twitch := storedChannel(t, app, "twitch", "flowcreator", "Flow Creator")
 
-	created := libOK[libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]any{"profile": profile.Id, "channelId": twitch}))
+	created := libOK[libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions", token, map[string]any{"channelId": twitch}))
 	if created.Creator == "" {
 		t.Fatalf("the new subscription must come back already grouped: %+v", created)
 	}
@@ -325,7 +304,7 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 	}
 
 	// Separating deletes the creator and marks each channel, so neither a rename nor subscribing merges them again.
-	members := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", token, map[string]any{"profile": profile.Id, "creator": created.Creator}))
+	members := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", token, map[string]any{"creator": created.Creator}))
 	if len(members) != 2 {
 		t.Fatalf("the answer lists the separated subscriptions: %+v", members)
 	}
@@ -351,7 +330,7 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 	}
 
 	// The user can still link them by hand.
-	res := libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"profile": profile.Id, "subscriptionIds": []string{youtube.Id, created.ID}})
+	res := libDo(t, handler, http.MethodPost, "/api/subscriptions/group", token, map[string]any{"subscriptionIds": []string{youtube.Id, created.ID}})
 	if res.Code != http.StatusOK || libCreatorOf(t, app, youtube.Id) == "" || libCreatorOf(t, app, youtube.Id) != libCreatorOf(t, app, created.ID) {
 		t.Fatalf("manual regrouping of separated channels failed: status=%d body=%s", res.Code, res.Body)
 	}
@@ -361,11 +340,10 @@ func TestUnsubscribingThroughTheRecordsAPIDeletesTheCreatorLeftWithOneSubscripti
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
 	owner := testUser(t, app, "unsubscribe-creator@example.test")
-	profile := libProfile(t, app, owner, "Unsubscribe")
 	token := tokenOf(t, owner)
-	youtube := libSubscribe(t, app, profile, "youtube", libChannelID("leaving"), "Leaving")
-	twitch := libSubscribe(t, app, profile, "twitch", "leaving", "Leaving")
-	libLink(t, app, profile, "Leaving", youtube, twitch)
+	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("leaving"), "Leaving")
+	twitch := libSubscribe(t, app, owner, "twitch", "leaving", "Leaving")
+	libLink(t, app, owner, "Leaving", youtube, twitch)
 
 	res := libDo(t, handler, http.MethodDelete, "/api/collections/subscriptions/records/"+twitch.Id, token, nil)
 	if res.Code != http.StatusNoContent {
@@ -384,10 +362,9 @@ func TestASearchResultNamingASubscribedChannelDoesNotRenewIt(t *testing.T) {
 	listing := newLibListing(t)
 	app, handler := libApp(t, listing.option())
 	owner := testUser(t, app, "expired-listing@example.test")
-	profile := profileOf(t, app, owner)
 	token := tokenOf(t, owner)
 	nativeID := libChannelID("expired")
-	subscription := libSubscribe(t, app, profile, "youtube", nativeID, "Expired channel")
+	subscription := libSubscribe(t, app, owner, "youtube", nativeID, "Expired channel")
 	channel := libChannelOf(t, app, subscription)
 	libExpire(t, app, channel)
 	listing.card(t, `{"_type":"playlist","ie_key":"YoutubeTab","id":"`+nativeID+`","channel":"Renamed channel","url":"https://www.youtube.com/channel/`+nativeID+`"}`)
@@ -406,49 +383,9 @@ func TestASearchResultNamingASubscribedChannelDoesNotRenewIt(t *testing.T) {
 		t.Fatal("a search listed the channel")
 	}
 
-	libFeedOf(t, handler, profile.Id, token)
+	libFeedOf(t, handler, token)
 	waitFor(t, "a real listing to renew the channel", func() bool {
 		stored, err := app.FindRecordById("channels", channel.Id)
 		return err == nil && catalog.MetadataFresh(stored, time.Now())
 	})
-}
-
-func TestMovingSubscriptionsBetweenProfilesIsScopedToTheAccountAndReportsWhatMoved(t *testing.T) {
-	t.Parallel()
-	app, handler := libApp(t, libDownloaderFailing(t))
-	owner, other := testUser(t, app, "move-owner@example.test"), testUser(t, app, "move-other@example.test")
-	from, to := libProfile(t, app, owner, "Loisir"), libProfile(t, app, owner, "Gaming")
-	foreign := libProfile(t, app, other, "Foreign")
-	token, otherToken := tokenOf(t, owner), tokenOf(t, other)
-	first := libSubscribe(t, app, from, "youtube", libChannelID("moveone"), "One")
-	second := libSubscribe(t, app, from, "youtube", libChannelID("movetwo"), "Two")
-	twin := libSubscribe(t, app, to, "youtube", libChannelID("movetwo"), "Two")
-	move := func(token, source, target string, ids ...string) *httptest.ResponseRecorder {
-		return libDo(t, handler, http.MethodPost, "/api/subscriptions/move", token, map[string]any{"from": source, "to": target, "subscriptionIds": ids})
-	}
-
-	libFail(t, move(otherToken, from.Id, foreign.Id, first.Id), http.StatusNotFound, "NOT_FOUND")
-	libFail(t, move(token, from.Id, foreign.Id, first.Id), http.StatusNotFound, "NOT_FOUND")
-	libFail(t, move(token, from.Id, from.Id, first.Id), http.StatusBadRequest, "INVALID_REQUEST")
-	libFail(t, move(token, from.Id, to.Id), http.StatusBadRequest, "INVALID_REQUEST")
-	libFail(t, move(token, to.Id, from.Id, first.Id), http.StatusNotFound, "NOT_FOUND")
-	if n, err := app.CountRecords("subscriptions", dbx.HashExp{"profile": from.Id}); err != nil || n != 2 {
-		t.Fatalf("refused moves changed the source: %d %v", n, err)
-	}
-
-	answer := libOK[struct {
-		Moved     int      `json:"moved"`
-		Merged    int      `json:"merged"`
-		MovedIDs  []string `json:"movedIds"`
-		MergedIDs []string `json:"mergedIds"`
-	}](t, move(token, from.Id, to.Id, first.Id, second.Id))
-	if answer.Moved != 1 || answer.Merged != 1 || len(answer.MovedIDs) != 1 || answer.MovedIDs[0] != first.Id || len(answer.MergedIDs) != 1 || answer.MergedIDs[0] != twin.Id {
-		t.Fatalf("answer: %+v", answer)
-	}
-	if n, err := app.CountRecords("subscriptions", dbx.HashExp{"profile": from.Id}); err != nil || n != 0 {
-		t.Fatalf("the source keeps %d subscriptions: %v", n, err)
-	}
-	if n, err := app.CountRecords("subscriptions", dbx.HashExp{"profile": to.Id}); err != nil || n != 2 {
-		t.Fatalf("the target holds %d subscriptions: %v", n, err)
-	}
 }

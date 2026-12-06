@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
@@ -45,23 +47,18 @@ type libStats struct {
 	} `json:"byPlatform"`
 }
 
-func TestStatsRouteChecksTheProfileAndAnswersEmptyListsForAnEmptyHistory(t *testing.T) {
+func TestStatsRouteRequiresAnAccountAndAnswersEmptyListsForAnEmptyHistory(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
-	owner, other := testUser(t, app, "stats-owner@example.test"), testUser(t, app, "stats-other@example.test")
-	profile := profileOf(t, app, owner)
-	token := tokenOf(t, owner)
+	token := tokenOf(t, testUser(t, app, "stats-owner@example.test"))
 
 	for _, test := range []struct {
 		name, path, token string
 		status            int
 		code              string
 	}{
-		{"missing profile", "/api/stats", token, http.StatusBadRequest, "INVALID_REQUEST"},
-		{"unknown profile", "/api/stats?profile=missing", token, http.StatusNotFound, "NOT_FOUND"},
-		{"another account's profile", "/api/stats?profile=" + profile.Id, tokenOf(t, other), http.StatusNotFound, "NOT_FOUND"},
-		{"anonymous", "/api/stats?profile=" + profile.Id, "", http.StatusUnauthorized, ""},
-		{"an unknown period", "/api/stats?profile=" + profile.Id + "&period=forever", token, http.StatusBadRequest, "INVALID_REQUEST"},
+		{"anonymous", "/api/stats", "", http.StatusUnauthorized, ""},
+		{"an unknown period", "/api/stats?period=forever", token, http.StatusBadRequest, "INVALID_REQUEST"},
 	} {
 		libFail(t, request(t, handler, test.path, test.token), test.status, test.code)
 		if t.Failed() {
@@ -69,7 +66,7 @@ func TestStatsRouteChecksTheProfileAndAnswersEmptyListsForAnEmptyHistory(t *test
 		}
 	}
 
-	res := request(t, handler, "/api/stats?profile="+profile.Id, token)
+	res := request(t, handler, "/api/stats", token)
 	if res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("the statistics of an account are cacheable: %v", res.Header())
 	}
@@ -84,31 +81,30 @@ func TestStatsRouteChecksTheProfileAndAnswersEmptyListsForAnEmptyHistory(t *test
 	}
 }
 
-func TestStatsRankWhatTheProfileWatchedAndLeaveOutOtherProfilesAndDisabledPlatforms(t *testing.T) {
+func TestStatsRankWhatTheAccountWatchedAndLeaveOutOtherAccountsAndDisabledPlatforms(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, libDownloaderFailing(t))
-	owner := testUser(t, app, "stats-rank@example.test")
-	profile, otherProfile := profileOf(t, app, owner), libProfile(t, app, owner, "Other")
+	owner, other := testUser(t, app, "stats-rank@example.test"), testUser(t, app, "stats-rank-other@example.test")
 	token := tokenOf(t, owner)
 	now := time.Now()
-	watch := func(profileID, videoID string, seconds float64, at time.Time) {
-		libRecord(t, app, "watch_history", map[string]any{"profile": profileID, "video": videoID, "watched_at": at.UTC().Format(platform.StoredLayout), "duration_watched": seconds})
+	watch := func(user *core.Record, videoID string, seconds float64, at time.Time) {
+		libRecord(t, app, "watch_history", map[string]any{"user": user.Id, "video": videoID, "watched_at": at.UTC().Format(platform.StoredLayout), "duration_watched": seconds})
 	}
 	// Tags are free text: spelling and spacing differ and a tag may repeat inside one video.
 	a := storedVideo(t, app, platform.Video{ID: "videoa00001", ChannelID: libChannelID("studio"), ChannelName: "Studio", Tags: []string{"Speedrun", " speed  run ", "speedrun", "Minecraft"}, Category: "Gaming", FullMetadata: true})
 	b := storedVideo(t, app, platform.Video{ID: "videob00001", ChannelID: libChannelID("studio"), ChannelName: "Studio", Tags: []string{"SPEEDRUN"}, Category: "gaming", FullMetadata: true})
 	tw := storedVideo(t, app, platform.Video{ID: "123456789", Platform: "twitch", ChannelID: "streamer", ChannelName: "Streamer", Category: "Just Chatting", FullMetadata: true})
 	old := storedVideo(t, app, platform.Video{ID: "videoold001", ChannelID: libChannelID("studio"), ChannelName: "Studio", Tags: []string{"jazz"}, Category: "Music", FullMetadata: true})
-	watch(profile.Id, a, 600, now)
-	watch(profile.Id, b, 1800, now)
-	watch(profile.Id, tw, 300, now)
-	watch(profile.Id, old, 500, now.AddDate(0, 0, -200))
-	// What another profile of the account watched is not this profile's.
-	watch(otherProfile.Id, a, 9000, now)
+	watch(owner, a, 600, now)
+	watch(owner, b, 1800, now)
+	watch(owner, tw, 300, now)
+	watch(owner, old, 500, now.AddDate(0, 0, -200))
+	// What another account watched is not this account's.
+	watch(other, a, 9000, now)
 
 	get := func(query string) libStats {
 		t.Helper()
-		return libOK[libStats](t, request(t, handler, "/api/stats?profile="+profile.Id+query, token))
+		return libOK[libStats](t, request(t, handler, "/api/stats"+query, token))
 	}
 	studio := recordIDOf(t, app, "channels", libChannelID("studio"), "youtube")
 	all := get("")
@@ -131,7 +127,7 @@ func TestStatsRankWhatTheProfileWatchedAndLeaveOutOtherProfilesAndDisabledPlatfo
 		t.Fatalf("channels: %+v", all.TopChannels)
 	}
 	// A channel is addressed by its record id on the wire; its native id stays on the server.
-	raw := request(t, handler, "/api/stats?profile="+profile.Id, token).Body.String()
+	raw := request(t, handler, "/api/stats", token).Body.String()
 	if !strings.Contains(raw, `"channelId":"`+studio+`"`) || strings.Contains(raw, libChannelID("studio")) || strings.Contains(raw, `"streamer"`) {
 		t.Fatalf("a native channel id is in the statistics: %s", raw)
 	}
@@ -142,10 +138,10 @@ func TestStatsRankWhatTheProfileWatchedAndLeaveOutOtherProfilesAndDisabledPlatfo
 		t.Fatalf("channelId is not the record id: %v %v", wire.TopChannels, err)
 	}
 
-	if recent := get("&period=30d"); recent.Period != "30d" || recent.Totals.Videos != 3 || recent.Totals.Seconds != 2700 {
+	if recent := get("?period=30d"); recent.Period != "30d" || recent.Totals.Videos != 3 || recent.Totals.Seconds != 2700 {
 		t.Fatalf("30 days: %+v", recent)
 	}
-	if year := get("&period=365d"); year.Totals.Videos != 4 {
+	if year := get("?period=365d"); year.Totals.Videos != 4 {
 		t.Fatalf("a year: %+v", year.Totals)
 	}
 

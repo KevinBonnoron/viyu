@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
@@ -38,11 +37,7 @@ func (r *reconciled) all() [][]string {
 
 func (w *world) follow(t *testing.T, user, channel *core.Record) {
 	t.Helper()
-	profile, err := w.app.FindFirstRecordByFilter("profiles", "user = {:user}", dbx.Params{"user": user.Id})
-	if err != nil {
-		profile = w.record(t, "profiles", map[string]any{"user": user.Id, "name": "Profile"})
-	}
-	w.record(t, "subscriptions", map[string]any{"profile": profile.Id, "channel": channel.Id})
+	w.record(t, "subscriptions", map[string]any{"user": user.Id, "channel": channel.Id})
 }
 
 func TestUpkeepQueuesTheStaleSubscribedChannelsOfEveryAccountOnceWithoutBlocking(t *testing.T) {

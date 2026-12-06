@@ -5,10 +5,13 @@ package migrations
 
 import (
 	"crypto/sha256"
+	"database/sql"
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	m "ganigeorgiev.com/pocketbase/pocketbase/migrations"
@@ -107,7 +110,7 @@ func syncSnapshot(app core.App) error {
 		return err
 	}
 	// Read before anything is imported: the first import (the stage below included) creates the collections.
-	foldProfiles := !hasCollection(app, "collections")
+	hasProfiles := hasCollection(app, "profiles")
 	if err := applyUsers(app, schema); err != nil {
 		return err
 	}
@@ -124,14 +127,18 @@ func syncSnapshot(app core.App) error {
 		}
 		definitions = append(definitions, definition)
 	}
+	interim := definitions
+	if hasProfiles {
+		interim = interimDefinitions(app, definitions, retyped)
+	}
 	if len(retyped) == 0 {
-		return importExact(app, definitions, foldProfiles)
+		return importExact(app, interim, definitions, hasProfiles)
 	}
 	// Stage: the old columns renamed aside and kept next to the snapshot's fields, so both exist at once.
 	// The collection's indexes are left out meanwhile (they may name a renamed column); the final import
 	// recreates them.
-	staged := make([]map[string]any, 0, len(definitions))
-	for _, definition := range definitions {
+	staged := make([]map[string]any, 0, len(interim))
+	for _, definition := range interim {
 		id, _ := definition["id"].(string)
 		names := retyped[id]
 		if len(names) == 0 {
@@ -188,23 +195,70 @@ func syncSnapshot(app core.App) error {
 			}
 		}
 	}
-	return importExact(app, definitions, foldProfiles)
+	return importExact(app, interim, definitions, hasProfiles)
+}
+
+// interimDefinitions is the snapshot as the data migration needs the profile-owned collections: the `user`
+// relation optional and the indexes the collection stores kept, since the unique indexes on `user` cannot be
+// built before foldProfilesIntoAccounts has merged the rows. A collection staged for a retyped field has no
+// stored indexes left.
+func interimDefinitions(app core.App, definitions []map[string]any, retyped map[string][]string) []map[string]any {
+	interim := make([]map[string]any, 0, len(definitions))
+	for _, definition := range definitions {
+		name, _ := definition["name"].(string)
+		id, _ := definition["id"].(string)
+		if !slices.Contains(profileOwned, name) {
+			interim = append(interim, definition)
+			continue
+		}
+		copied := map[string]any{}
+		for key, value := range definition {
+			copied[key] = value
+		}
+		fields, _ := definition["fields"].([]any)
+		optional := make([]any, len(fields))
+		for i, item := range fields {
+			optional[i] = item
+			if field, ok := item.(map[string]any); ok && field["name"] == "user" {
+				relaxed := map[string]any{}
+				for key, value := range field {
+					relaxed[key] = value
+				}
+				relaxed["required"] = false
+				optional[i] = relaxed
+			}
+		}
+		copied["fields"] = optional
+		if stored, err := app.FindCollectionByNameOrId(id); err == nil {
+			indexes := []any{}
+			if len(retyped[id]) == 0 {
+				for _, index := range stored.Indexes {
+					indexes = append(indexes, index)
+				}
+			}
+			copied["indexes"] = indexes
+		}
+		interim = append(interim, copied)
+	}
+	return interim
 }
 
 // importExact imports the snapshot, runs the data migrations, then drops the stored fields the snapshot does
 // not define: PocketBase's import keeps fields that are missing from a definition, so without this a removed
 // field would stay forever. The data migrations run in between because they need both the new tables and the
-// old fields and tables.
-func importExact(app core.App, definitions []map[string]any, foldProfiles bool) error {
-	if err := app.ImportCollections(definitions, false); err != nil {
+// old fields and tables. A database that still has profiles first gets the interim snapshot, its rows are
+// moved to their accounts, and the final snapshot is imported once they are; the profiles go last, when
+// nothing refers to them.
+func importExact(app core.App, interim, definitions []map[string]any, hasProfiles bool) error {
+	if err := app.ImportCollections(interim, false); err != nil {
 		return err
 	}
 	if err := reshapeSubscriptions(app); err != nil {
 		return fmt.Errorf("reshape the subscriptions: %w", err)
 	}
-	if foldProfiles {
-		if err := migrateProfilesToCollections(app); err != nil {
-			return fmt.Errorf("merge the profiles into collections: %w", err)
+	if hasProfiles {
+		if err := foldProfilesIntoAccounts(app); err != nil {
+			return fmt.Errorf("move the profiles to their accounts: %w", err)
 		}
 	}
 	if err := migrateChannelCatalogs(app); err != nil {
@@ -212,6 +266,11 @@ func importExact(app core.App, definitions []map[string]any, foldProfiles bool) 
 	}
 	if err := reshapeData(app); err != nil {
 		return err
+	}
+	if hasProfiles {
+		if err := app.ImportCollections(definitions, false); err != nil {
+			return err
+		}
 	}
 	for _, definition := range definitions {
 		id, _ := definition["id"].(string)
@@ -240,7 +299,22 @@ func importExact(app core.App, definitions []map[string]any, foldProfiles bool) 
 			}
 		}
 	}
+	if hasProfiles {
+		return dropProfiles(app)
+	}
 	return nil
+}
+
+// dropProfiles deletes the profiles collection, once the fields that referred to it are gone.
+func dropProfiles(app core.App) error {
+	profiles, err := app.FindCollectionByNameOrId("profiles")
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return app.Delete(profiles)
 }
 
 func hasCollection(app core.App, name string) bool {
@@ -253,7 +327,7 @@ const legacySuffix = "__previous"
 
 // syncVersion is part of the sync migration's name: bump it when syncSnapshot itself changes, so databases
 // already synced to the same schema.json by an older version of it are synced again.
-const syncVersion = "2"
+const syncVersion = "3"
 
 // matchFields gives each snapshot field the id of the stored field of the same name and type, since
 // PocketBase matches fields by id, and returns the names whose stored field has another type: those get a

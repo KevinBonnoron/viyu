@@ -1,4 +1,4 @@
-// Package feed builds a profile's public discovery feed and contextual video recommendations.
+// Package feed builds an account's public discovery feed and contextual video recommendations.
 // The feed combines cached subscriptions with public searches seeded by likes and subscribed videos.
 // Recommendations stay cache-only; stale subscribed listings are refreshed in the background.
 //
@@ -44,7 +44,7 @@ type Refresher interface {
 	Schedule(channels []*core.Record)
 }
 
-// Service ranks the cached videos of a profile. It is safe for concurrent use.
+// Service ranks the cached videos of an account. It is safe for concurrent use.
 type Service struct {
 	app         core.App
 	store       *catalog.Store
@@ -62,25 +62,25 @@ func New(app core.App, store *catalog.Store, accounts *sources.Service, refreshe
 func failed(message string, cause error) *apierr.Error { return apierr.Internal(message, cause) }
 
 // Feed selects up to fifty relevant videos, interleaving channels rather than sorting by date.
-// Searches use public sessions, even for connected accounts. The caller has checked profile ownership and,
-// when collectionID is set, that it is a collection of the profile; it restricts the subscription candidates
-// to that collection's channels, while discovery keeps using the signals of the whole profile.
-func (s *Service) Feed(ctx context.Context, userID, profileID, collectionID string) ([]platform.Video, error) {
+// Searches use public sessions, even for connected accounts. When collectionID is set the caller has checked
+// that it is a collection of the account; it restricts the subscription candidates to that collection's
+// channels, while discovery keeps using the signals of the whole account.
+func (s *Service) Feed(ctx context.Context, userID, collectionID string) ([]platform.Video, error) {
 	const message = "Feed generation failed"
-	liked, err := s.likedVideos(profileID)
+	liked, err := s.likedVideos(userID)
 	if err != nil {
 		return nil, failed(message, err)
 	}
 	frequency := tagFrequency(liked)
-	visibility, err := s.feedVisibility(userID, profileID)
+	visibility, err := s.feedVisibility(userID)
 	if err != nil {
 		return nil, failed(message, err)
 	}
-	seeds, candidates, err := s.homeCandidates(ctx, userID, profileID, collectionID, visibility)
+	seeds, candidates, err := s.homeCandidates(ctx, userID, collectionID, visibility)
 	if err != nil {
 		return nil, s.gatherError(ctx, err, message)
 	}
-	// A display preference must not erase the profile's interests: watched subscription videos can
+	// A display preference must not erase the account's interests: watched subscription videos can
 	// still seed new discoveries. Apply visibility to the combined candidates before ranking below.
 	queries := discoveryQueries(liked, seeds)
 	active, err := s.accounts.Activations(userID)
@@ -140,14 +140,15 @@ func (s *Service) Feed(ctx context.Context, userID, profileID, collectionID stri
 // Recommendations ranks cached subscription and anchor-channel videos in context. When the anchor has a
 // publication date, bounded queries also retrieve videos near that date, and results retain ranking order.
 //
-// An account that hides subscriber-only videos never sees them here, and a video the profile already watched
-func (s *Service) Recommendations(ctx context.Context, userID, profileID, anchorVideoRecordID string) ([]platform.Video, error) {
+// An account that hides subscriber-only videos never sees them here, and a video the account already watched
+// is not suggested again.
+func (s *Service) Recommendations(ctx context.Context, userID, anchorVideoRecordID string) ([]platform.Video, error) {
 	const message = "Recommendations failed"
 	anchor, err := s.anchorOf(anchorVideoRecordID)
 	if err != nil {
 		return nil, failed(message, err)
 	}
-	frequency, err := s.likedTagFrequency(profileID)
+	frequency, err := s.likedTagFrequency(userID)
 	if err != nil {
 		return nil, failed(message, err)
 	}
@@ -155,12 +156,12 @@ func (s *Service) Recommendations(ctx context.Context, userID, profileID, anchor
 	if err != nil {
 		return nil, failed(message, err)
 	}
-	exclusions := &recommendationExclusions{profileID: profileID, anchorID: anchorVideoRecordID, hideSubscriberOnly: hideSubscriberOnly}
+	exclusions := &recommendationExclusions{userID: userID, anchorID: anchorVideoRecordID, hideSubscriberOnly: hideSubscriberOnly}
 	var published time.Time
 	if anchor != nil {
 		published = anchor.published
 	}
-	candidates, err := s.subscriptionCandidates(ctx, userID, profileID, published, exclusions)
+	candidates, err := s.subscriptionCandidates(ctx, userID, published, exclusions)
 	if err != nil {
 		return nil, s.gatherError(ctx, err, message)
 	}
@@ -181,8 +182,8 @@ func (s *Service) Recommendations(ctx context.Context, userID, profileID, anchor
 			candidates = append(candidates, *continuation)
 		}
 	}
-	// Recommendations are discovery: what the profile already watched is not suggested again.
-	watched, err := s.watched(profileID, candidates)
+	// Recommendations are discovery: what the account already watched is not suggested again.
+	watched, err := s.watched(userID, candidates)
 	if err != nil {
 		return nil, failed(message, err)
 	}
@@ -239,11 +240,11 @@ func (s *Service) anchorOf(recordID string) (*anchor, error) {
 	return &anchor{channelRecordID: record.GetString("channel"), tags: video.Tags, published: platform.ParsePublished(video.Published)}, nil
 }
 
-// likedTagFrequency counts how often each tag appears across the videos a profile liked; the rankings use it
-// to favor topics the profile already reacted to. The liked videos are loaded and presented in batches: a
+// likedTagFrequency counts how often each tag appears across the videos an account liked; the rankings use it
+// to favor topics the account already reacted to. The liked videos are loaded and presented in batches: a
 // bounded number of queries whatever the number of likes.
-func (s *Service) likedTagFrequency(profileID string) (map[string]int, error) {
-	liked, err := s.likedVideos(profileID)
+func (s *Service) likedTagFrequency(userID string) (map[string]int, error) {
+	liked, err := s.likedVideos(userID)
 	if err != nil {
 		return nil, err
 	}
@@ -251,8 +252,8 @@ func (s *Service) likedTagFrequency(profileID string) (map[string]int, error) {
 }
 
 // likedVideos loads each liked video once, shared by topic selection and ranking in the home feed.
-func (s *Service) likedVideos(profileID string) ([]platform.Video, error) {
-	reactions, err := s.app.FindRecordsByFilter("video_reactions", "profile = {:profile} && reaction = 'like'", "-created,id", 0, 0, dbx.Params{"profile": profileID})
+func (s *Service) likedVideos(userID string) ([]platform.Video, error) {
+	reactions, err := s.app.FindRecordsByFilter("video_reactions", "user = {:user} && reaction = 'like'", "-created,id", 0, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
 	}
@@ -287,24 +288,24 @@ func tagFrequency(videos []platform.Video) map[string]int {
 
 // Candidate-query exclusions for the contextual recommendations; the home feed applies its own preferences.
 type recommendationExclusions struct {
-	profileID, anchorID string
-	hideSubscriberOnly  bool
+	userID, anchorID   string
+	hideSubscriberOnly bool
 }
 
-func (s *Service) subscriptionCandidates(ctx context.Context, userID, profileID string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
-	ids, err := s.subscriptionChannelIDs(ctx, userID, profileID, "")
+func (s *Service) subscriptionCandidates(ctx context.Context, userID string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
+	ids, err := s.subscriptionChannelIDs(ctx, userID, "")
 	if err != nil {
 		return nil, err
 	}
 	return s.cachedVideos(ids, published, exclusions)
 }
 
-func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, profileID, collectionID string) ([]string, error) {
+func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, collectionID string) ([]string, error) {
 	active, err := s.accounts.Activations(userID)
 	if err != nil {
 		return nil, err
 	}
-	channels, err := s.subscribedChannels(profileID, collectionID, active)
+	channels, err := s.subscribedChannels(userID, collectionID, active)
 	if err != nil {
 		return nil, err
 	}
@@ -362,10 +363,10 @@ func (s *Service) anchorChannelCandidates(userID, channelRecordID string, publis
 	return s.cachedVideos([]string{channel.Id}, published, exclusions)
 }
 
-// subscribedChannels loads the channels the profile subscribes to, with IN queries, keeping those of the
+// subscribedChannels loads the channels the account subscribes to, with IN queries, keeping those of the
 // platforms the account uses and, when collectionID is set, those of the subscriptions in that collection.
-func (s *Service) subscribedChannels(profileID, collectionID string, active map[string]bool) ([]*core.Record, error) {
-	filter, params := "profile = {:profile}", dbx.Params{"profile": profileID}
+func (s *Service) subscribedChannels(userID, collectionID string, active map[string]bool) ([]*core.Record, error) {
+	filter, params := "user = {:user}", dbx.Params{"user": userID}
 	if collectionID != "" {
 		filter += " && collections.id ?= {:collection}"
 		params["collection"] = collectionID
@@ -429,11 +430,11 @@ func (s *Service) cachedVideos(channelIDs []string, published time.Time, exclusi
 		}
 		filter += ")"
 		if exclusions != nil {
-			// Plain != requires every related profile to differ; ?!= could match another
-			// profile's history and let an already-watched video consume the limit.
-			filter += " && id != {:anchor} && watch_history_via_video.profile != {:profile}"
+			// Plain != requires every related user to differ; ?!= could match another
+			// account's history and let an already-watched video consume the limit.
+			filter += " && id != {:anchor} && watch_history_via_video.user != {:user}"
 			params["anchor"] = exclusions.anchorID
-			params["profile"] = exclusions.profileID
+			params["user"] = exclusions.userID
 			if exclusions.hideSubscriberOnly {
 				filter += " && subscriber_only = false"
 			}
@@ -471,8 +472,8 @@ func (s *Service) hidesSubscriberOnly(userID string) (bool, error) {
 	return settings.GetBool("hide_subscriber_only"), nil
 }
 
-// watched returns the record ids, among the candidates, of the videos the profile has a history row for.
-func (s *Service) watched(profileID string, candidates []platform.Video) (map[string]bool, error) {
+// watched returns the record ids, among the candidates, of the videos the account has a history row for.
+func (s *Service) watched(userID string, candidates []platform.Video) (map[string]bool, error) {
 	watched := map[string]bool{}
 	ids := make([]any, 0, len(candidates))
 	for _, v := range candidates {
@@ -480,7 +481,7 @@ func (s *Service) watched(profileID string, candidates []platform.Video) (map[st
 	}
 	for chunk := range slices.Chunk(ids, queryBatch) {
 		var rows []*core.Record
-		if err := s.app.RecordQuery("watch_history").AndWhere(dbx.HashExp{"profile": profileID}).AndWhere(dbx.In("video", chunk...)).All(&rows); err != nil {
+		if err := s.app.RecordQuery("watch_history").AndWhere(dbx.HashExp{"user": userID}).AndWhere(dbx.In("video", chunk...)).All(&rows); err != nil {
 			return nil, err
 		}
 		for _, row := range rows {

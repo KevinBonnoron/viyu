@@ -16,23 +16,23 @@ import (
 const streamVideo = `COALESCE(json_extract(CASE WHEN json_valid([[videos.metadata]]) THEN [[videos.metadata]] ELSE '{}' END, '$.live'), 0) = 1`
 
 // feedVisibility is shared by bounded subscription selection and the final discovery filter. Correlated
-// subqueries match a profile and its status on the same row; another profile cannot hide a video. A stream in
-// progress escapes what the profile watched or dismissed, but not the subscriber-only preference.
-func (s *Service) feedVisibility(userID, profileID string) (dbx.Expression, error) {
+// subqueries match an account and its status on the same row; another account cannot hide a video. A stream in
+// progress escapes what the account watched or dismissed, but not the subscriber-only preference.
+func (s *Service) feedVisibility(userID string) (dbx.Expression, error) {
 	settings, err := s.app.FindFirstRecordByFilter("settings", "user = {:user}", dbx.Params{"user": userID})
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	params := dbx.Params{"feedProfile": profileID}
+	params := dbx.Params{"feedUser": userID}
 	var visible dbx.Expression = dbx.NewExp(`NOT EXISTS (
 		SELECT 1 FROM {{video_reactions}} AS [[reaction]]
-		WHERE [[reaction.video]] = [[videos.id]] AND [[reaction.profile]] = {:feedProfile}
+		WHERE [[reaction.video]] = [[videos.id]] AND [[reaction.user]] = {:feedUser}
 		AND [[reaction.reaction]] = 'not_interested'
 	)`, params)
 	if settings != nil && settings.GetBool("hide_watched") {
 		visible = dbx.And(visible, dbx.NewExp(`NOT EXISTS (
 			SELECT 1 FROM {{watch_history}} AS [[history]]
-			WHERE [[history.video]] = [[videos.id]] AND [[history.profile]] = {:feedProfile}
+			WHERE [[history.video]] = [[videos.id]] AND [[history.user]] = {:feedUser}
 			AND [[history.watched]] = 1
 		)`, params))
 	}
@@ -45,9 +45,9 @@ func (s *Service) feedVisibility(userID, profileID string) (dbx.Expression, erro
 
 // homeCandidates keeps the original bounded, unfiltered listing as discovery seeds, and separately reads
 // up to candidatesPerQuery eligible videos per batch. Hidden rows never consume that selection limit. A
-// collectionID restricts both to the channels of that collection of the profile.
-func (s *Service) homeCandidates(ctx context.Context, userID, profileID, collectionID string, visibility dbx.Expression) (seeds, candidates []platform.Video, err error) {
-	channels, err := s.subscriptionChannelIDs(ctx, userID, profileID, collectionID)
+// collectionID restricts both to the channels of that collection of the account.
+func (s *Service) homeCandidates(ctx context.Context, userID, collectionID string, visibility dbx.Expression) (seeds, candidates []platform.Video, err error) {
+	channels, err := s.subscriptionChannelIDs(ctx, userID, collectionID)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1,6 +1,6 @@
-// Package accounts is everything about the people using the instance: their account and profiles, the
-// roles and the registration switch, the administration of the user list, and the export and import of an
-// account's data. It is a service layer: plain parameters in, *apierr.Error out, no HTTP.
+// Package accounts is everything about the people using the instance: their account, the roles and the
+// registration switch, the administration of the user list, and the export and import of an account's
+// data. It is a service layer: plain parameters in, *apierr.Error out, no HTTP.
 package accounts
 
 import (
@@ -32,9 +32,6 @@ type Service struct {
 func New(app core.App, store *catalog.Store, _ *sources.Service, platforms *platform.Registry) *Service {
 	return &Service{app: app, store: store, platforms: platforms}
 }
-
-// maxProfileNameLength is the limit schema.json sets on profiles.name.
-const maxProfileNameLength = 40
 
 // internal is an unexpected failure: the client reads message, the log keeps err.
 func internal(message string, err error) *apierr.Error {

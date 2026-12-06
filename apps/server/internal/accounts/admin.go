@@ -234,7 +234,7 @@ func adminSubmit(ctx context.Context, tx core.App, record *core.Record, data map
 	return nil
 }
 
-// AdminCreate creates a user. The users after-create hook (RegisterHooks) provisions its default profile.
+// AdminCreate creates a user.
 func (s *Service) AdminCreate(ctx context.Context, actorID string, in UserInput) (*AdminUser, error) {
 	return adminRun(s, actorID, func(tx core.App, _ *core.Record) (*AdminUser, error) {
 		collection, err := tx.FindCollectionByNameOrId("users")

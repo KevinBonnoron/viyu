@@ -100,7 +100,6 @@ func TestRecommendationsPinsEligibleContinuationBeyondCandidateLimit(t *testing.
 	f := newFixture(t)
 	enableSeriesFixture(f)
 	user := f.user("continuation-recommend@example.test")
-	profile := f.profile(user, "Viewer")
 	ids := f.put(
 		video{id: "anchor", channel: "channel", published: "2017-01-01"},
 		video{id: "next", channel: "channel", published: "2017-12-01"},
@@ -112,15 +111,15 @@ func TestRecommendationsPinsEligibleContinuationBeyondCandidateLimit(t *testing.
 	}
 	channel := f.channel(alpha, "channel", time.Hour)
 	f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "videos": []string{ids["anchor"], ids["next"]}})
-	got := f.recommend(user, profile, ids["anchor"])
+	got := f.recommend(user, ids["anchor"])
 	if len(got) != recommendationLimit || got[0] != ids["next"] {
 		t.Fatalf("recommendations = %v, want successor first and %d results", got, recommendationLimit)
 	}
 	if slices.Contains(got[1:], ids["next"]) {
 		t.Fatalf("duplicate successor: %v", got)
 	}
-	f.save("watch_history", map[string]any{"profile": profile.Id, "video": ids["next"], "watched_at": "2026-11-01 00:00:00.000Z"})
-	got = f.recommend(user, profile, ids["anchor"])
+	f.save("watch_history", map[string]any{"user": user.Id, "video": ids["next"], "watched_at": "2026-11-01 00:00:00.000Z"})
+	got = f.recommend(user, ids["anchor"])
 	if slices.Contains(got, ids["next"]) {
 		t.Fatalf("watched successor recommended: %v", got)
 	}

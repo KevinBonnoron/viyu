@@ -10,42 +10,34 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/subscriptions"
 )
 
-// profileFeed answers GET /api/feed?profile=&collection=: the profile's diversified discovery selection,
-// optionally limited to the subscriptions of one of its collections.
-func (s *Server) profileFeed(e *core.RequestEvent) error {
-	profile, err := s.profileParam(e)
-	if err != nil {
-		return err
-	}
+// accountFeed answers GET /api/feed?collection=: the account's diversified discovery selection, optionally
+// limited to the subscriptions of one of its collections.
+func (s *Server) accountFeed(e *core.RequestEvent) error {
 	collection := strings.TrimSpace(e.Request.URL.Query().Get("collection"))
 	if collection != "" {
-		if err := subscriptions.CheckCollection(s.App, profile.Id, collection); err != nil {
+		if err := subscriptions.CheckCollection(s.App, e.Auth.Id, collection); err != nil {
 			return err
 		}
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
-	videos, err := s.Feed.Feed(ctx, e.Auth.Id, profile.Id, collection)
+	videos, err := s.Feed.Feed(ctx, e.Auth.Id, collection)
 	if err != nil {
 		return err
 	}
 	return s.respond(e, http.StatusOK, videos)
 }
 
-// recommendations answers GET /api/recommendations?profile=&video=: what to watch after a video, the video
-// being named by its record id.
+// recommendations answers GET /api/recommendations?video=: what to watch after a video, the video being
+// named by its record id.
 func (s *Server) recommendations(e *core.RequestEvent) error {
-	profile, err := s.profileParam(e)
-	if err != nil {
-		return err
-	}
 	video := e.Request.URL.Query().Get("video")
 	if video == "" {
 		return apierr.Invalid(`Missing query parameter "video"`)
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
-	videos, err := s.Feed.Recommendations(ctx, e.Auth.Id, profile.Id, video)
+	videos, err := s.Feed.Recommendations(ctx, e.Auth.Id, video)
 	if err != nil {
 		return err
 	}

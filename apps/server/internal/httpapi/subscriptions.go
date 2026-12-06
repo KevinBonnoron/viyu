@@ -8,18 +8,17 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
 )
 
-// createSubscription answers POST /api/subscriptions: the profile subscribes to a stored channel. Waking the
+// createSubscription answers POST /api/subscriptions: the caller subscribes to a stored channel. Waking the
 // analysis of the new channel is the application's business (a hook on the record), not the route's.
 func (s *Server) createSubscription(e *core.RequestEvent) error {
 	var input struct {
-		Profile   string `json:"profile"`
 		ChannelID string `json:"channelId"`
 		Creator   string `json:"creator"`
 	}
 	if err := e.BindBody(&input); err != nil {
 		return apierr.Invalid("Invalid subscription")
 	}
-	subscription, err := s.Subscriptions.Create(e.Auth.Id, input.Profile, input.ChannelID, input.Creator)
+	subscription, err := s.Subscriptions.Create(e.Auth.Id, input.ChannelID, input.Creator)
 	if err != nil {
 		return err
 	}
@@ -30,14 +29,13 @@ func (s *Server) createSubscription(e *core.RequestEvent) error {
 // into one creator.
 func (s *Server) groupSubscriptions(e *core.RequestEvent) error {
 	var input struct {
-		Profile         string   `json:"profile"`
 		SubscriptionIDs []string `json:"subscriptionIds"`
 		Name            string   `json:"name"`
 	}
 	if err := e.BindBody(&input); err != nil {
 		return apierr.Invalid("Invalid subscription group")
 	}
-	members, err := s.Subscriptions.Group(e.Auth.Id, input.Profile, input.SubscriptionIDs, input.Name)
+	members, err := s.Subscriptions.Group(e.Auth.Id, input.SubscriptionIDs, input.Name)
 	if err != nil {
 		return err
 	}
@@ -47,13 +45,12 @@ func (s *Server) groupSubscriptions(e *core.RequestEvent) error {
 // ungroupSubscriptions answers POST /api/subscriptions/ungroup: it separates a creator.
 func (s *Server) ungroupSubscriptions(e *core.RequestEvent) error {
 	var input struct {
-		Profile string `json:"profile"`
 		Creator string `json:"creator"`
 	}
 	if err := e.BindBody(&input); err != nil {
 		return apierr.Invalid("Invalid subscription group")
 	}
-	members, err := s.Subscriptions.Ungroup(e.Auth.Id, input.Profile, input.Creator)
+	members, err := s.Subscriptions.Ungroup(e.Auth.Id, input.Creator)
 	if err != nil {
 		return err
 	}
@@ -64,14 +61,13 @@ func (s *Server) ungroupSubscriptions(e *core.RequestEvent) error {
 // cannot write creators through the records API, so the name goes through here.
 func (s *Server) renameGroup(e *core.RequestEvent) error {
 	var input struct {
-		Profile string `json:"profile"`
 		Creator string `json:"creator"`
 		Name    string `json:"name"`
 	}
 	if err := e.BindBody(&input); err != nil {
 		return apierr.Invalid("Invalid subscription group")
 	}
-	creator, err := s.Subscriptions.RenameGroup(e.Auth.Id, input.Profile, input.Creator, input.Name)
+	creator, err := s.Subscriptions.RenameGroup(e.Auth.Id, input.Creator, input.Name)
 	if err != nil {
 		return err
 	}
@@ -82,34 +78,14 @@ func (s *Server) renameGroup(e *core.RequestEvent) error {
 // answers with it and the members the creator keeps.
 func (s *Server) detachSubscription(e *core.RequestEvent) error {
 	var input struct {
-		Profile      string `json:"profile"`
 		Subscription string `json:"subscription"`
 	}
 	if err := e.BindBody(&input); err != nil {
 		return apierr.Invalid("Invalid subscription")
 	}
-	records, err := s.Subscriptions.Detach(e.Auth.Id, input.Profile, input.Subscription)
+	records, err := s.Subscriptions.Detach(e.Auth.Id, input.Subscription)
 	if err != nil {
 		return err
 	}
 	return s.respond(e, http.StatusOK, records)
-}
-
-// moveSubscriptions answers POST /api/subscriptions/move: it moves (or, with copy, copies) subscriptions from
-// one profile of the account to another.
-func (s *Server) moveSubscriptions(e *core.RequestEvent) error {
-	var input struct {
-		From            string   `json:"from"`
-		To              string   `json:"to"`
-		SubscriptionIDs []string `json:"subscriptionIds"`
-		Copy            bool     `json:"copy"`
-	}
-	if err := e.BindBody(&input); err != nil {
-		return apierr.Invalid("Invalid subscription move")
-	}
-	result, err := s.Subscriptions.Move(e.Auth.Id, input.From, input.To, input.SubscriptionIDs, input.Copy)
-	if err != nil {
-		return err
-	}
-	return s.respond(e, http.StatusOK, result)
 }

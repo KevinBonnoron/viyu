@@ -49,15 +49,13 @@ func (u *Upkeep) schedule(channels []*core.Record) {
 	u.next = u.refresher.scheduleFrom(channels, u.next)
 }
 
-// subscribedChannels returns, once each and in id order, the channels subscribed through a profile whose account uses their platform.
+// subscribedChannels returns, once each and in id order, the channels subscribed by an account that uses their platform.
 func (u *Upkeep) subscribedChannels() ([]*core.Record, error) {
 	var rows []struct {
 		User    string `db:"user"`
 		Channel string `db:"channel"`
 	}
-	err := u.app.DB().NewQuery(`SELECT DISTINCT p.[[user]] AS [[user]], s.[[channel]] AS [[channel]]
-		FROM {{subscriptions}} s JOIN {{profiles}} p ON p.[[id]] = s.[[profile]]`).All(&rows)
-	if err != nil {
+	if err := u.app.DB().Select("user", "channel").Distinct(true).From("subscriptions").All(&rows); err != nil {
 		return nil, err
 	}
 	platformOf := map[string]string{}

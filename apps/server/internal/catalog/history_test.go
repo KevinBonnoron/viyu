@@ -9,25 +9,24 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// The client writes history rows as {profile, video} with the relation to the videos record and nothing
+// The client writes history rows as {user, video} with the relation to the videos record and nothing
 // else: that is the one form a row has, and HistoryVideos resolves it for stats, notifications and exports.
 func TestHistoryVideosResolveRowsThroughTheVideoRelation(t *testing.T) {
 	t.Parallel()
 	s, app, _ := newStore(t)
 	user := testUser(t, app, "history@example.test")
-	profile := testProfile(t, app, user, "Mine")
-	sibling := testProfile(t, app, user, "Sibling")
+	other := testUser(t, app, "history-other@example.test")
 
 	var rows []*core.Record
-	row := func(profile *core.Record, video *core.Record) *core.Record {
-		return testRecord(t, app, "watch_history", map[string]any{"profile": profile.Id, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z", "duration_watched": 60})
+	row := func(owner *core.Record, video *core.Record) *core.Record {
+		return testRecord(t, app, "watch_history", map[string]any{"user": owner.Id, "video": video.Id, "watched_at": "2026-01-01 00:00:00.000Z", "duration_watched": 60})
 	}
 	first := mustFindVideoAfterStore(t, s, listing(alpha, "first"))
 	second := mustFindVideoAfterStore(t, s, listing(solo, "second"))
-	rows = append(rows, row(profile, first), row(profile, second), row(sibling, first))
+	rows = append(rows, row(user, first), row(user, second), row(other, first))
 	// A row whose video is gone has no entry, and a row without a video is skipped.
 	gone := mustFindVideoAfterStore(t, s, listing(alpha, "gone"))
-	rows = append(rows, row(profile, gone))
+	rows = append(rows, row(user, gone))
 	if err := app.Delete(gone); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +55,6 @@ func TestHistoryVideosLoadsMoreRowsThanOneQueryHolds(t *testing.T) {
 	t.Parallel()
 	s, app, _ := newStore(t)
 	user := testUser(t, app, "history-bulk@example.test")
-	profile := testProfile(t, app, user, "Bulk")
 	const count = queryBatch + queryBatch/2
 	batch := make([]platform.Video, count)
 	for i := range batch {
@@ -67,7 +65,7 @@ func TestHistoryVideosLoadsMoreRowsThanOneQueryHolds(t *testing.T) {
 	}
 	rows := make([]*core.Record, 0, count+1)
 	for _, v := range batch {
-		rows = append(rows, testRecord(t, app, "watch_history", map[string]any{"profile": profile.Id, "video": v.RecordID, "watched_at": "2026-01-01 00:00:00.000Z"}))
+		rows = append(rows, testRecord(t, app, "watch_history", map[string]any{"user": user.Id, "video": v.RecordID, "watched_at": "2026-01-01 00:00:00.000Z"}))
 	}
 	// Two rows of one video count once.
 	rows = append(rows, rows[0])
