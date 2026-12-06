@@ -3,7 +3,6 @@ package app
 import (
 	"database/sql"
 	"errors"
-	"net/http"
 	"testing"
 	"time"
 
@@ -25,7 +24,7 @@ func contentFreshChannel(t *testing.T, app core.App, nativeID, name string) {
 // A platform with a catalog sync has the series analysis woken by every subscription, and the analysis
 // synchronizes the channel's catalog. Hold analysis back so only the listing refresh fills the subscription;
 // public discovery answers with no extra videos in this fixture.
-func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
+func TestFeedAnswersFromTheStoreAndTheBackgroundRefreshFillsIt(t *testing.T) {
 	t.Parallel()
 	option, _ := contentDownloader(t, `case "$*" in *ytsearch*|*search_query*) exit 0 ;; esac
 `+contentTwitchDownloader)
@@ -39,10 +38,7 @@ func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
 	if videos := contentDecode[[]platform.Video](t, request(t, handler, feedPath, token)); len(videos) != 0 {
 		t.Fatalf("the feed fetched in the request: %+v", videos)
 	}
-	res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, "")
-	if refreshed := contentDecode[map[string]int](t, res); refreshed["failed"] != 0 {
-		t.Fatalf("refresh: %s", res.Body)
-	}
+	// Reading the feed queued the refresh of the stale channel in the background.
 	var videos []platform.Video
 	waitFor(t, "the refreshed listing in the feed", func() bool {
 		videos = contentDecode[[]platform.Video](t, request(t, handler, feedPath, token))
@@ -65,6 +61,23 @@ func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
 	if recommended := contentDecode[[]platform.Video](t, request(t, handler, "/api/recommendations?video="+videoID, token)); len(recommended) != 0 {
 		t.Fatalf("the only video is the one being watched: %+v", recommended)
 	}
+}
+
+// Nobody asks for the refresh: the upkeep lists the stale channels the accounts follow on its own.
+func TestTheUpkeepRefreshesStaleSubscriptionsWithoutAnyRequest(t *testing.T) {
+	t.Parallel()
+	option, _ := contentDownloader(t, `case "$*" in *ytsearch*|*search_query*) exit 0 ;; esac
+`+contentTwitchDownloader)
+	every := func(o *Options) {
+		o.Jobs.Analysis.Debounce = time.Hour
+		o.Jobs.UpkeepEvery = 20 * time.Millisecond
+	}
+	app, _ := newApp(t, every, option)
+	contentSubscribe(t, app, testUser(t, app, "upkeep-owner@example.test"), "twitch", "channel", "")
+	waitFor(t, "the upkeep to list the stale channel", func() bool {
+		_, err := newStore(app).FindVideo("twitch", "123")
+		return err == nil
+	})
 }
 
 func TestChannelAvatarIsIndependentOfVideoArtworkAndNameChanges(t *testing.T) {

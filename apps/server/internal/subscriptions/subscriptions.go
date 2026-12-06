@@ -155,13 +155,10 @@ func (s *Service) Create(userID, channelRecordID, creatorID string) (*core.Recor
 	if err != nil {
 		return nil, internalError("Failed to subscribe", err)
 	}
-	// Grouping is a convenience: its failure never fails the subscription.
-	if grouped, groupErr := s.AutoGroup(userID); groupErr != nil {
-		logging.Of(s.app).Warn("Failed to group subscriptions automatically", "error", groupErr)
-	} else if grouped > 0 {
-		if fresh, findErr := s.app.FindRecordById(subscriptionsCollection, subscription.Id); findErr == nil {
-			subscription = fresh
-		}
+	// The hook of RegisterHooks may have grouped the subscription once the transaction committed: answer
+	// with the record as it is now.
+	if fresh, findErr := s.app.FindRecordById(subscriptionsCollection, subscription.Id); findErr == nil {
+		subscription = fresh
 	}
 	return subscription, nil
 }
@@ -466,10 +463,12 @@ func PruneCreators(app core.App, userID string) error {
 	return nil
 }
 
-// RegisterHooks keeps the subscriptions consistent when a client writes them through the records API:
-// a new subscription gets its defaults (notifications for everything, nothing seen before its creation),
-// deleting one prunes the creators it leaves with a single member, and an update may file it only in
-// collections of its own account.
+// RegisterHooks keeps the subscriptions consistent however they are written: a new subscription gets its
+// defaults (notifications for everything, nothing seen before its creation) and, once created, the account's
+// obvious cross-platform duplicates are grouped (AutoGroup); so are the accounts subscribed to a channel
+// that was renamed, since a refresh often brings the name another platform's channel already has. Deleting
+// a subscription prunes the creators it leaves with a single member, and an update through the records API
+// may file it only in collections of its own account.
 func RegisterHooks(app core.App) {
 	app.OnRecordCreate(subscriptionsCollection).BindFunc(func(e *core.RecordEvent) error {
 		if e.Record.GetString("notify") == "" {
@@ -477,6 +476,21 @@ func RegisterHooks(app core.App) {
 		}
 		if e.Record.GetDateTime("seen_at").IsZero() {
 			e.Record.Set("seen_at", types.NowDateTime())
+		}
+		return e.Next()
+	})
+	app.OnRecordAfterCreateSuccess(subscriptionsCollection).BindFunc(func(e *core.RecordEvent) error {
+		autoGroupAccounts(e.App, e.Record.GetString("user"))
+		return e.Next()
+	})
+	app.OnRecordAfterUpdateSuccess(channelsCollection).BindFunc(func(e *core.RecordEvent) error {
+		if e.Record.GetString("name") != e.Record.Original().GetString("name") {
+			var users []string
+			err := e.App.DB().Select("user").Distinct(true).From(subscriptionsCollection).Where(dbx.HashExp{"channel": e.Record.Id}).Column(&users)
+			if err != nil {
+				logging.Of(e.App).Warn("Failed to find the accounts subscribed to a renamed channel", "channel", e.Record.Id, "error", err)
+			}
+			autoGroupAccounts(e.App, users...)
 		}
 		return e.Next()
 	})
@@ -508,6 +522,16 @@ func RegisterHooks(app core.App) {
 		}
 		return nil
 	})
+}
+
+// autoGroupAccounts groups the subscriptions of each account. Grouping is a convenience: a failure is only
+// logged and never fails the write that triggered it.
+func autoGroupAccounts(app core.App, userIDs ...string) {
+	for _, userID := range userIDs {
+		if _, err := AutoGroup(app, userID); err != nil {
+			logging.Of(app).Warn("Failed to group subscriptions automatically", "user", userID, "error", err)
+		}
+	}
 }
 
 // recordsByID loads records by id in batches. An id that has no record has no entry.

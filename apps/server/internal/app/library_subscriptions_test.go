@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
-
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
@@ -256,8 +254,8 @@ func TestGroupingAndUngroupingNeverTouchAnotherAccountsSubscriptions(t *testing.
 	owner, other := testUser(t, app, "group-private-owner@example.test"), testUser(t, app, "group-private-other@example.test")
 	ownerToken, otherToken := tokenOf(t, owner), tokenOf(t, other)
 	youtube := libSubscribe(t, app, owner, "youtube", libChannelID("private"), "Private")
-	twitch := libSubscribe(t, app, owner, "twitch", "private", "Private")
-	foreignTwitch := libSubscribe(t, app, other, "twitch", "private", "Private")
+	twitch := libSubscribe(t, app, owner, "twitch", "private", "Elsewhere")
+	foreignTwitch := libSubscribe(t, app, other, "twitch", "private", "Elsewhere")
 	for name, test := range map[string]struct {
 		token string
 		ids   []string
@@ -305,7 +303,7 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 		t.Fatal("the existing subscription was not linked to the new one")
 	}
 
-	// Separating deletes the creator and marks each channel, so neither refreshing nor subscribing merges them again.
+	// Separating deletes the creator and marks each channel, so neither a rename nor subscribing merges them again.
 	members := libOK[[]libSubscriptionJSON](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/ungroup", token, map[string]any{"creator": created.Creator}))
 	if len(members) != 2 {
 		t.Fatalf("the answer lists the separated subscriptions: %+v", members)
@@ -315,9 +313,20 @@ func TestSubscribingMergesTheCreatorWithoutAskingAndSeparatingIsRemembered(t *te
 			t.Fatalf("separated subscription %s kept a creator", id)
 		}
 	}
-	refreshed := libDo(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, nil)
-	if refreshed.Code != http.StatusOK || libCreatorOf(t, app, youtube.Id) != "" || libCreatorOf(t, app, created.ID) != "" {
-		t.Fatalf("a separated creator was merged again by a refresh: status=%d", refreshed.Code)
+	// A rename of one of the channels, as a refresh brings, groups the account's subscriptions again: what the
+	// user separated is left alone.
+	for _, name := range []string{"Flow Creator, renamed", "Flow Creator"} {
+		channel, err := app.FindRecordById("channels", twitch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		channel.Set("name", name)
+		if err := app.Save(channel); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if libCreatorOf(t, app, youtube.Id) != "" || libCreatorOf(t, app, created.ID) != "" {
+		t.Fatal("a separated creator was merged again when its channel was renamed")
 	}
 
 	// The user can still link them by hand.
@@ -345,20 +354,6 @@ func TestUnsubscribingThroughTheRecordsAPIDeletesTheCreatorLeftWithOneSubscripti
 	}
 	if libCreatorOf(t, app, youtube.Id) != "" {
 		t.Fatal("the remaining subscription still points at the deleted creator")
-	}
-}
-
-func TestRefreshingSubscriptionsNeedsAnAccount(t *testing.T) {
-	t.Parallel()
-	listing := newLibListing(t)
-	app, handler := libApp(t, listing.option())
-	token := tokenOf(t, testUser(t, app, "refresh-owner@example.test"))
-	libFail(t, libDo(t, handler, http.MethodPost, "/api/subscriptions/refresh", "", nil), http.StatusUnauthorized, "")
-	if result := libOK[map[string]int](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, nil)); result["refreshed"] != 0 || result["failed"] != 0 {
-		t.Fatalf("no subscriptions, nothing to refresh: %v", result)
-	}
-	if listing.listings() != 0 {
-		t.Fatal("a refresh without subscriptions started the downloader")
 	}
 }
 
@@ -390,60 +385,10 @@ func TestASearchResultNamingASubscribedChannelDoesNotHideItsExpiredListing(t *te
 		t.Fatal("a search listed the channel")
 	}
 
-	if result := libOK[map[string]int](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, nil)); result["refreshed"] != 1 || result["failed"] != 0 {
-		t.Fatalf("the channel card hid the expired listing from the refresh: %v", result)
-	}
-	stored, err = app.FindRecordById("channels", channel.Id)
-	if err != nil || !catalog.MetadataFresh(stored, time.Now()) {
-		t.Fatalf("a real listing must renew the channel: %v %v", stored, err)
-	}
-}
-
-func TestRefreshingSubscriptionsOnlyListsStaleChannelsAndToleratesFailures(t *testing.T) {
-	t.Parallel()
-	listing := newLibListing(t)
-	listing.mode(t, "fail")
-	app, handler := libApp(t, listing.option())
-	owner := testUser(t, app, "refresh-stale@example.test")
-	token := tokenOf(t, owner)
-	refresh := func() map[string]int {
-		return libOK[map[string]int](t, libDo(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, nil))
-	}
-
-	// A fresh channel, with a fresh video, is served from the cache: nothing is attempted.
-	freshID := libChannelID("fresh")
-	storedVideo(t, app, platform.Video{ID: "keptvideo01", Platform: "youtube", Title: "Kept", ChannelID: freshID, ChannelName: "Fresh", Published: "2026-06-01"})
-	fresh := libSubscribe(t, app, owner, "youtube", freshID, "Fresh")
-	channel := libChannelOf(t, app, fresh)
-	libFresh(t, app, channel)
-	if result := refresh(); result["refreshed"] != 0 || result["failed"] != 0 || listing.listings() != 0 {
-		t.Fatalf("fresh cache: %v (%d listings)", result, listing.listings())
-	}
-
-	// An expired channel whose listing fails is counted as failed, not answered as a server error.
-	libExpire(t, app, channel)
-	if result := refresh(); result["refreshed"] != 0 || result["failed"] != 1 || listing.listings() != 1 {
-		t.Fatalf("failed refresh: %v (%d listings)", result, listing.listings())
-	}
-
-	// With a working downloader every stale channel is listed and its videos are cached.
-	listing.mode(t, "")
-	libSubscribe(t, app, owner, "youtube", libChannelID("second"), "Second")
-	if result := refresh(); result["refreshed"] != 2 || result["failed"] != 0 {
-		t.Fatalf("refresh: %v", result)
-	}
-	for _, id := range []string{freshID, libChannelID("second")} {
-		stored, err := newStore(app).FindChannel("youtube", id)
-		if err != nil || !catalog.MetadataFresh(stored, time.Now()) {
-			t.Fatalf("the listing of %s was not cached: %v", id, err)
-		}
-		if n, err := app.CountRecords("videos", dbx.HashExp{"channel": stored.Id}); err != nil || n == 0 {
-			t.Fatalf("the videos of %s were not cached: %d %v", id, n, err)
-		}
-	}
-	// Their listing is current now: a second refresh has nothing to do.
-	before := listing.listings()
-	if result := refresh(); result["refreshed"] != 0 || result["failed"] != 0 || listing.listings() != before {
-		t.Fatalf("a current listing was listed again: %v", result)
-	}
+	// Reading the feed queues the refresh of the listing that is still expired: the channel card did not hide it.
+	libFeedOf(t, handler, token)
+	waitFor(t, "a real listing to renew the channel", func() bool {
+		stored, err := app.FindRecordById("channels", channel.Id)
+		return err == nil && catalog.MetadataFresh(stored, time.Now())
+	})
 }

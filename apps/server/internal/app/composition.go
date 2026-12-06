@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"path/filepath"
 	"strings"
@@ -37,6 +38,8 @@ type JobOptions struct {
 	Refresher    jobs.RefresherOptions
 	Catalogs     jobs.CatalogOptions
 	Analysis     jobs.AnalysisOptions
+	// UpkeepEvery is the pause between two passes of the subscriptions' upkeep (default upkeepEvery).
+	UpkeepEvery time.Duration
 }
 
 // janitorEvery is how often the in-memory caches drop what expired.
@@ -45,6 +48,13 @@ const janitorEvery = time.Minute
 // analysisEvery is how often the analysis looks at every subscribed channel again, which is what finds the
 // catalogs that came due: no read of the series wakes them any more.
 const analysisEvery = time.Hour
+
+// upkeepEvery is how often the subscribed channels are looked at again. A cached listing counts as stale
+// after a day (catalog.MetadataFresh, catalog.VideoFresh): a pass every hour brings a channel back within
+// that hour of going stale, while a pass that finds nothing due costs a few queries. It is longer than the
+// refresher's retry delay (10 minutes), so a channel whose refresh failed is tried again at the next pass
+// rather than on every one, and a burst the refresh queue could not hold is picked up an hour later at most.
+const upkeepEvery = time.Hour
 
 // running is what a started application holds on to.
 type running struct {
@@ -162,6 +172,12 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	})
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, analysisEvery, analysis.WakeAll)
+	})
+	upkeep := jobs.NewUpkeep(app, accountSources, refresher, liveService)
+	group.Go(func(ctx context.Context) {
+		// A pass at start too: what went stale while the server was down is not left to wait for the first tick.
+		upkeep.Run(ctx)
+		janitor(ctx, cmp.Or(opts.Jobs.UpkeepEvery, upkeepEvery), func() { upkeep.Run(ctx) })
 	})
 	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
 	return nil

@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -122,6 +123,35 @@ func (d ytEntry) thumbnails() []string {
 		appendUnique(thumbnail.URL)
 	}
 	return filterArtworkThumbnails(result)
+}
+
+// customThumbnail tells the pictures YouTube cuts for one live stream (hq720_custom_2.jpg…). Their address is
+// signed and expires, after which the host answers something a browser refuses to show as an image.
+func customThumbnail(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Host != "ytimg.com" && !strings.HasSuffix(u.Host, ".ytimg.com")) {
+		return false
+	}
+	return (strings.HasPrefix(u.Path, "/vi/") || strings.HasPrefix(u.Path, "/vi_webp/")) && strings.Contains(path.Base(u.Path), "_custom")
+}
+
+// CleanThumbnails drops the signed custom pictures of a live stream and ends the list with the video's
+// hqdefault picture, which every video has for good (4:3 with bars, which a 16:9 card crops away).
+func (*Platform) CleanThumbnails(videoID string, thumbnails []string) []string {
+	fallback := ""
+	if videoIDPattern.MatchString(videoID) {
+		fallback = "https://i.ytimg.com/vi/" + videoID + "/hqdefault.jpg"
+	}
+	cleaned := make([]string, 0, len(thumbnails)+1)
+	for _, raw := range thumbnails {
+		if raw != "" && raw != fallback && !customThumbnail(raw) && !slices.Contains(cleaned, raw) {
+			cleaned = append(cleaned, raw)
+		}
+	}
+	if fallback != "" {
+		cleaned = append(cleaned, fallback)
+	}
+	return cleaned
 }
 
 // notAvatar tells whether a listed image is a banner or a non-square picture, never a channel avatar.

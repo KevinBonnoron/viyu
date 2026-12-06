@@ -17,7 +17,6 @@ func (s *Server) registerLibrary(api Routes) {
 	api.POST("/api/subscriptions/ungroup", s.ungroupSubscriptions)
 	api.POST("/api/subscriptions/rename-group", s.renameGroup)
 	api.POST("/api/subscriptions/detach", s.detachSubscription)
-	api.POST("/api/subscriptions/refresh", s.refreshSubscriptions)
 
 	api.GET("/api/notifications", s.notifications)
 	api.POST("/api/notifications/seen", s.markNotificationsSeen)

@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -189,6 +190,18 @@ func (*Platform) TrustedMediaHost(host string) bool {
 // EnrichListing does nothing: the listing is completed while it is built, from the same GraphQL request
 // that supplies the channel profile.
 func (*Platform) EnrichListing(context.Context, string, []platform.Video) {}
+
+// CleanThumbnails drops Twitch's processing placeholder, which a VOD shows until its first frames exist: it
+// would stay stored (and on every card) long after the real preview replaced it.
+func (*Platform) CleanThumbnails(_ string, thumbnails []string) []string {
+	cleaned := make([]string, 0, len(thumbnails))
+	for _, raw := range thumbnails {
+		if raw != "" && !strings.Contains(raw, processingThumbnail) && !slices.Contains(cleaned, raw) {
+			cleaned = append(cleaned, raw)
+		}
+	}
+	return cleaned
+}
 
 func (*Platform) LiveThumbnail(stream platform.LiveStream) string {
 	return "https://static-cdn.jtvnw.net/previews-ttv/live_user_" + strings.ToLower(stream.VideoID) + "-640x360.jpg"

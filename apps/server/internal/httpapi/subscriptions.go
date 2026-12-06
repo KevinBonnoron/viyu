@@ -6,7 +6,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/logging"
 )
 
 // createSubscription answers POST /api/subscriptions: the caller subscribes to a stored channel. Waking the
@@ -89,40 +88,4 @@ func (s *Server) detachSubscription(e *core.RequestEvent) error {
 		return err
 	}
 	return s.respond(e, http.StatusOK, records)
-}
-
-// refreshSubscriptions answers POST /api/subscriptions/refresh: it refreshes the listings of the caller's
-// expired channels. The videos themselves are read through the records API, so the page shows the
-// cached rows at once and reloads when this reports that something changed.
-func (s *Server) refreshSubscriptions(e *core.RequestEvent) error {
-	// Creators found on two platforms are merged before the (slow) refresh, then again once it has brought
-	// fresher channel names.
-	s.autoGroup(e.Auth.Id)
-	channels, err := s.Subscriptions.Subscribed(e.Auth.Id)
-	if err != nil {
-		return err
-	}
-	if channels, err = s.Sources.KeepEnabled(e.Auth.Id, channels); err != nil {
-		return err
-	}
-	ctx, done := s.requestContext(e)
-	defer done()
-	refreshed, failed, err := s.Refresher.Refresh(ctx, channels)
-	if err != nil {
-		return err
-	}
-	if refreshed > 0 {
-		s.autoGroup(e.Auth.Id)
-	}
-	// A stream that ended since the last visit must not keep its live badge.
-	s.Live.Reconcile(ctx, channels)
-	return s.respond(e, http.StatusOK, map[string]int{"refreshed": refreshed, "failed": failed})
-}
-
-// autoGroup merges an account's obvious cross-platform duplicates. A failure is only logged: grouping is a
-// convenience.
-func (s *Server) autoGroup(userID string) {
-	if _, err := s.Subscriptions.AutoGroup(userID); err != nil {
-		logging.Of(s.App).Warn("Failed to group subscriptions automatically", "error", err)
-	}
 }

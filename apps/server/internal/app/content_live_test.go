@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
@@ -198,13 +199,13 @@ func TestTheLiveRouteEndsTheStreamsOfAChannelThatIsNotLive(t *testing.T) {
 	}
 }
 
-func TestRefreshingSubscriptionsClearsStreamsThatEndedSinceTheLastVisit(t *testing.T) {
+func TestTheUpkeepClearsStreamsThatEndedWithoutAnyRequest(t *testing.T) {
 	t.Parallel()
 	twitch, _ := contentTwitchServer(t, contentTwitchLive(map[string]bool{"gone": false}, nil))
-	app, handler := newApp(t, twitch)
-	user, token := viewerOf(t, handler)
+	app, handler := newApp(t, twitch, func(o *Options) { o.Jobs.UpkeepEvery = 20 * time.Millisecond })
+	user, _ := viewerOf(t, handler)
 	_, channelID := contentSubscribe(t, app, user, "twitch", "gone", "Gone")
-	// A fresh channel listing: the refresh itself needs no network.
+	// A fresh channel listing: the upkeep itself needs no network to refresh it.
 	channel, err := app.FindRecordById("channels", channelID)
 	if err != nil {
 		t.Fatal(err)
@@ -215,12 +216,10 @@ func TestRefreshingSubscriptionsClearsStreamsThatEndedSinceTheLastVisit(t *testi
 	}
 	contentLiveVideo(t, app, "twitch", "gone", "gone", false)
 
-	if res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh", token, ""); res.Code != http.StatusOK {
-		t.Fatalf("refresh: %d %s", res.Code, res.Body)
-	}
-	if _, err := newStore(app).FindVideo("twitch", "gone"); err == nil {
-		t.Fatal("the refresh left the record of a finished stream")
-	}
+	waitFor(t, "the upkeep to clear the record of the finished stream", func() bool {
+		_, err := newStore(app).FindVideo("twitch", "gone")
+		return err != nil
+	})
 }
 
 // contentLiveStream is one entry of the subscriptions' live list.
