@@ -25,7 +25,7 @@ Viyu plays videos in its own player, streamed through your Viyu server.
   for direct seeking.
 - **Preview**: on a desktop with a hover-capable pointer, hovering the timeline shows a small preview frame when the platform
   provides one. Mobile and touch interfaces do not show hover previews or tooltips.
-- **Resume**: Viyu saves your position per profile and resumes from it, also after a reload. Videos you watched at least 90 %
+- **Resume**: Viyu saves your position in your account and resumes from it, also after a reload. Videos you watched at least 90 %
   of show a **Watched** badge.
 - **Fullscreen**: the player fills the screen without rounded corners or page margins, and the video's proportions are
   preserved. On a phone, the fullscreen button turns the screen to landscape (a vertical video stays upright) and leaving
@@ -94,5 +94,5 @@ instead of shrinking the recommendations.
 
 Cards show the title and channel, a compact view count (exact on hover), a relative publication date (full date on hover) and
 the platform logo. Titles are the original ones by default; Settings → Playback has the **Original titles** switch. The card
-menu offers **Mark as watched/unwatched** (Viyu profile only, YouTube history is untouched), **Not interested**, **Copy
+menu offers **Mark as watched/unwatched** (Viyu account only, YouTube history is untouched), **Not interested**, **Copy
 original link** and **Remove from history** where relevant.

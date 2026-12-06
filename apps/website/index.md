@@ -15,7 +15,8 @@ from an empty data directory.
 - **Watch live streams** with a LIVE badge, a jump-to-live button and the Twitch chat next to the video.
 - **Search** the platforms you enabled, or paste a video link.
 - **Binge series**: Viyu groups episodes of a YouTube or Twitch channel into series and plays the next one for you.
-- **Keep profiles** under one account, each with its own subscriptions, history and likes, and sort channels into collections.
+- **Keep your own space** with an account for each person: subscriptions, history, likes and collections that sort channels
+  by theme stay yours.
 - **Stay informed** with notifications of new videos and statistics about what you watch.
 - **Connect a YouTube or Twitch session** (optional) for personalised feeds. Read [Privacy and security](/guide/privacy)
   first.
@@ -39,7 +40,7 @@ On the desktop or Android app, enter the address of your server on first launch 
 | [Sources](/guide/sources)                | YouTube, Twitch and PeerTube, turning sources on or off, connecting an account.    |
 | [Watching](/guide/watching)              | The player, live streams, chat, comments and playback preferences.                 |
 | [Library](/guide/library)                | Feed, search, subscriptions, series, history, likes, notifications and statistics. |
-| [Settings and accounts](/guide/settings) | Profiles, appearance, language, export/import and administration.                  |
+| [Settings and accounts](/guide/settings) | Accounts, appearance, language, export/import and administration.                  |
 | [Privacy and security](/guide/privacy)   | What is stored, who can see it and which third parties are contacted.              |
 | [Running a server](/guide/self-hosting)  | Installing, operating and backing up a Viyu server.                                |
 
