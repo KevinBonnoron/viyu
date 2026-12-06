@@ -27,6 +27,8 @@ var (
 	pairedSeries   = regexp.MustCompile(`(?:^|\s)[-–—]\s*(.+?)\s*[-–—]\s*(?:\[[^\]]*\]\s*)*$`)
 	titleSeparator = regexp.MustCompile(`\s+[-–—•]\s+`)
 	trailingNote   = regexp.MustCompile(`\s*\[[^\]]*\]\s*$`)
+	closedGroup    = regexp.MustCompile(`[(\[][^()\[\]]*[)\]]`)
+	trailingGroup  = regexp.MustCompile(`[(\[]([^()\[\]]*)[)\]]\s*$`)
 	seasonCompact  = regexp.MustCompile(`(?i)(?:^|[\s|:–—(\[-])s([0-9]{1,2})[\s._-]*(?:episode|épisode|ep|ép|e)[\s._-]*([0-9]{1,3})\b`)
 	seasonWords    = regexp.MustCompile(`(?i)(?:^|[\s|:–—-])(?:season|saison)\s*([0-9]{1,2})[\s.,:|–—-]*(?:episode|épisode|epis|épis|ep|ép)[\s.:-]*([0-9]{1,3})\b`)
 	episodeMarker  = regexp.MustCompile(`(?i)(?:^|[\s|:–—(\[-])(?:episode|épisode|epis|épis|ep|ép|n[°º])[\s.:-]*(?:n[°ºo]\s*)?([0-9]{1,3}(?:\.[0-9]+)?)\b`)
@@ -77,7 +79,7 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 		candidate, explicit = match[1], true
 	} else if parts := splitPipes(title); len(parts) > 1 {
 		candidate, explicit = p.pipeLabel(parts), true
-	} else if parts := titleSeparator.Split(title, -1); len(parts) > 1 {
+	} else if parts := splitTitle(title); len(parts) > 1 {
 		// A numbered suffix after a spaced dash or bullet is an explicit series label when a name stands
 		// before its marker ("Show - Series #12", "Episode title • Series (Partie 3)"); a marker alone
 		// ("Show - Episode 12") leaves the series in the text before the separator, which the whole
@@ -87,6 +89,8 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 		if rest, number, _ := p.Number(suffix); number != nil && trimName(rest) != "" {
 			candidate, explicit = suffix, true
 		}
+	} else if label, ok := p.groupLabel(title); ok {
+		candidate, explicit = label, true
 	}
 	if explicit && onlyTags(candidate) {
 		return Parsed{}, false
@@ -116,6 +120,43 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 		return Parsed{}, false
 	}
 	return Parsed{Name: name, Episode: episode, Season: season}, true
+}
+
+// groupLabel takes a trailing group holding a spaced dash or bullet and a numbered name as the whole label:
+// "Episode title (Let's play Game - BONUS #1)". The dash is part of the name.
+func (p *Parser) groupLabel(title string) (string, bool) {
+	group := trailingGroup.FindStringSubmatch(stripNotes(title))
+	if group == nil || !titleSeparator.MatchString(group[1]) {
+		return "", false
+	}
+	label := strings.TrimSpace(group[1])
+	if rest, number, _ := p.Number(label); number == nil || trimName(rest) == "" {
+		return "", false
+	}
+	return label, true
+}
+
+// splitTitle ignores the spaced dashes and bullets inside a parenthesised or bracketed group: they belong to
+// its text ("(Let's play Game - BONUS #1)").
+func splitTitle(title string) []string {
+	groups := closedGroup.FindAllStringIndex(title, -1)
+	var parts []string
+	start := 0
+	for _, sep := range titleSeparator.FindAllStringIndex(title, -1) {
+		inside := false
+		for _, group := range groups {
+			if sep[0] > group[0] && sep[1] < group[1] {
+				inside = true
+				break
+			}
+		}
+		if inside {
+			continue
+		}
+		parts = append(parts, title[start:sep[0]])
+		start = sep[1]
+	}
+	return append(parts, title[start:])
 }
 
 // pipeLabel picks the segment of a pipe-separated title that names the series. A segment that carries

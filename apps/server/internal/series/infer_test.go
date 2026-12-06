@@ -240,6 +240,25 @@ func TestInferSeriesNamedAfterABulletBeforeAPartNumber(t *testing.T) {
 	}
 }
 
+func TestInferKeepsTheWholeParenthesisedSeriesName(t *testing.T) {
+	t.Parallel()
+	const name = "Let's play découverte XENOBLADE CHRONICLES - BONUS"
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "3", Title: "La FIN PARFAITE pour un JEU D'EXCEPTION ! (Let's play découverte XENOBLADE CHRONICLES - BONUS #3)", Published: "2026-03-03"},
+		platform.Video{ID: "1", Title: "Un chapitre additionnel PROMETTEUR ! (Let's play découverte XENOBLADE CHRONICLES - BONUS #1)", Published: "2026-03-01"},
+		platform.Video{ID: "2", Title: "La MEILLEURE SIDE QUEST de tout le jeu ?! (Let's play découverte XENOBLADE CHRONICLES - BONUS #2)", Published: "2026-03-02"},
+	)...)
+	if len(list) != 1 || list[0].Title != name || !reflect.DeepEqual(ids(list[0]), []string{"1", "2", "3"}) {
+		t.Fatalf("series=%+v", list)
+	}
+	for _, item := range list[0].Items {
+		want := map[string]float64{"1": 1, "2": 2, "3": 3}[item.Video.ID]
+		if item.Episode == nil || *item.Episode != want {
+			t.Fatalf("episode of %s = %v want %v", item.Video.ID, item.Episode, want)
+		}
+	}
+}
+
 func archipelagoVideos(extra ...platform.Video) []platform.Video {
 	videos := []platform.Video{
 		{ID: "5", Title: "ON FINIT ? • Archipelago Satisfactory (Partie 5)", Published: "2026-05-05"},
