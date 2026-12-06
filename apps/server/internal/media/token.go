@@ -16,13 +16,19 @@ const maxResourceTokenSize = 32 * 1024
 
 var errResourceTokenTooLarge = errors.New("resource token too large")
 
+// Scope binds a token to the viewer, connection revision and video it was issued for. ParentSemantic names the
+// variant the resource was listed in, when that variant is identified by its attributes alone (it is then found
+// again in a fresh master).
 type resourceToken struct {
-	URL        string `json:"u"`
-	Parent     string `json:"p,omitempty"`
-	Semantic   string `json:"s,omitempty"`
-	Generation uint64 `json:"g"`
+	URL            string `json:"u"`
+	Parent         string `json:"p,omitempty"`
+	ParentSemantic string `json:"ps,omitempty"`
+	Semantic       string `json:"s,omitempty"`
+	Scope          string `json:"k,omitempty"`
+	Generation     uint64 `json:"g"`
 }
 
+// The key of resourceTokens lives and dies with the process: tokens do not survive a restart.
 type resourceTokens struct {
 	once sync.Once
 	aead cipher.AEAD
@@ -52,7 +58,7 @@ func (t *resourceTokens) seal(value resourceToken) (string, error) {
 	if value.Generation == 0 || !validResourceTokenURL(value.URL) {
 		return "", errors.New("invalid resource token payload")
 	}
-	if len(value.URL)+len(value.Parent)+len(value.Semantic) > maxResourceTokenSize {
+	if len(value.URL)+len(value.Parent)+len(value.ParentSemantic)+len(value.Semantic)+len(value.Scope) > maxResourceTokenSize {
 		return "", errResourceTokenTooLarge
 	}
 	payload, err := json.Marshal(value)
@@ -94,6 +100,14 @@ func (t *resourceTokens) open(id string) (resourceToken, bool) {
 	ciphertext := sealed[t.aead.NonceSize():]
 	payload, err := t.aead.Open(ciphertext[:0], nonce, ciphertext, nil)
 	if err != nil || json.Unmarshal(payload, &value) != nil || value.Generation == 0 || !validResourceTokenURL(value.URL) {
+		return resourceToken{}, false
+	}
+	return value, true
+}
+
+func (t *resourceTokens) openIn(scope, id string) (resourceToken, bool) {
+	value, ok := t.open(id)
+	if !ok || value.Scope != scope {
 		return resourceToken{}, false
 	}
 	return value, true

@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
+
+// nativeVODID finds the native id as a token of its own: random record ids and resource tokens may contain the digits.
+var nativeVODID = regexp.MustCompile(`(^|[^0-9A-Za-z])v?123([^0-9A-Za-z]|$)`)
 
 // streamTwitchDownloader is a yt-dlp that knows one public VOD (123, played from manifestURL), one
 // subscriber-only VOD (999) and one channel.
@@ -75,7 +79,7 @@ func TestTwitchPublicVideoChannelAndPlaybackRoutes(t *testing.T) {
 	}
 	streamHardened(t, "Twitch master", master)
 	resources := streamResources(master.Body.String())
-	if len(resources) != 1 || !strings.HasPrefix(resources[0], "/api/stream/"+vod+"/resource/") || !strings.Contains(resources[0], "platform=twitch") || strings.Contains(master.Body.String(), "123") {
+	if len(resources) != 1 || !strings.HasPrefix(resources[0], "/api/stream/"+vod+"/resource/") || !strings.Contains(resources[0], "platform=twitch") || nativeVODID.MatchString(master.Body.String()) {
 		t.Fatalf("Twitch HLS resource lost its platform or named the native id: %v", resources)
 	}
 	if variant := request(t, handler, resources[0], ""); variant.Code != http.StatusOK || !strings.Contains(variant.Body.String(), "#EXTINF:6,") {

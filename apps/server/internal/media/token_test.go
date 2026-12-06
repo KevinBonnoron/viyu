@@ -38,6 +38,22 @@ func TestResourceTokensRoundTripAndScope(t *testing.T) {
 	}
 }
 
+func TestResourceTokensOpenOnlyInTheirScope(t *testing.T) {
+	var tokens resourceTokens
+	id, err := tokens.seal(resourceToken{URL: "https://example.com/a", Scope: "alice", Generation: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tokens.openIn("alice", id); !ok {
+		t.Fatal("the scope it was issued for refused the token")
+	}
+	for _, scope := range []string{"bob", ""} {
+		if _, ok := tokens.openIn(scope, id); ok {
+			t.Fatalf("scope %q accepted the token", scope)
+		}
+	}
+}
+
 func TestResourceTokensRejectInvalid(t *testing.T) {
 	var tokens resourceTokens
 	id, err := tokens.seal(resourceToken{URL: "https://example.com/a", Generation: 1})
