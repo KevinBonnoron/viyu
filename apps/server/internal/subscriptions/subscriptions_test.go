@@ -92,16 +92,6 @@ func TestCreateRefusesWhatTheAccountMayNotSubscribeTo(t *testing.T) {
 	profile := f.profile(t, owner, "Mine")
 	otherProfile := f.profile(t, other, "Theirs")
 	public := f.channel(t, alpha, "public", "Public")
-	private := f.channel(t, alpha, "private", "Private")
-	private.Set("owners", []string{other.Id})
-	if err := f.app.Save(private); err != nil {
-		t.Fatal(err)
-	}
-	shared := f.channel(t, alpha, "shared", "Shared")
-	shared.Set("owners", []string{other.Id, owner.Id})
-	if err := f.app.Save(shared); err != nil {
-		t.Fatal(err)
-	}
 	rogue := f.channel(t, strict, "rogue", "Rogue")
 	valid := f.channel(t, strict, "ok-fine", "Fine")
 
@@ -114,7 +104,6 @@ func TestCreateRefusesWhatTheAccountMayNotSubscribeTo(t *testing.T) {
 		"unknown profile":                 {owner.Id, "missing", public.Id, http.StatusNotFound, apierr.CodeNotFound},
 		"unknown channel":                 {owner.Id, profile.Id, "missing", http.StatusBadRequest, apierr.CodeInvalidRequest},
 		"no channel":                      {owner.Id, profile.Id, "", http.StatusBadRequest, apierr.CodeInvalidRequest},
-		"private to another":              {owner.Id, profile.Id, private.Id, http.StatusBadRequest, apierr.CodeInvalidRequest},
 		"identifier the platform refuses": {owner.Id, profile.Id, rogue.Id, http.StatusBadRequest, apierr.CodeInvalidRequest},
 	} {
 		if _, err := f.service.Create(test.user, test.profile, test.channel, ""); err == nil {
@@ -131,7 +120,7 @@ func TestCreateRefusesWhatTheAccountMayNotSubscribeTo(t *testing.T) {
 	if n := f.count(t, subscriptionsCollection); n != 0 {
 		t.Fatalf("refused requests created %d subscriptions", n)
 	}
-	for name, channel := range map[string]string{"public": public.Id, "shared with the account": shared.Id, "valid on a strict platform": valid.Id, "padded id": " " + public.Id + " "} {
+	for name, channel := range map[string]string{"public": public.Id, "valid on a strict platform": valid.Id, "padded id": " " + public.Id + " "} {
 		if _, err := f.service.Create(owner.Id, profile.Id, channel, ""); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

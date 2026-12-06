@@ -256,19 +256,6 @@ func TestChatVODAddressingAuthorizationAndActivation(t *testing.T) {
 		}
 	}
 
-	// A VOD another account stored privately is not there for anybody else.
-	owner := testUser(t, app, "vod-owner@example.test")
-	secret := platform.Video{ID: "777", Platform: "twitch", ChannelID: "private", ChannelName: "Private", Title: "Private"}
-	if err := newStore(app).StoreVideo(&secret, owner.Id); err != nil {
-		t.Fatal(err)
-	}
-	if code, _, raw := vodReplay(t, handler, "/api/chat/vod/"+secret.RecordID+"?offset=1", ""); code != http.StatusNotFound {
-		t.Fatalf("a private VOD was replayed to another account: %d %s", code, raw)
-	}
-	if code, _, raw := vodReplay(t, handler, "/api/chat/vod/"+secret.RecordID+"?offset=1", tokenOf(t, owner)); code != http.StatusOK {
-		t.Fatalf("the owner cannot replay its VOD: %d %s", code, raw)
-	}
-
 	if res := anonymousRequest(t, handler, vod+"?offset=1"); res.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous replay: %d %s", res.Code, res.Body)
 	}

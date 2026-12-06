@@ -42,7 +42,7 @@ func (a *Analysis) fetchMetadata(ctx context.Context, _ workKey, listed platform
 	if video.ID != listed.ID || video.Platform != listed.Platform || video.Source != "" || canonicalChannel(p, video.ChannelID) != canonicalChannel(p, listed.ChannelID) {
 		return struct{}{}, errOwnerMismatch
 	}
-	if err := a.store.StoreVideo(&video, ""); err != nil {
+	if err := a.store.StoreVideo(&video); err != nil {
 		return struct{}{}, err
 	}
 	record, err := a.store.FindVideo(video.Platform, video.ID)

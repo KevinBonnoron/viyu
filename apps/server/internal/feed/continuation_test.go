@@ -44,58 +44,40 @@ func continuationID(t *testing.T, f *fixture, userID, anchorID string) string {
 	return got.RecordID
 }
 
-func TestSeriesContinuationCanonicalAndCuratedOrder(t *testing.T) {
-	for _, curated := range []bool{false, true} {
-		t.Run(map[bool]string{false: "inferred", true: "curated"}[curated], func(t *testing.T) {
-			f := newFixture(t)
-			enableSeriesFixture(f)
-			user := f.user("continuation@example.test")
-			ids := f.put(video{id: "1", channel: "channel"}, video{id: "2", channel: "channel"}, video{id: "3", channel: "channel"}, video{id: "4", channel: "channel"})
-			setContinuationTitles(f, ids)
-			channel := f.channel(alpha, "channel", time.Hour)
-			f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "curated": curated, "videos": []string{ids["1"], ids["3"], ids["2"]}})
-			want := ids["2"]
-			if curated {
-				want = ids["3"]
-			}
-			if got := continuationID(t, f, user.Id, ids["1"]); got != want {
-				t.Fatalf("successor = %q, want %q", got, want)
-			}
-			last := ids["3"]
-			if curated {
-				last = ids["2"]
-			}
-			if got := continuationID(t, f, user.Id, last); got != "" {
-				t.Fatalf("last episode successor = %q", got)
-			}
-			if got := continuationID(t, f, user.Id, ids["4"]); got != "" {
-				t.Fatalf("unrelated video successor = %q", got)
-			}
-		})
+func TestSeriesContinuationFollowsTheNumbersInTheTitles(t *testing.T) {
+	f := newFixture(t)
+	enableSeriesFixture(f)
+	user := f.user("continuation@example.test")
+	ids := f.put(video{id: "1", channel: "channel"}, video{id: "2", channel: "channel"}, video{id: "3", channel: "channel"}, video{id: "4", channel: "channel"})
+	setContinuationTitles(f, ids)
+	channel := f.channel(alpha, "channel", time.Hour)
+	f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "videos": []string{ids["1"], ids["3"], ids["2"]}})
+	if got := continuationID(t, f, user.Id, ids["1"]); got != ids["2"] {
+		t.Fatalf("successor = %q, want %q", got, ids["2"])
+	}
+	if got := continuationID(t, f, user.Id, ids["3"]); got != "" {
+		t.Fatalf("last episode successor = %q", got)
+	}
+	if got := continuationID(t, f, user.Id, ids["4"]); got != "" {
+		t.Fatalf("unrelated video successor = %q", got)
 	}
 }
 
-func TestSeriesContinuationVisibilityAndPlatform(t *testing.T) {
+func TestSeriesContinuationPlatform(t *testing.T) {
 	f := newFixture(t)
 	enableSeriesFixture(f)
-	owner := f.user("continuation-owner@example.test")
-	other := f.user("continuation-other@example.test")
-	ids := f.put(video{id: "1", channel: "channel", platform: beta}, video{id: "2", channel: "channel", platform: beta, owner: owner.Id}, video{id: "3", channel: "channel", platform: beta})
+	user := f.user("continuation-platform@example.test")
+	ids := f.put(video{id: "1", channel: "channel", platform: beta}, video{id: "2", channel: "channel", platform: beta})
+	setContinuationTitles(f, ids)
 	channel := f.channel(beta, "channel", time.Hour)
-	f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "curated": true, "videos": []string{ids["1"], ids["2"], ids["3"]}})
-	if got := continuationID(t, f, other.Id, ids["1"]); got != "" {
-		t.Fatalf("private successor exposed or skipped: %q", got)
+	f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "videos": []string{ids["1"], ids["2"]}})
+	if got := continuationID(t, f, user.Id, ids["1"]); got != ids["2"] {
+		t.Fatalf("successor = %q, want %q", got, ids["2"])
 	}
-	if got := continuationID(t, f, other.Id, ids["2"]); got != "" {
-		t.Fatalf("private anchor exposed successor: %q", got)
-	}
-	if got := continuationID(t, f, owner.Id, ids["1"]); got != ids["2"] {
-		t.Fatalf("owner successor = %q, want %q", got, ids["2"])
-	}
-	if err := f.accounts.SetEnabled(owner.Id, beta, false); err != nil {
+	if err := f.accounts.SetEnabled(user.Id, beta, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := continuationID(t, f, owner.Id, ids["1"]); got != "" {
+	if got := continuationID(t, f, user.Id, ids["1"]); got != "" {
 		t.Fatalf("disabled platform successor = %q", got)
 	}
 }
@@ -105,9 +87,10 @@ func TestSeriesContinuationMultipleMemberships(t *testing.T) {
 	enableSeriesFixture(f)
 	user := f.user("continuation-multiple@example.test")
 	ids := f.put(video{id: "1", channel: "channel"}, video{id: "2", channel: "channel"}, video{id: "3", channel: "channel"})
+	setContinuationTitles(f, ids)
 	channel := f.channel(alpha, "channel", time.Hour)
-	f.save("series", map[string]any{"channel": channel.Id, "name": "Z series", "curated": true, "videos": []string{ids["1"], ids["3"]}})
-	f.save("series", map[string]any{"channel": channel.Id, "name": "A series", "curated": true, "videos": []string{ids["1"], ids["2"]}})
+	f.save("series", map[string]any{"channel": channel.Id, "name": "Z series", "videos": []string{ids["1"], ids["3"]}})
+	f.save("series", map[string]any{"channel": channel.Id, "name": "A series", "videos": []string{ids["1"], ids["2"]}})
 	if got := continuationID(t, f, user.Id, ids["1"]); got != ids["2"] {
 		t.Fatalf("successor = %q, want first named series' %q", got, ids["2"])
 	}
@@ -128,7 +111,7 @@ func TestRecommendationsPinsEligibleContinuationBeyondCandidateLimit(t *testing.
 		f.put(video{id: fmt.Sprintf("new-%03d", i), channel: "channel", published: "2017-06-01"})
 	}
 	channel := f.channel(alpha, "channel", time.Hour)
-	f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "curated": true, "videos": []string{ids["anchor"], ids["next"]}})
+	f.save("series", map[string]any{"channel": channel.Id, "name": "Adventure", "videos": []string{ids["anchor"], ids["next"]}})
 	got := f.recommend(user, profile, ids["anchor"])
 	if len(got) != recommendationLimit || got[0] != ids["next"] {
 		t.Fatalf("recommendations = %v, want successor first and %d results", got, recommendationLimit)

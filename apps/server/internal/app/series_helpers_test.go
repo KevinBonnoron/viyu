@@ -10,7 +10,9 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
@@ -45,27 +47,72 @@ func serSeedCatalog(t *testing.T, app core.App, nativeID string, titles ...strin
 			Thumbnails: []string{fmt.Sprintf("https://example.test/thumbs/%d.jpg", i+1)},
 		}
 	}
-	if err := store.StoreVideos(videos, ""); err != nil {
+	if err := store.StoreVideos(videos); err != nil {
 		t.Fatal(err)
 	}
 	channelID := recordIDOf(t, app, "channels", nativeID, yt)
-	catalog := acctRecord(t, app, "channel_catalogs", map[string]any{"platform": yt, "platform_id": nativeID, "channel": channelID, "status": "complete", "completed_at": time.Now()})
+	serSetListing(t, app, nativeID, time.Now())
+	serSetJob(t, app, nativeID, "complete")
 	ids := make([]string, len(videos))
 	for i, v := range videos {
 		ids[i] = v.RecordID
-		acctRecord(t, app, "channel_catalog_entries", map[string]any{"catalog": catalog.Id, "video": v.RecordID, "generation": "fixture"})
 	}
 	return channelID, ids
 }
 
-// serCatalogRow returns the stored catalog of a channel.
-func serCatalogRow(t *testing.T, app core.App, nativeID string) *core.Record {
+func serChannelRecord(app core.App, nativeID string) (*core.Record, error) {
+	return app.FindFirstRecordByFilter("channels", "platform_id = {:id}", map[string]any{"id": nativeID})
+}
+
+func serSetListing(t *testing.T, app core.App, nativeID string, at time.Time) {
 	t.Helper()
-	row, err := app.FindFirstRecordByFilter("channel_catalogs", "platform_id = {:id}", map[string]any{"id": nativeID})
+	channel, err := serChannelRecord(app, nativeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return row
+	date, err := types.ParseDateTime(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog.SetSynced(channel, catalog.Synced{MetadataAt: date, ListingAt: date})
+	if err := app.Save(channel); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func serSetJob(t *testing.T, app core.App, nativeID, status string) {
+	t.Helper()
+	channel, err := serChannelRecord(app, nativeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := app.FindFirstRecordByFilter("jobs", "kind = 'channel_listing' && key = {:key}", map[string]any{"key": channel.Id})
+	if err != nil {
+		collection, findErr := app.FindCollectionByNameOrId("jobs")
+		if findErr != nil {
+			t.Fatal(findErr)
+		}
+		job = core.NewRecord(collection)
+		job.Set("kind", "channel_listing")
+		job.Set("key", channel.Id)
+		job.Set("payload", map[string]any{"platform": channel.GetString("platform"), "channelId": nativeID})
+	}
+	job.Set("status", status)
+	if err := app.Save(job); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func serJobStatus(app core.App, nativeID string) string {
+	channel, err := serChannelRecord(app, nativeID)
+	if err != nil {
+		return ""
+	}
+	job, err := app.FindFirstRecordByFilter("jobs", "kind = 'channel_listing' && key = {:key}", map[string]any{"key": channel.Id})
+	if err != nil {
+		return ""
+	}
+	return job.GetString("status")
 }
 
 // serSubscribe makes the profile subscribe to the stored channel the way the records do, which wakes the

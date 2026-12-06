@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -93,7 +94,6 @@ func newWorld(t *testing.T) *world {
 		profiles: NewSignal(),
 		dates:    NewSignal(),
 	}
-	catalog.RegisterHooks(w.app)
 	w.registry = platform.NewRegistry(w.alpha, w.beta)
 	w.store = catalog.New(w.app, w.registry, catalog.Options{OnProfilesWanted: w.profiles.Wake, OnPublicationsWanted: w.dates.Wake})
 	svc, err := sources.New(w.app, w.registry, ytdlp.New(ytdlp.Options{CookieDir: t.TempDir()}), sources.Options{KeyFile: filepath.Join(t.TempDir(), "key")})
@@ -146,7 +146,7 @@ func (w *world) subscribe(t *testing.T, channel *core.Record) {
 // channel stores a channel and returns its record.
 func (w *world) channel(t *testing.T, platformID, id, name, thumbnail string) *core.Record {
 	t.Helper()
-	record, err := w.store.UpsertChannel(platformID, id, name, thumbnail, "")
+	record, err := w.store.UpsertChannel(platformID, id, name, thumbnail)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func (w *world) channel(t *testing.T, platformID, id, name, thumbnail string) *c
 // video stores a video through the catalog and returns its record.
 func (w *world) video(t *testing.T, v platform.Video) *core.Record {
 	t.Helper()
-	if err := w.store.StoreVideo(&v, ""); err != nil {
+	if err := w.store.StoreVideo(&v); err != nil {
 		t.Fatal(err)
 	}
 	record, err := w.store.FindVideo(v.Platform, v.ID)
@@ -175,14 +175,24 @@ func (w *world) findChannel(t *testing.T, platformID, id string) *core.Record {
 	return record
 }
 
-// expire makes the channel's listing expired.
-func (w *world) expire(t *testing.T, platformID, id string) {
+func (w *world) dateMetadata(t *testing.T, platformID, id string, at time.Time) {
 	t.Helper()
 	record := w.findChannel(t, platformID, id)
-	record.Set("expires_at", time.Now().Add(-time.Hour))
+	date, err := types.ParseDateTime(at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	synced := catalog.SyncedOf(record)
+	synced.MetadataAt = date
+	catalog.SetSynced(record, synced)
 	if err := w.app.Save(record); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func (w *world) expire(t *testing.T, platformID, id string) {
+	t.Helper()
+	w.dateMetadata(t, platformID, id, time.Now().Add(-48*time.Hour))
 }
 
 // ids lists the native ids of records.

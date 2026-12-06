@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/dbx"
+
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
 )
@@ -16,9 +18,7 @@ import (
 func (w *analysisWorld) resync(t *testing.T, channel string) {
 	t.Helper()
 	w.clock.advance(25 * time.Hour)
-	if _, err := w.catalogs.Snapshot(publicKey(channel), SnapshotOptions{}); err != nil {
-		t.Fatal(err)
-	}
+	ensure(t, w.catalogs, publicKey(channel), false)
 	if entry := waitCatalog(t, w.catalogs, publicKey(channel)); entry.Status != Complete {
 		t.Fatalf("resync of %s: %+v", channel, entry)
 	}
@@ -27,6 +27,7 @@ func (w *analysisWorld) resync(t *testing.T, channel string) {
 func (w *analysisWorld) collections(listed ...platform.Collection) {
 	w.syncer.collections = func(context.Context, platform.Channel) ([]platform.Collection, error) { return listed, nil }
 }
+
 func seriesVideoIDs(items []series.Item) []string {
 	ids := make([]string, len(items))
 	for i, item := range items {
@@ -35,35 +36,26 @@ func seriesVideoIDs(items []series.Item) []string {
 	return ids
 }
 
-// The collections a channel made are read with its catalog and name series in their own order, which take
-// their videos away from the series the titles name; a collection that goes away gives them back.
-func TestCollectionsOfAChannelNameSeriesThatTakePrecedenceOverTitles(t *testing.T) {
+func TestPlaylistsOfAChannelNameNoSeries(t *testing.T) {
 	t.Parallel()
 	w := newAnalysisWorld(t, nil, AnalysisOptions{})
-	w.collections(platform.Collection{Title: "Best of", VideoIDs: []string{"chan-4", "chan-2", "chan-1"}})
+	w.collections(platform.Collection{ID: "pl", Title: "Best of", VideoIDs: []string{"chan-4", "chan-2", "chan-1"}})
 	channel := w.synced(t, "chan", outerWilds("chan")...)
 	w.analyse(channel)
 
 	list := w.storedSeries(t, channel)
-	if len(list) != 1 || list[0].Title != "Best of" || list[0].Order != "collection" || !slices.Equal(seriesVideoIDs(list[0].Items), []string{"chan-4", "chan-2", "chan-1"}) {
-		t.Fatalf("the collection did not name a series: %v", seriesTitles(list))
+	if len(list) != 1 || list[0].Title != "Outer Wilds" || len(list[0].Items) != 3 || (list[0].Order != series.OrderEpisode && list[0].Order != series.OrderPublication) {
+		t.Fatalf("a playlist named a series: %v", seriesTitles(list))
 	}
-
-	// The next synchronization finds no collection: the titles name the series again.
-	w.collections()
-	w.resync(t, "chan")
-	w.analyse(channel)
-	if list := w.storedSeries(t, channel); len(list) != 1 || list[0].Title != "Outer Wilds" || len(list[0].Items) != 3 || list[0].Order == "collection" {
-		t.Fatalf("after the collection went away: %v", seriesTitles(list))
+	playlists, err := w.app.FindRecordsByFilter("playlists", "channel = {:channel}", "", 0, 0, dbx.Params{"channel": channel.Id})
+	if err != nil || len(playlists) != 1 || playlists[0].GetString("name") != "Best of" {
+		t.Fatalf("playlists: %v %v", playlists, err)
 	}
 }
 
-// A collection that cannot be read does not fail the catalog, and does not forget the collections the last
-// complete synchronization read.
-func TestACollectionsFailureKeepsWhatWasStored(t *testing.T) {
+func TestACollectionsFailureDoesNotKeepTheSeriesFromBeingInferred(t *testing.T) {
 	t.Parallel()
 	w := newAnalysisWorld(t, nil, AnalysisOptions{})
-	w.collections(platform.Collection{Title: "Best of", VideoIDs: []string{"chan-1", "chan-4"}})
 	channel := w.synced(t, "chan", outerWilds("chan")...)
 	w.syncer.collections = func(context.Context, platform.Channel) ([]platform.Collection, error) {
 		return nil, errors.New("twitch is down")
@@ -74,23 +66,8 @@ func TestACollectionsFailureKeepsWhatWasStored(t *testing.T) {
 	for _, s := range w.storedSeries(t, channel) {
 		titles[s.Title] = true
 	}
-	if !titles["Best of"] || !titles["Outer Wilds"] {
+	if len(titles) != 1 || !titles["Outer Wilds"] {
 		t.Fatalf("series=%v", titles)
-	}
-}
-
-// What a catalog still loading knows of the collections is not enough to name series from them.
-func TestCollectionsAreAppliedOnlyToACompleteCatalog(t *testing.T) {
-	t.Parallel()
-	w := newAnalysisWorld(t, nil, AnalysisOptions{})
-	w.collections(platform.Collection{Title: "Best of", VideoIDs: []string{"chan-4", "chan-2", "chan-1"}})
-	channel := w.synced(t, "chan", outerWilds("chan")...)
-	key, _ := w.catalogs.canonicalKey(channel)
-	w.analysis.infer(context.Background(), channel, key, false)
-	for _, s := range w.storedSeries(t, channel) {
-		if s.Title == "Best of" {
-			t.Fatalf("a series was named from collections of an incomplete catalog: %v", seriesTitles(w.storedSeries(t, channel)))
-		}
 	}
 }
 
@@ -116,8 +93,7 @@ func TestSeriesShrinkWhenVideosLeaveTheCatalog(t *testing.T) {
 	if records, err := w.app.FindRecordsByFilter("series", "channel = {:channel}", "", 0, 0, map[string]any{"channel": channel.Id}); err != nil || len(records) != 1 {
 		t.Fatalf("stored series %d %v", len(records), err)
 	}
-	snapshot, err := w.catalogs.Snapshot(publicKey("chan"), SnapshotOptions{})
-	if err != nil || len(snapshot.Videos) != 3 {
-		t.Fatalf("catalog entries of the expired videos stayed: %d %v", len(snapshot.Videos), err)
+	if videos := storedVideos(t, w.catalogs, "chan"); len(videos) != 3 || slices.ContainsFunc(videos, func(v platform.Video) bool { return v.ID == "chan-1" || v.ID == "chan-4" }) {
+		t.Fatalf("the videos that expired stayed in the catalog: %d", len(videos))
 	}
 }

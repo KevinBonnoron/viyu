@@ -16,8 +16,6 @@ import (
 func TestConcurrentStoresOfTheSameRecordsYieldOneRecordEach(t *testing.T) {
 	t.Parallel()
 	s, app, _ := newStore(t)
-	first := testUser(t, app, "concurrent-first@example.test")
-	second := testUser(t, app, "concurrent-second@example.test")
 	const goroutines, videoCount, channelCount = 16, 12, 3
 
 	var wg sync.WaitGroup
@@ -27,23 +25,22 @@ func TestConcurrentStoresOfTheSameRecordsYieldOneRecordEach(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			owner := []string{"", first.Id, second.Id}[g%3]
 			batch := make([]platform.Video, videoCount)
 			for i := range batch {
 				batch[i] = platform.Video{ID: fmt.Sprintf("video%02d", i), Platform: alpha, Title: "t", ChannelID: fmt.Sprintf("UC%d", i%channelCount), ChannelName: "Channel"}
 			}
-			if err := s.StoreVideos(batch, owner); err != nil {
+			if err := s.StoreVideos(batch); err != nil {
 				failures <- err
 			}
 			for _, v := range batch {
 				recordIDs[g] = append(recordIDs[g], v.RecordID)
 			}
 			card := platform.Channel{ID: "UCcard", Platform: alpha, Name: "Card"}
-			if err := s.StoreChannelProfile(&card, owner); err != nil {
+			if err := s.StoreChannel(&card); err != nil {
 				failures <- err
 			}
 			listed := platform.Video{ID: "single", Platform: alpha, Title: "Single", ChannelID: "UC0", ChannelName: "Channel"}
-			if err := s.StoreVideo(&listed, owner); err != nil {
+			if err := s.StoreVideo(&listed); err != nil {
 				failures <- err
 			}
 			recordIDs[g] = append(recordIDs[g], listed.RecordID, card.RecordID)
@@ -71,18 +68,6 @@ func TestConcurrentStoresOfTheSameRecordsYieldOneRecordEach(t *testing.T) {
 			}
 		}
 	}
-	// A public fetch makes a record public for good, whatever order the connected ones ran in.
-	for _, collection := range []string{"videos", "channels"} {
-		records, err := app.FindAllRecords(collection)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, record := range records {
-			if owners := record.GetStringSlice("owners"); len(owners) != 0 {
-				t.Fatalf("%s %s owners = %v", collection, record.GetString("platform_id"), owners)
-			}
-		}
-	}
 }
 
 // An insert that loses the race against another one is retried as an update of the record that won.
@@ -97,7 +82,6 @@ func TestAnInsertThatLosesTheRaceBecomesAnUpdate(t *testing.T) {
 			winner := core.NewRecord(e.Record.Collection())
 			winner.Set("platform", alpha)
 			winner.Set("platform_id", "contested")
-			winner.Set("expires_at", expired())
 			SetTitles(winner, "Winner", "Winner")
 			if err := e.App.Save(winner); err != nil {
 				return err
@@ -106,7 +90,7 @@ func TestAnInsertThatLosesTheRaceBecomesAnUpdate(t *testing.T) {
 		return e.Next()
 	})
 	v := platform.Video{ID: "contested", Platform: alpha, Title: "Loser's title"}
-	if err := s.StoreVideo(&v, ""); err != nil {
+	if err := s.StoreVideo(&v); err != nil {
 		t.Fatalf("the lost race must be retried: %v", err)
 	}
 	if count, err := app.CountRecords("videos"); err != nil || count != 1 {
@@ -119,6 +103,9 @@ func TestAnInsertThatLosesTheRaceBecomesAnUpdate(t *testing.T) {
 	if title, _ := TitlesOf(record); title != "Loser's title" {
 		t.Fatalf("the retry did not update the winner: %q", title)
 	}
+	if record.GetDateTime("fetched_at").IsZero() {
+		t.Fatal("the retry did not date the fetch of the record")
+	}
 }
 
 func TestBatchesLargerThanOneTransactionAreAllStored(t *testing.T) {
@@ -129,7 +116,7 @@ func TestBatchesLargerThanOneTransactionAreAllStored(t *testing.T) {
 	for i := range batch {
 		batch[i] = platform.Video{ID: fmt.Sprintf("big%03d", i), Platform: alpha, Title: "t", ChannelID: fmt.Sprintf("UCbig%d", i%7), ChannelName: "c"}
 	}
-	if err := s.StoreVideos(batch, ""); err != nil {
+	if err := s.StoreVideos(batch); err != nil {
 		t.Fatal(err)
 	}
 	for _, v := range batch {
@@ -152,7 +139,7 @@ func TestAStoreBoundToATransactionFollowsIt(t *testing.T) {
 	rolledBack := errors.New("rolled back")
 	err := app.RunInTransaction(func(tx core.App) error {
 		v := listing(alpha, "doomed")
-		if err := s.In(tx).StoreVideo(&v, ""); err != nil {
+		if err := s.In(tx).StoreVideo(&v); err != nil {
 			return err
 		}
 		if _, err := tx.FindRecordById("videos", v.RecordID); err != nil {
@@ -172,7 +159,7 @@ func TestAStoreBoundToATransactionFollowsIt(t *testing.T) {
 
 	if err := app.RunInTransaction(func(tx core.App) error {
 		v := listing(alpha, "kept")
-		if err := s.In(tx).StoreVideo(&v, ""); err != nil {
+		if err := s.In(tx).StoreVideo(&v); err != nil {
 			return err
 		}
 		if w.profiles.Load() != 0 || w.publications.Load() != 0 {

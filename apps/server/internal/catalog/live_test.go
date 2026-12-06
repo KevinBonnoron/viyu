@@ -3,8 +3,10 @@ package catalog
 import (
 	"database/sql"
 	"errors"
+	"slices"
 	"testing"
 
+	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -13,8 +15,57 @@ import (
 // liveVideo stores a video flagged live, with fresh full metadata.
 func liveVideo(t *testing.T, s *Store, platformID, channelID, id string) *core.Record {
 	t.Helper()
-	mustStore(t, s, platform.Video{ID: id, Platform: platformID, Title: id, Live: true, ChannelID: channelID, ChannelName: channelID, FullMetadata: true}, "")
+	mustStore(t, s, platform.Video{ID: id, Platform: platformID, Title: id, Live: true, ChannelID: channelID, ChannelName: channelID, FullMetadata: true})
 	return mustFindVideo(t, s, platformID, id)
+}
+
+func TestStreamFilterMatchesTheVideosMarkedLiveAndNoOther(t *testing.T) {
+	t.Parallel()
+	s, app, _ := newStore(t)
+	onair := liveVideo(t, s, alpha, "UCfilter", "onair")
+	liveVideo(t, s, alpha, "UCother", "elsewhere")
+	mustStore(t, s, platform.Video{ID: "ordinary", Platform: alpha, Title: "Ordinary", ChannelID: "UCfilter", ChannelName: "Filter", FullMetadata: true})
+	mustStore(t, s, listing(alpha, "flat"))
+	if stub, err := s.EnsureVideo(alpha, "bare"); err != nil || stub == nil {
+		t.Fatalf("stub: %v %v", stub, err)
+	}
+
+	ids := func(records []*core.Record) []string {
+		var out []string
+		for _, record := range records {
+			out = append(out, record.GetString("platform_id"))
+		}
+		slices.Sort(out)
+		return out
+	}
+	found, err := app.FindRecordsByFilter(videos, StreamFilter, "", 0, 0)
+	if err != nil {
+		t.Fatalf("the stream filter does not run: %v", err)
+	}
+	if got := ids(found); !slices.Equal(got, []string{"elsewhere", "onair"}) {
+		t.Fatalf("streams = %v, want [elsewhere onair]", got)
+	}
+
+	channel := onair.GetString("channel")
+	found, err = app.FindRecordsByFilter(videos, "channel = {:channel} && "+StreamFilter, "", 0, 0, dbx.Params{"channel": channel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(found); !slices.Equal(got, []string{"onair"}) {
+		t.Fatalf("streams of the channel = %v, want [onair]", got)
+	}
+
+	EndStream(onair)
+	if err := app.Save(onair); err != nil {
+		t.Fatal(err)
+	}
+	found, err = app.FindRecordsByFilter(videos, StreamFilter, "", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(found); !slices.Equal(got, []string{"elsewhere"}) {
+		t.Fatalf("an ended stream still matches: %v", got)
+	}
 }
 
 func TestFinishedStreamBecomesAnOrdinaryVideo(t *testing.T) {
@@ -22,22 +73,22 @@ func TestFinishedStreamBecomesAnOrdinaryVideo(t *testing.T) {
 	s, app, _ := newStore(t)
 	ended := liveVideo(t, s, alpha, "@quiet", "endedstream1")
 	running := liveVideo(t, s, alpha, "@onair", "livestream1")
-	if !MetadataOf(ended).Fresh() {
-		t.Fatal("fixture metadata must start fresh")
+	if !MetadataOf(ended).Fresh() || !MetadataOf(ended).Live {
+		t.Fatal("fixture metadata must start fresh and marked")
 	}
 
 	// The channel is stored under its handle; the platform lists the forms it may be found under.
 	if err := s.EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"quiet", "@quiet"}}); err != nil {
 		t.Fatal(err)
 	}
-	reloaded, err := app.FindRecordById("videos", ended.Id)
-	if err != nil || reloaded.GetBool("live") {
+	reloaded, err := app.FindRecordById(videos, ended.Id)
+	if err != nil || MetadataOf(reloaded).Live {
 		t.Fatalf("the flag of a stream that ended must be cleared: %v", err)
 	}
 	if MetadataOf(reloaded).Fresh() {
 		t.Fatal("its metadata must be expired so the next opening fetches the final details")
 	}
-	if still, err := app.FindRecordById("videos", running.Id); err != nil || !still.GetBool("live") || !MetadataOf(still).Fresh() {
+	if still, err := app.FindRecordById(videos, running.Id); err != nil || !MetadataOf(still).Live || !MetadataOf(still).Fresh() {
 		t.Fatalf("a stream in progress keeps its flag and metadata: %v", err)
 	}
 	// An unknown channel is not an error.
@@ -70,10 +121,9 @@ func TestFinishedStubStreamIsDeletedUnlessSomethingReferencesIt(t *testing.T) {
 	if _, err := s.FindVideo(solo, "quiet"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("the record of a stream that ended is still listed: %v", err)
 	}
-	// What is referenced survives, still flagged: clients keep hiding it until it is really live again.
 	for _, login := range []string{"liked", "watched", "series"} {
-		if record, err := s.FindVideo(solo, login); err != nil || !record.GetBool("live") {
-			t.Fatalf("%s: a referenced stream's record must survive, flagged: %v", login, err)
+		if record, err := s.FindVideo(solo, login); err != nil || !MetadataOf(record).Live {
+			t.Fatalf("%s: a referenced stream's record must survive, marked: %v", login, err)
 		}
 	}
 	if count, err := app.CountRecords("video_reactions"); err != nil || count != 1 {
@@ -82,16 +132,15 @@ func TestFinishedStubStreamIsDeletedUnlessSomethingReferencesIt(t *testing.T) {
 	if count, err := app.CountRecords("watch_history"); err != nil || count != 1 {
 		t.Fatalf("the history entry was lost: %d %v", count, err)
 	}
-	// A stream still in progress is left alone, and so is a stub that is not flagged.
-	if record, err := s.FindVideo(solo, "onair"); err != nil || !record.GetBool("live") {
+	if record, err := s.FindVideo(solo, "onair"); err != nil || !MetadataOf(record).Live {
 		t.Fatalf("a stream still in progress must keep its record and flag: %v", err)
 	}
-	mustStore(t, s, platform.Video{ID: "replay", Platform: solo, Title: "Replay", ChannelID: "replay", ChannelName: "r"}, "")
+	mustStore(t, s, platform.Video{ID: "replay", Platform: solo, Title: "Replay", ChannelID: "replay", ChannelName: "r"})
 	if err := s.EndLive(solo, platform.LiveEnd{ChannelIDs: []string{"replay"}, StubVideoID: "replay"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.FindVideo(solo, "replay"); err != nil {
-		t.Fatalf("a video that was never flagged live was deleted: %v", err)
+		t.Fatalf("a video that was never marked live was deleted: %v", err)
 	}
 }
 
@@ -133,16 +182,16 @@ func TestFailedEndLiveDoesNotInvalidateAnOlderListing(t *testing.T) {
 			if err := test.end(s, app); err == nil {
 				t.Fatal("the fixture did not fail EndLive")
 			}
-			if !mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+			if !MetadataOf(mustFindVideo(t, s, alpha, "endedstream1")).Live {
 				t.Fatal("the failed EndLive changed the stored live flag")
 			}
 
 			// This listing started before the failed EndLive. Without a leaked invalidation its ordinary
 			// (not live) observation remains valid because no newer clearance committed.
-			if err := s.StoreListing([]platform.Video{{ID: "endedstream1", Platform: alpha, Title: "Replay", Live: false}}, "", observation); err != nil {
+			if err := s.StoreListing([]platform.Video{{ID: "endedstream1", Platform: alpha, Title: "Replay", Live: false}}, observation); err != nil {
 				t.Fatal(err)
 			}
-			if mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+			if MetadataOf(mustFindVideo(t, s, alpha, "endedstream1")).Live {
 				t.Fatal("the failed EndLive left an invalidation behind")
 			}
 		})
@@ -165,23 +214,23 @@ func TestAnOlderListingIsInvalidatedOnlyForTheReconciledChannel(t *testing.T) {
 		// An EndLive for another channel must not suppress a new live record.
 		{ID: "independent-new", Platform: alpha, Title: "Independent", Live: true, ChannelID: "@onair", ChannelName: "On air"},
 	}
-	if err := s.StoreListing(listed, "", observation); err != nil {
+	if err := s.StoreListing(listed, observation); err != nil {
 		t.Fatal(err)
 	}
 	observation.Done()
-	if mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+	if MetadataOf(mustFindVideo(t, s, alpha, "endedstream1")).Live {
 		t.Fatal("the older listing restored the reconciled stream")
 	}
-	if !mustFindVideo(t, s, alpha, "independent-new").GetBool("live") {
+	if !MetadataOf(mustFindVideo(t, s, alpha, "independent-new")).Live {
 		t.Fatal("the reconciled channel invalidated an independent new live record")
 	}
 
 	newer := s.ObserveListing()
 	defer newer.Done()
-	if err := s.StoreListing([]platform.Video{{ID: "endedstream1", Platform: alpha, Title: "Live again", Live: true}}, "", newer); err != nil {
+	if err := s.StoreListing([]platform.Video{{ID: "endedstream1", Platform: alpha, Title: "Live again", Live: true}}, newer); err != nil {
 		t.Fatal(err)
 	}
-	if !mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+	if !MetadataOf(mustFindVideo(t, s, alpha, "endedstream1")).Live {
 		t.Fatal("a listing started after EndLive did not store its newer live observation")
 	}
 }
@@ -198,7 +247,10 @@ func TestEndingALiveStreamAlsoClearsTheOtherStreamVideosOfTheChannel(t *testing.
 		t.Fatalf("the stub was kept: %v", err)
 	}
 	reloaded, err := s.Video(other.Id)
-	if err != nil || reloaded.GetBool("live") || MetadataOf(reloaded).Fresh() {
+	if err != nil || MetadataOf(reloaded).Live || MetadataOf(reloaded).Fresh() {
 		t.Fatalf("another stream video of the channel must become an ordinary video: %v", err)
+	}
+	if s.VideoOf(reloaded).Live {
+		t.Fatal("an ordinary video is never presented live")
 	}
 }

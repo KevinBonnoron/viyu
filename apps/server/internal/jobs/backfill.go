@@ -11,7 +11,7 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/sources"
 )
 
-// The server owns what a listing omits: cached channels without an avatar or subscriber count, and
+// The server owns what a listing omits: cached channels without an avatar or stored metadata, and
 // cached videos without a publication date, are completed in the background, subscribed channels first.
 // PocketBase's realtime updates of the collections deliver the result to clients, which never request it.
 

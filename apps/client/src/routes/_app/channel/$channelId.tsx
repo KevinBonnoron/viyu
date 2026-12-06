@@ -6,8 +6,8 @@ import { useChannelRecord } from '@/lib/records';
 import { useI18n } from '@/providers/i18n-provider';
 
 export const Route = createFileRoute('/_app/channel/$channelId')({
-  validateSearch: (search: Record<string, unknown>): { tab?: 'videos' | 'series' } => ({
-    tab: search.tab === 'series' ? 'series' : undefined,
+  validateSearch: (search: Record<string, unknown>): { tab?: 'videos' | 'series' | 'playlists' } => ({
+    tab: search.tab === 'series' || search.tab === 'playlists' ? search.tab : undefined,
   }),
   component: ChannelPage,
 });
@@ -24,7 +24,7 @@ function ChannelPage() {
   }
   if (lookup.status === 'ready') {
     return (
-      <ChannelScreen channelId={lookup.value.id} platform={lookup.value.platform} nativeId={lookup.value.nativeId} source={source} series={tab === 'series'} />
+      <ChannelScreen channelId={lookup.value.id} platform={lookup.value.platform} nativeId={lookup.value.nativeId} source={source} tab={tab ?? 'videos'} />
     );
   }
   return (

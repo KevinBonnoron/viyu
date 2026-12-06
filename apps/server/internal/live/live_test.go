@@ -62,7 +62,7 @@ func TestALiveStreamIsStoredAddressedByRecordIDAndCached(t *testing.T) {
 		return platform.LiveStream{Live: true, VideoID: "stream1", Title: "On air", Viewers: 12, Category: "Games"}, nil
 	}}
 	service, store, _ := setup(t, p)
-	if _, err := store.UpsertChannel("twitch", "chan", "Channel", "", ""); err != nil {
+	if _, err := store.UpsertChannel("twitch", "chan", "Channel", ""); err != nil {
 		t.Fatal(err)
 	}
 	stream := service.Lookup(context.Background(), "twitch", "chan")
@@ -70,7 +70,7 @@ func TestALiveStreamIsStoredAddressedByRecordIDAndCached(t *testing.T) {
 		t.Fatalf("stream: %+v", stream)
 	}
 	record, err := store.FindVideo("twitch", "stream1")
-	if err != nil || record.Id != stream.RecordID || !record.GetBool("live") {
+	if err != nil || record.Id != stream.RecordID || !catalog.MetadataOf(record).Live {
 		t.Fatalf("stored stream: %v %v", record, err)
 	}
 	if again := service.Lookup(context.Background(), "twitch", "chan"); again.RecordID != stream.RecordID || p.calls.Load() != 1 {
@@ -120,7 +120,7 @@ func TestAChannelFoundOverClearsItsLiveVideos(t *testing.T) {
 		return platform.LiveStream{}, nil
 	}
 	service, store, _ := setup(t, p)
-	if _, err := store.UpsertChannel("twitch", "chan", "Channel", "", ""); err != nil {
+	if _, err := store.UpsertChannel("twitch", "chan", "Channel", ""); err != nil {
 		t.Fatal(err)
 	}
 	service.Lookup(context.Background(), "twitch", "chan")
@@ -130,7 +130,7 @@ func TestAChannelFoundOverClearsItsLiveVideos(t *testing.T) {
 	service.statuses.Delete("twitch:chan")
 	service.Lookup(context.Background(), "twitch", "chan")
 	record, err := store.FindVideo("twitch", "s1")
-	if err != nil || record.GetBool("live") {
+	if err != nil || catalog.MetadataOf(record).Live {
 		t.Fatalf("the finished stream kept its live flag: %v %v", record, err)
 	}
 }
@@ -150,7 +150,7 @@ func TestSubscribedKeepsTheChannelsThatAreLiveMostWatchedFirst(t *testing.T) {
 	service, store, _ := setup(t, p)
 	var records []*core.Record
 	for _, id := range []string{"idle", "small", "big"} {
-		record, err := store.UpsertChannel("twitch", id, id, "", "")
+		record, err := store.UpsertChannel("twitch", id, id, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -175,16 +175,16 @@ func TestReconcileLooksOnlyAtChannelsWithAFlaggedVideo(t *testing.T) {
 	p := &fake{id: "twitch"}
 	p.lookup = func(string) (platform.LiveStream, error) { return platform.LiveStream{}, nil }
 	service, store, app := setup(t, p)
-	quiet, err := store.UpsertChannel("twitch", "quiet", "Quiet", "", "")
+	quiet, err := store.UpsertChannel("twitch", "quiet", "Quiet", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	flagged, err := store.UpsertChannel("twitch", "flagged", "Flagged", "", "")
+	flagged, err := store.UpsertChannel("twitch", "flagged", "Flagged", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	video := platform.Video{ID: "old", Platform: "twitch", ChannelID: "flagged", ChannelName: "Flagged", Title: "t", Live: true}
-	if err := store.StoreVideo(&video, ""); err != nil {
+	if err := store.StoreVideo(&video); err != nil {
 		t.Fatal(err)
 	}
 	service.Reconcile(context.Background(), []*core.Record{quiet, flagged})
@@ -192,7 +192,7 @@ func TestReconcileLooksOnlyAtChannelsWithAFlaggedVideo(t *testing.T) {
 		t.Fatalf("lookups: %d, want only the channel with a flagged video", p.calls.Load())
 	}
 	record, err := app.FindRecordById("videos", video.RecordID)
-	if err != nil || record.GetBool("live") {
+	if err != nil || catalog.MetadataOf(record).Live {
 		t.Fatalf("flag not cleared: %v %v", record, err)
 	}
 }

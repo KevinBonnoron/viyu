@@ -53,7 +53,6 @@ func failing(err error) func(context.Context, platform.Session, string, int) (pl
 func fixture(t *testing.T, platforms ...fakePlatform) (*Service, core.App, *catalog.Store) {
 	t.Helper()
 	app := testutil.NewApp(t)
-	catalog.RegisterHooks(app)
 	registered := make([]platform.Platform, len(platforms))
 	for i, p := range platforms {
 		registered[i] = p
@@ -92,9 +91,6 @@ func TestAllInterleavesEveryPlatformAndStoresTheResults(t *testing.T) {
 	record, err := store.FindVideo("youtube", "youtube0")
 	if err != nil || page.Results[0].Video.RecordID != record.Id {
 		t.Fatalf("the first result was not stored under its record: %v %+v", err, page.Results[0].Video)
-	}
-	if owners := record.GetStringSlice("owners"); len(owners) != 0 {
-		t.Fatalf("a combined search is public: owners %v", owners)
 	}
 	if _, err := json.Marshal(page); err != nil {
 		t.Fatalf("a returned page must serialize: %v", err)
@@ -183,27 +179,16 @@ func TestOneFailureIsAnAPIError(t *testing.T) {
 	}
 }
 
-func TestConnectedSearchResultsBelongToTheAccount(t *testing.T) {
+func TestConnectedSearchResultsAreStoredLikeAnyOther(t *testing.T) {
 	t.Parallel()
 	var seen atomic.Value
 	connected := fakePlatform{id: "youtube", search: func(ctx context.Context, session platform.Session, query string, page int) (platform.SearchPage, error) {
 		seen.Store(session)
 		return videos("youtube", 1, false)(ctx, session, query, page)
 	}}
-	s, app, store := fixture(t, connected)
-	users, err := app.FindCollectionByNameOrId("users")
-	if err != nil {
-		t.Fatal(err)
-	}
-	user := core.NewRecord(users)
-	user.SetEmail("searcher@example.test")
-	user.SetPassword("search-fixture-password-123")
-	user.Set("role", "user")
-	if err := app.Save(user); err != nil {
-		t.Fatal(err)
-	}
+	s, _, store := fixture(t, connected)
 
-	session := platform.Session{UserID: user.Id, CookieFile: "/private/jar.txt"}
+	session := platform.Session{UserID: "searcher", CookieFile: "/private/jar.txt"}
 	page, err := s.One(context.Background(), connected, session, "q", 1)
 	if err != nil || len(page.Results) != 1 {
 		t.Fatalf("%v %+v", err, page)
@@ -211,17 +196,12 @@ func TestConnectedSearchResultsBelongToTheAccount(t *testing.T) {
 	if got, _ := seen.Load().(platform.Session); got != session {
 		t.Fatalf("the platform did not receive the session: %+v", got)
 	}
-	for _, find := range []func() (*core.Record, error){
-		func() (*core.Record, error) { return store.FindVideo("youtube", "youtube0") },
-		func() (*core.Record, error) { return store.FindChannel("youtube", "UCyoutube0") },
-	} {
-		record, err := find()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if owners := record.GetStringSlice("owners"); len(owners) != 1 || owners[0] != user.Id {
-			t.Fatalf("a connected search is private to the account: owners %v", owners)
-		}
+	record, err := store.FindVideo("youtube", "youtube0")
+	if err != nil || page.Results[0].Video.RecordID != record.Id {
+		t.Fatalf("the result was not stored under its record: %v %+v", err, page.Results[0].Video)
+	}
+	if _, err := store.FindChannel("youtube", "UCyoutube0"); err != nil {
+		t.Fatalf("the channel of the result was not stored: %v", err)
 	}
 }
 

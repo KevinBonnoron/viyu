@@ -2,7 +2,6 @@ import type {
   ChannelInfo,
   ChannelLive,
   ChannelResult,
-  ChannelSync,
   ChatReplayPage,
   MoveSubscriptionsResult,
   NewVideosResponse,
@@ -31,16 +30,9 @@ export interface ResolvedLink {
   channel?: ChannelResult;
 }
 
-/** A channel page: its identity (null until the source answered), the videos known so far and the state of the catalog crawl. */
-export interface ChannelPage {
-  channel: ChannelInfo | null;
-  videos: VideoResult[];
-  sync?: ChannelSync;
-  page: number;
-  limit: number;
-  hasMore: boolean;
-  total: number;
-  revision?: string;
+/** The answer carries the channel only: asking also makes the server fetch what is due, and the videos are read from the `videos` collection. */
+export interface ChannelAnswer {
+  channel: ChannelInfo;
 }
 
 export interface VideoUrl {
@@ -121,24 +113,8 @@ export const api = {
   },
 
   channels: {
-    get: (
-      channelId: string,
-      {
-        source,
-        sync,
-        retry,
-        page,
-        limit,
-        q,
-        order,
-        signal,
-      }: Aborts & { source?: string; sync?: boolean; retry?: boolean; page?: number; limit?: number; q?: string; order?: 'asc' | 'desc' } = {},
-    ) =>
-      request<ChannelPage>(path`/channel/${channelId}`, {
-        query: { source, sync, retry, page, limit, q, order },
-        signal,
-        cache: sync ? 'no-store' : undefined,
-      }),
+    get: (channelId: string, { source, retry, signal }: Aborts & { source?: string; retry?: boolean } = {}) =>
+      request<ChannelAnswer>(path`/channel/${channelId}`, { query: { source, retry }, signal, cache: 'no-store' }),
     series: (channelId: string, { signal }: Aborts = {}) =>
       request<{ series: SeriesSummary[]; sync: SeriesSync }>(path`/channel/${channelId}/series`, { signal, cache: 'no-store' }),
     live: (channelId: string, { signal }: Aborts = {}) => request<ChannelLive>(path`/channel/${channelId}/live`, { signal }),

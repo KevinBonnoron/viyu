@@ -161,8 +161,8 @@ func (e entry) video() platform.Video {
 		ChannelID:        platform.First(e.UploaderID, e.ChannelID),
 		ChannelName:      platform.First(e.Channel, e.Uploader), ChannelThumbnail: platform.ChannelImageURL(e.ChannelThumbnail),
 		Thumbnail: thumbnail, Thumbnails: thumbnails, Description: e.Description, Duration: e.Duration,
-		Creators: e.Creators,
-		Tags:     tags, Chapters: chapters, Published: published, ViewCount: e.ViewCount,
+		Credits: e.Creators,
+		Tags:    tags, Chapters: chapters, Published: published, ViewCount: e.ViewCount,
 		LikeCount: e.LikeCount, DislikeCount: e.DislikeCount, Live: e.IsLive || e.LiveStatus == "is_live", Category: platform.First(e.Categories...),
 	}
 }

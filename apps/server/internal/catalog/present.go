@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -94,54 +93,12 @@ func (s *Store) VideoRecords(platformID string, nativeIDs []string) (map[string]
 	return results, nil
 }
 
-// CachedChannelVideos lists the unexpired cached videos of a channel that userID may see: the public ones
-// and those the account owns. The channel is addressed by its record id.
-func (s *Store) CachedChannelVideos(channelRecordID, userID string) ([]platform.Video, error) {
-	records, err := s.app.FindRecordsByFilter(videos, "channel = {:id} && expires_at > {:now}", "-published", 0, 0, dbx.Params{"id": channelRecordID, "now": time.Now().UTC().Format(platform.StoredLayout)})
-	if err != nil {
-		return nil, err
-	}
-	visible := records[:0]
-	for _, r := range records {
-		if VisibleTo(r, userID) {
-			visible = append(visible, r)
-		}
-	}
-	return s.VideosOf(visible), nil
-}
-
-// CachedChannelVideoPage reads a bounded page of the unexpired cached channel listing.
-func (s *Store) CachedChannelVideoPage(channelID, userID string, page, limit int, ascending bool) ([]platform.Video, int, error) {
-	params := dbx.Params{"id": channelID, "now": time.Now().UTC().Format(platform.StoredLayout), "user": userID}
-	visibility := "json_array_length(COALESCE(NULLIF(v.owners, ''), '[]')) = 0 OR EXISTS (SELECT 1 FROM json_each(v.owners) WHERE value = {:user} AND {:user} != '')"
-	var total int
-	err := s.app.DB().NewQuery("SELECT COUNT(*) FROM videos v WHERE v.channel = {:id} AND v.expires_at > {:now} AND (" + visibility + ")").Bind(params).Row(&total)
-	if err != nil {
-		return nil, 0, err
-	}
-	records := []*core.Record{}
-	order := "videos.published DESC"
-	if ascending {
-		order = "videos.published ASC"
-	}
-	if page-1 <= total/limit {
-		err = s.app.RecordQuery(videos).
-			AndWhere(dbx.NewExp("[[videos.channel]] = {:id} AND [[videos.expires_at]] > {:now}", params)).
-			AndWhere(dbx.NewExp("json_array_length(COALESCE(NULLIF([[videos.owners]], ''), '[]')) = 0 OR EXISTS (SELECT 1 FROM json_each([[videos.owners]]) WHERE value = {:user} AND {:user} != '')", params)).
-			OrderBy("CASE WHEN [[videos.published]] IS NULL OR [[videos.published]] = '' THEN 1 ELSE 0 END", order, "videos.platform_id").Limit(int64(limit)).Offset(int64((page - 1) * limit)).All(&records)
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-	return s.VideosOf(records), total, nil
-}
-
 // CachedAnswer presents a stored video that may answer a request for its details without asking the
 // platform: its metadata was verified, it has its chapters when wantChapters, it is fresh, and it is not a
 // stream in progress (that one is only true right now).
 func (s *Store) CachedAnswer(r *core.Record, wantChapters bool) (platform.Video, bool) {
 	meta := MetadataOf(r)
-	if r.GetBool("live") || !meta.OriginalTitleVerified || (wantChapters && !meta.ChaptersLoaded) || !meta.Fresh() {
+	if meta.Live || !meta.OriginalTitleVerified || (wantChapters && !meta.ChaptersLoaded) || !meta.Fresh() {
 		return platform.Video{}, false
 	}
 	return s.VideoOf(r), true
@@ -197,7 +154,7 @@ func videoBase(r *core.Record) platform.Video {
 	title, originalTitle := TitlesOf(r)
 	v := platform.Video{RecordID: r.Id, ChannelRecordID: r.GetString("channel"), ID: r.GetString("platform_id"), Platform: r.GetString("platform"), Title: title, OriginalTitle: originalTitle, Description: r.GetString("description"), Duration: r.GetFloat("duration"), ViewCount: r.GetFloat("view_count"), Published: PublishedOf(r), Tags: []string{}}
 	_ = r.UnmarshalJSONField("thumbnails", &v.Thumbnails)
-	_ = r.UnmarshalJSONField("creators", &v.Creators)
+	_ = r.UnmarshalJSONField("credits", &v.Credits)
 	if len(v.Thumbnails) > 0 {
 		v.Thumbnail = v.Thumbnails[0]
 	}
@@ -207,7 +164,6 @@ func videoBase(r *core.Record) platform.Video {
 	v.LikeCount = meta.LikeCount
 	v.DislikeCount = meta.DislikeCount
 	v.SubscriberOnly = r.GetBool("subscriber_only")
-	v.Live = r.GetBool("live")
 	v.Category = r.GetString("category")
 	v.Chapters = []platform.Chapter{}
 	_ = r.UnmarshalJSONField("chapters", &v.Chapters)
@@ -230,7 +186,7 @@ func ChannelOf(r *core.Record) *platform.Channel {
 	if r.GetString("name") == "" {
 		return nil
 	}
-	c := &platform.Channel{RecordID: r.Id, ID: r.GetString("platform_id"), Platform: r.GetString("platform"), Name: r.GetString("name"), Thumbnail: platform.ChannelImageURL(r.GetString("thumbnail")), Description: r.GetString("description"), SubscriberCount: r.GetFloat("subscriber_count")}
+	c := &platform.Channel{RecordID: r.Id, ID: r.GetString("platform_id"), Platform: r.GetString("platform"), Name: r.GetString("name"), Thumbnail: platform.ChannelImageURL(r.GetString("thumbnail")), Description: r.GetString("description")}
 	fillProfileDetails(c, r)
 	return c
 }

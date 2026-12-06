@@ -22,7 +22,7 @@ export interface VideoRecord extends PocketBaseRecord {
   subscriber_only?: boolean;
   channel: ChannelRecord['id'];
   thumbnails?: string[];
-  creators?: string[];
+  credits?: string[];
   duration: number;
   description: string;
   view_count: number;
@@ -31,9 +31,9 @@ export interface VideoRecord extends PocketBaseRecord {
   category?: string;
   /** PocketBase date; a time of exactly 00:00:00.000Z means only the day is known, empty means unknown. */
   published: string;
-  expires_at: string;
-  /** The users whose connected source fetched the record; empty for a public one. Access is enforced by the server, never by the client. */
-  owners?: string[];
+  /** PocketBase date of the last full fetch; empty means only a listing entry is known. */
+  fetched_at: string;
+  delisted_at: string;
   metadata?: VideoMetadata | null;
   expand?: {
     channel?: ChannelRecord;

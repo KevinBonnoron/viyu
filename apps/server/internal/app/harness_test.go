@@ -245,7 +245,7 @@ func storedVideo(t *testing.T, app core.App, v platform.Video) string {
 		v.ChannelID = "UCstored"
 		v.ChannelName = platform.First(v.ChannelName, "Stored channel")
 	}
-	if err := store.StoreVideo(&v, ""); err != nil {
+	if err := store.StoreVideo(&v); err != nil {
 		t.Fatal(err)
 	}
 	return v.RecordID
@@ -254,7 +254,7 @@ func storedVideo(t *testing.T, app core.App, v platform.Video) string {
 // storedChannel persists a channel the way a listing would and returns its record id.
 func storedChannel(t *testing.T, app core.App, platformID, nativeID, name string) string {
 	t.Helper()
-	record, err := newStore(app).UpsertChannel(platformID, nativeID, platform.First(name, nativeID), "", "")
+	record, err := newStore(app).UpsertChannel(platformID, nativeID, platform.First(name, nativeID), "")
 	if err != nil {
 		t.Fatal(err)
 	}

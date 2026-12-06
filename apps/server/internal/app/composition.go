@@ -153,6 +153,9 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 		group.Go(jobs.NewPublicationBackfill(app, platforms, store, accountSources, publicationsWake, opts.Jobs.Publications).Run)
 	}
 	group.Go(analysis.Run)
+	if err := catalogs.Resume(); err != nil {
+		log.Warn("Failed to resume the channel listings", "error", err)
+	}
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, janitorEvery, mediaProxy.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
 	})

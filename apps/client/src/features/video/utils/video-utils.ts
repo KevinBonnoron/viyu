@@ -18,7 +18,7 @@ export function videoRecordToResult(record: VideoRecord): VideoResult {
     channelThumbnail: channel?.thumbnail || '',
     thumbnails,
     thumbnail: thumbnails[0] ?? '',
-    creators: record.creators || [],
+    credits: record.credits || [],
     description: record.description || '',
     duration: record.duration,
     viewCount: record.view_count || 0,

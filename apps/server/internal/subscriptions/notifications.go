@@ -73,13 +73,14 @@ func (s *Service) NewVideos(userID, profileID string) (Notifications, error) {
 	return answer, nil
 }
 
+const isStream = `COALESCE(json_extract(CASE WHEN json_valid(v.[[metadata]]) THEN v.[[metadata]] ELSE '{}' END, '$.live'), 0) = 1`
+
 // newVideosSince lists the videos of the profile's subscribed channels that Viyu first stored after seen,
 // that were published no earlier than seen's day, and that were published after the profile subscribed to
 // the channel (to the minute when the publication time is known, else from that day on). The last two
 // conditions keep a freshly subscribed channel's back catalog, which Viyu stores all at once and keeps
 // completing with older videos, from counting as new. A creator linked on several platforms is a single
-// entry. Live streams are not videos yet. A video another account's connected session cached privately
-// (owners without userID) is not counted, nor a subscriber-only video when the account hides those
+// entry. Live streams are not videos yet. A subscriber-only video is not counted when the account hides those
 // (settings.hide_subscriber_only). Channels of a platform the account turned off are skipped: active maps each
 // platform to whether the account uses it, and nil skips nothing.
 func (s *Service) newVideosSince(userID, profileID string, seen time.Time, active map[string]bool) ([]NewVideos, error) {
@@ -96,10 +97,9 @@ func (s *Service) newVideosSince(userID, profileID string, seen time.Time, activ
 		FROM {{videos}} v
 		JOIN {{subscriptions}} s ON s.[[channel]] = v.[[channel]] AND s.[[profile]] = {:profile}
 		LEFT JOIN {{notification_seen}} ns ON ns.[[channel]] = v.[[channel]] AND ns.[[profile]] = {:profile}
-		WHERE COALESCE(v.[[live]], 0) = 0
+		WHERE NOT (` + isStream + `)
 		  AND v.[[created]] > COALESCE(ns.[[seen_at]], {:seen})
 		  AND v.[[published]] >= {:day}
-		  AND (COALESCE(v.[[owners]], '') IN ('', '[]') OR EXISTS (SELECT 1 FROM json_each(v.[[owners]]) je WHERE je.[[value]] = {:user}))
 		  AND (COALESCE(v.[[subscriber_only]], 0) = 0 OR NOT EXISTS (SELECT 1 FROM {{settings}} st WHERE st.[[user]] = {:user} AND st.[[hide_subscriber_only]] = 1))
 		  AND (
 		    (substr(v.[[published]], 12) <> {:clock} AND v.[[published]] >= s.[[created]])

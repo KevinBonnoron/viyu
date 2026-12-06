@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,7 +16,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
-	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
 )
@@ -113,137 +114,93 @@ func csyncStarts(t *testing.T, state string) int {
 	return len(strings.Fields(string(data)))
 }
 
-// csyncGet collects bounded pages of a catalog synchronization response.
-func csyncGet(t *testing.T, handler http.Handler, path, token string) jobs.Catalog {
+func csyncChannel(t *testing.T, handler http.Handler, path, token string) platform.Channel {
 	t.Helper()
 	res := request(t, handler, path, token)
 	acctExpect(t, res, http.StatusOK, "")
 	if res.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("catalog synchronization state is cacheable")
+		t.Fatal("the channel answer is cacheable")
 	}
 	if strings.Contains(res.Body.String(), "fixture downloader detail") {
-		t.Fatal("the catalog exposed the downloader's stderr")
+		t.Fatal("the channel exposed the downloader's stderr")
 	}
-	var result jobs.CatalogPage
-	acctDecode(t, res, &result)
-	answer := result.Catalog
-	for page := 2; result.HasMore; page++ {
-		res = request(t, handler, fmt.Sprintf("%s&page=%d", path, page), token)
-		acctExpect(t, res, http.StatusOK, "")
-		var next jobs.CatalogPage
-		acctDecode(t, res, &next)
-		answer.Videos = append(answer.Videos, next.Videos...)
-		result = next
+	var fields map[string]json.RawMessage
+	acctDecode(t, res, &fields)
+	if _, ok := fields["channel"]; !ok || len(fields) != 1 {
+		t.Fatalf("the channel answer must be the channel alone: %s", res.Body)
 	}
-	return answer
+	var answer contentListing
+	acctDecode(t, res, &answer)
+	return answer.Channel
 }
 
-func csyncWait(t *testing.T, handler http.Handler, path, token string, ready func(jobs.Catalog) bool) jobs.Catalog {
+func csyncStored(t *testing.T, app core.App, channelNative string) []*core.Record {
 	t.Helper()
-	var answer jobs.Catalog
-	waitFor(t, "the channel catalog", func() bool {
-		answer = csyncGet(t, handler, path, token)
-		return ready(answer)
-	})
-	return answer
-}
-
-// csyncNative resolves the native id behind a video the API addressed by record id.
-func csyncNative(t *testing.T, app core.App, recordID string) string {
-	t.Helper()
-	record, err := app.FindRecordById("videos", recordID)
-	if err != nil {
-		t.Fatalf("video %q is not addressed by a stored record id: %v", recordID, err)
-	}
-	return record.GetString("platform_id")
-}
-
-// csyncExpectMembers checks that the answer lists exactly the videos of the stored catalog.
-func csyncExpectMembers(t *testing.T, app core.App, channelNative string, answer jobs.Catalog) {
-	t.Helper()
-	row := serCatalogRow(t, app, channelNative)
-	entries, err := app.FindRecordsByFilter("channel_catalog_entries", "catalog = {:catalog}", "", 0, 0, dbx.Params{"catalog": row.Id})
+	channel, err := serChannelRecord(app, channelNative)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != len(answer.Videos) {
-		t.Fatalf("catalog entries=%d videos=%d", len(entries), len(answer.Videos))
+	records, err := app.FindRecordsByFilter("videos", "channel = {:channel} && delisted_at = ''", "", 0, 0, dbx.Params{"channel": channel.Id})
+	if err != nil {
+		t.Fatal(err)
 	}
-	members := map[string]bool{}
-	for _, entry := range entries {
-		members[entry.GetString("video")] = true
-	}
-	for _, video := range answer.Videos {
-		if !members[video.ID] {
-			t.Fatalf("%+v is not a video of the stored catalog (videos are addressed by record id)", video)
-		}
-	}
+	return records
 }
 
-func TestChannelCatalogProgressesBeyondThirtyAndPollingNeverDuplicatesTheExtraction(t *testing.T) {
+func TestChannelRouteAnswersTheChannelAloneAndEnsuresItsPublicCatalog(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	app, handler := newApp(t, csyncOptions(t, state)...)
 	native := serChannel("catalog")
 	channelID := storedChannel(t, app, testPlatforms().Default().ID(), native, "Catalog channel")
-	path := "/api/channel/" + channelID + "?sync=1"
+	path := "/api/channel/" + channelID
 
-	// The first answer does not wait for the platform; the request that started the synchronization ends
-	// without cancelling it.
 	ctx, cancel := context.WithCancel(context.Background())
 	initial := httptest.NewRecorder()
 	handler.ServeHTTP(initial, httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx))
 	cancel()
 	acctExpect(t, initial, http.StatusOK, "")
-	var first jobs.Catalog
+	var first contentListing
 	acctDecode(t, initial, &first)
-	if first.Sync.Status == jobs.Complete || first.Sync.Status == jobs.Failed {
-		t.Fatalf("an uncached sync did not return while the platform was still answering: %+v", first.Sync)
+	if first.Channel.ID != channelID || first.Channel.Name != "Catalog channel" {
+		t.Fatalf("channel: %+v", first.Channel)
+	}
+	if channel, err := app.FindRecordById("channels", channelID); err != nil || !catalog.MetadataFresh(channel, time.Now()) {
+		t.Fatalf("the channel's metadata was not fetched: %v", err)
 	}
 
-	progress := csyncWait(t, handler, path, "", func(a jobs.Catalog) bool { return a.Sync.Loaded == 5 })
-	if progress.Sync.Status != jobs.Running {
-		t.Fatalf("an unfinished stream claimed %q", progress.Sync.Status)
+	waitFor(t, "the first videos of the catalog", func() bool { return len(csyncStored(t, app, native)) == 5 })
+	if status := serJobStatus(app, native); status != "running" {
+		t.Fatalf("an unfinished listing is %q", status)
 	}
-	csyncExpectMembers(t, app, native, progress)
 	for range 5 {
-		csyncGet(t, handler, path, "")
+		csyncChannel(t, handler, path, "")
 	}
 	if starts := csyncStarts(t, state); starts != 1 {
 		t.Fatalf("polling duplicated the extraction: %d starts", starts)
 	}
-	// The channel page without ?sync=1 keeps its own contract.
-	plain := request(t, handler, "/api/channel/"+channelID, "")
-	if plain.Code != http.StatusOK || strings.Contains(plain.Body.String(), `"sync"`) {
-		t.Fatalf("the plain channel answer changed: %d %s", plain.Code, plain.Body)
-	}
 
 	csyncMarker(t, state, "release")
-	complete := csyncWait(t, handler, path, "", func(a jobs.Catalog) bool { return a.Sync.Status == jobs.Complete })
-	if complete.Sync.Loaded != 65 {
-		t.Fatalf("the catalog kept a first-page cap or counted duplicates: %+v", complete.Sync)
+	waitFor(t, "the listing to complete", func() bool { return serJobStatus(app, native) == "complete" })
+	stored := csyncStored(t, app, native)
+	if len(stored) != 65 {
+		t.Fatalf("the catalog kept a first-page cap or counted duplicates: %d videos", len(stored))
 	}
-	csyncExpectMembers(t, app, native, complete)
-	seen := map[string]bool{}
-	for _, video := range complete.Videos {
-		if seen[video.ID] || video.ChannelID != channelID {
-			t.Fatalf("invalid catalog member: %+v (the channel is addressed by its record id %s)", video, channelID)
+	for _, video := range stored {
+		if video.GetString("channel") != channelID {
+			t.Fatalf("a catalog video does not belong to the channel record %s: %v", channelID, video.PublicExport())
 		}
-		seen[video.ID] = true
 	}
-	if complete.Channel == nil || complete.Channel.ID != channelID {
-		t.Fatalf("the catalog's channel is not addressed by its record id: %+v", complete.Channel)
+	if channel, err := app.FindRecordById("channels", channelID); err != nil || catalog.SyncedOf(channel).ListingAt.IsZero() {
+		t.Fatalf("the complete listing was not dated: %v", err)
 	}
 	// Once complete the catalog is current: a view does not extract it again.
-	csyncGet(t, handler, path, "")
+	csyncChannel(t, handler, path, "")
 	if starts := csyncStarts(t, state); starts != 1 {
 		t.Fatalf("a complete catalog was extracted again: %d starts", starts)
 	}
 }
 
-// A catalog that fails is not an error: the partial cards stay, the answer says it is pending while the
-// background retries it after a backoff, and it completes on its own once the failure is gone. No request
-// asked for the retry.
 func TestChannelCatalogFailureIsRetriedInTheBackgroundAndNeverReportedAsAnError(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
@@ -256,199 +213,86 @@ func TestChannelCatalogFailureIsRetriedInTheBackgroundAndNeverReportedAsAnError(
 	app, handler := newApp(t, options...)
 	native := serChannel("catalog")
 	channelID := storedChannel(t, app, testPlatforms().Default().ID(), native, "Catalog channel")
-	path := "/api/channel/" + channelID + "?sync=1"
+	path := "/api/channel/" + channelID
+	csyncChannel(t, handler, path, "")
 
-	// The extraction fails, sleeps and starts again (twice at least) while the answers keep saying pending.
 	deadline := time.Now().Add(30 * time.Second)
-	var partial jobs.Catalog
-	for csyncStarts(t, state) < 3 || partial.Sync.Loaded < 5 {
+	for csyncStarts(t, state) < 3 || len(csyncStored(t, app, native)) < 5 {
 		if time.Now().After(deadline) {
-			t.Fatalf("the failed catalog was not retried in the background: %d starts, %+v", csyncStarts(t, state), partial.Sync)
+			t.Fatalf("the failed catalog was not retried in the background: %d starts, %d videos", csyncStarts(t, state), len(csyncStored(t, app, native)))
 		}
-		partial = csyncGet(t, handler, path, "")
-		if partial.Sync.Status == jobs.Failed {
-			t.Fatalf("a transient failure was reported as an error: %+v", partial.Sync)
-		}
+		csyncChannel(t, handler, path, "")
 		time.Sleep(10 * time.Millisecond)
 	}
-	if partial.Sync.Loaded != 5 {
-		t.Fatalf("the partial results disappeared after the failure: %+v", partial.Sync)
+	if stored := csyncStored(t, app, native); len(stored) != 5 {
+		t.Fatalf("the partial results disappeared after the failure: %d", len(stored))
 	}
-	csyncExpectMembers(t, app, native, partial)
 
 	if err := os.Remove(filepath.Join(state, "fail")); err != nil {
 		t.Fatal(err)
 	}
-	complete := csyncWait(t, handler, path, "", func(a jobs.Catalog) bool { return a.Sync.Status == jobs.Complete })
-	if complete.Sync.Loaded != 65 {
-		t.Fatalf("the background retry did not complete the catalog: %+v", complete.Sync)
+	waitFor(t, "the background retry to complete the catalog", func() bool { return serJobStatus(app, native) == "complete" })
+	if stored := csyncStored(t, app, native); len(stored) != 65 {
+		t.Fatalf("the background retry did not complete the catalog: %d videos", len(stored))
 	}
 }
 
-// What the route refuses: a channel nobody stored, a platform that cannot list a catalog and a source the
-// account turned off. Every refusal is the one error envelope.
-func TestChannelCatalogRouteRefusals(t *testing.T) {
+func TestChannelRouteFetchesNothingWhileTheMetadataAndTheCatalogAreCurrent(t *testing.T) {
+	t.Parallel()
+	option, calls := contentDownloader(t, "exit 1")
+	app, handler := newApp(t, option, func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour })
+	channelID, _ := serSeedCatalog(t, app, serChannel("current"), "Outer Wilds #1", "Outer Wilds #2")
+
+	for range 2 {
+		if answer := csyncChannel(t, handler, "/api/channel/"+channelID, ""); answer.ID != channelID {
+			t.Fatalf("channel: %+v", answer)
+		}
+	}
+	if got := calls.all(); len(got) != 0 {
+		t.Fatalf("a current channel reached the downloader: %q", got)
+	}
+}
+
+func TestChannelRouteRefusals(t *testing.T) {
 	t.Parallel()
 	state := t.TempDir()
 	app, handler := newApp(t, csyncOptions(t, state)...)
 	yt := testPlatforms().Default().ID()
 	channelID := storedChannel(t, app, yt, serChannel("catalog"), "Catalog channel")
 
-	acctExpect(t, request(t, handler, "/api/channel/doesnotexist123?sync=1", ""), http.StatusNotFound, "NOT_FOUND")
-	acctExpect(t, anonymousRequest(t, handler, "/api/channel/"+channelID+"?sync=1"), http.StatusUnauthorized, "")
-	for _, p := range testPlatforms().All() {
-		if p.CatalogSync() != nil {
-			continue
-		}
-		other := storedChannel(t, app, p.ID(), "streamer", "Streamer")
-		acctExpect(t, request(t, handler, "/api/channel/"+other+"?sync=1", ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
-	}
-
+	acctExpect(t, request(t, handler, "/api/channel/doesnotexist123", ""), http.StatusNotFound, "NOT_FOUND")
+	acctExpect(t, anonymousRequest(t, handler, "/api/channel/"+channelID), http.StatusUnauthorized, "")
 	_, token := viewerOf(t, handler)
+	acctExpect(t, request(t, handler, "/api/channel/"+channelID+"?source="+yt, token), http.StatusConflict, "SOURCE_NOT_CONNECTED")
 	res := send(t, handler, http.MethodPut, "/api/sources/"+yt+"/activation", token, `{"enabled":false}`)
 	if res.Code != http.StatusOK {
 		t.Fatalf("turning the source off: %d %s", res.Code, res.Body)
 	}
-	acctExpect(t, request(t, handler, "/api/channel/"+channelID+"?sync=1", ""), http.StatusConflict, "SOURCE_DISABLED")
+	acctExpect(t, request(t, handler, "/api/channel/"+channelID, ""), http.StatusConflict, "SOURCE_DISABLED")
 	if starts := csyncStarts(t, state); starts != 0 {
 		t.Fatalf("a refused request started %d extractions", starts)
 	}
 }
 
-func TestChannelCatalogPagesSearchAndSeriesScope(t *testing.T) {
+func TestChannelSeriesAreScopedToTheChannel(t *testing.T) {
 	t.Parallel()
-	state := t.TempDir()
-	csyncMarker(t, state, "release")
-	options := append(csyncOptions(t, state), func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour })
-	app, handler := newApp(t, options...)
-	channelID := storedChannel(t, app, testPlatforms().Default().ID(), serChannel("catalog"), "Catalog channel")
-	path := "/api/channel/" + channelID
-	complete := csyncWait(t, handler, path+"?sync=1", "", func(a jobs.Catalog) bool { return a.Sync.Status == jobs.Complete })
-	if complete.Sync.Loaded != 65 {
-		t.Fatalf("catalog: %+v", complete.Sync)
-	}
-	getPage := func(query string) jobs.CatalogPage {
-		t.Helper()
-		res := request(t, handler, path+"?sync=1"+query, "")
-		acctExpect(t, res, http.StatusOK, "")
-		var page jobs.CatalogPage
-		acctDecode(t, res, &page)
-		return page
-	}
-	first, second, last := getPage(""), getPage("&page=2"), getPage("&page=3")
-	if len(first.Videos) != 30 || len(second.Videos) != 30 || len(last.Videos) != 5 || !first.HasMore || !second.HasMore || last.HasMore || first.Total != 65 || first.Sync.Loaded != 65 {
-		t.Fatalf("pages: %+v %+v %+v", first, second, last)
-	}
-	if first.Revision == "" || first.Revision != second.Revision || first.Revision != last.Revision {
-		t.Fatalf("public revision not stable across pages: %q %q %q", first.Revision, second.Revision, last.Revision)
-	}
-	moved, err := app.FindRecordById("videos", last.Videos[0].ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	moved.Set("published", "")
-	if err := app.Save(moved); err != nil {
-		t.Fatal(err)
-	}
-	before := getPage("")
-	moved.Set("published", time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	if err := app.Save(moved); err != nil {
-		t.Fatal(err)
-	}
-	after, afterSecond := getPage(""), getPage("&page=2")
-	if before.Revision == after.Revision || after.Revision != afterSecond.Revision || after.Videos[0].ID != moved.Id {
-		t.Fatalf("date move did not change the shared revision: before=%q after=%+v", before.Revision, after)
-	}
-	seen := map[string]bool{}
-	for _, page := range []jobs.CatalogPage{first, second, last} {
-		for _, video := range page.Videos {
-			if seen[video.ID] {
-				t.Fatalf("duplicate video %s", video.ID)
-			}
-			seen[video.ID] = true
-		}
-	}
-	for i, video := range complete.Videos {
-		record, err := app.FindRecordById("videos", video.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		record.Set("published", time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, i))
-		if err := app.Save(record); err != nil {
-			t.Fatal(err)
-		}
-	}
-	asc, asc2 := getPage("&order=asc"), getPage("&order=asc&page=2")
-	desc, desc2 := getPage("&order=desc"), getPage("&order=desc&page=2")
-	if asc.Videos[0].ID != complete.Videos[0].ID || asc2.Videos[0].ID != complete.Videos[30].ID ||
-		desc.Videos[0].ID != complete.Videos[64].ID || desc2.Videos[0].ID != complete.Videos[34].ID ||
-		asc.Total != 65 || asc.Sync.Loaded != 65 {
-		t.Fatalf("chronological paging: asc=%+v asc2=%+v desc=%+v desc2=%+v", asc, asc2, desc, desc2)
-	}
-	searchedAsc := getPage("&order=asc&q=listing")
-	if len(searchedAsc.Videos) != 30 || searchedAsc.Videos[0].ID != complete.Videos[0].ID {
-		t.Fatalf("chronological search: %+v", searchedAsc)
-	}
-	acctExpect(t, request(t, handler, path+"?sync=1&order=sideways", ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
-	target := last.Videos[0]
-	record, err := app.FindRecordById("videos", target.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	record.Set("titles", map[string]string{"original": "Été spécial", "en": "Translated title"})
-	if err := app.Save(record); err != nil {
-		t.Fatal(err)
-	}
-	search := getPage("&q=ete%20special")
-	if search.Total != 1 || search.Sync.Loaded != 65 || len(search.Videos) != 1 || search.Videos[0].ID != target.ID {
-		t.Fatalf("folded search: %+v", search)
-	}
-	if search.Revision == desc.Revision {
-		t.Fatal("title change did not change the catalog revision")
-	}
-	owner := testUser(t, app, "paging-private@example.test")
-	record.Set("owners", []string{owner.Id})
-	if err := app.Save(record); err != nil {
-		t.Fatal(err)
-	}
-	hidden := getPage("&q=ete%20special")
-	if hidden.Total != 0 || hidden.Sync.Loaded != 64 || len(hidden.Videos) != 0 {
-		t.Fatalf("private catalog member leaked: %+v", hidden)
-	}
-	if hidden.Revision == search.Revision {
-		t.Fatal("visibility change did not change the catalog revision")
-	}
-	acctExpect(t, request(t, handler, path+"?sync=1&limit=51", ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
-	acctExpect(t, request(t, handler, path+"?sync=1&page=0", ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
-	collection, err := app.FindCollectionByNameOrId("series")
-	if err != nil {
-		t.Fatal(err)
-	}
-	saveSeries := func(channelID, name string, videos ...string) *core.Record {
-		t.Helper()
-		record := core.NewRecord(collection)
-		record.Set("channel", channelID)
-		record.Set("name", name)
-		record.Set("videos", videos)
-		record.Set("curated", true)
-		if err := app.Save(record); err != nil {
-			t.Fatal(err)
-		}
-		return record
-	}
-	mine := saveSeries(channelID, "Visible series", first.Videos[0].ID, target.ID)
-	otherNative := serChannel("other")
-	otherChannel := storedChannel(t, app, testPlatforms().Default().ID(), otherNative, "Other channel")
-	otherVideo := storedVideo(t, app, platform.Video{ID: "other-video", Platform: testPlatforms().Default().ID(), ChannelID: otherNative, Title: "Other video"})
-	saveSeries(otherChannel, "Unrelated series", otherVideo)
-	seriesResponse := request(t, handler, path+"/series", "")
-	acctExpect(t, seriesResponse, http.StatusOK, "")
+	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
+	channelID, videos := serSeedCatalog(t, app, serChannel("catalog"), "Visible #1", "Visible #2")
+	otherChannel, otherVideos := serSeedCatalog(t, app, serChannel("other"), "Other #1", "Other #2")
+	mine := acctRecord(t, app, "series", map[string]any{"channel": channelID, "name": "Visible series", "videos": videos})
+	acctRecord(t, app, "series", map[string]any{"channel": otherChannel, "name": "Unrelated series", "videos": otherVideos})
+
+	res := request(t, handler, "/api/channel/"+channelID+"/series", "")
+	acctExpect(t, res, http.StatusOK, "")
 	var summaries struct {
 		Series []series.Summary `json:"series"`
 	}
-	acctDecode(t, seriesResponse, &summaries)
-	if len(summaries.Series) != 1 || summaries.Series[0].ID != mine.Id || summaries.Series[0].ChannelID != channelID || summaries.Series[0].VideoCount != 1 {
-		t.Fatalf("channel series scope or private member filtering failed: %+v", summaries.Series)
+	acctDecode(t, res, &summaries)
+	if len(summaries.Series) != 1 || summaries.Series[0].ID != mine.Id || summaries.Series[0].ChannelID != channelID || summaries.Series[0].VideoCount != 2 {
+		t.Fatalf("channel series scope failed: %+v", summaries.Series)
+	}
+	if order := summaries.Series[0].Order; order != "episode" && order != "publication" {
+		t.Fatalf("a series is ordered %q", order)
 	}
 	acctExpect(t, request(t, handler, "/api/channel/doesnotexist123/series", ""), http.StatusNotFound, "NOT_FOUND")
 }

@@ -18,13 +18,12 @@ export function VideoLink({ video, series, source, ...anchor }: AnchorProps & { 
   );
 }
 
-/** A link to a channel page, optionally on its series tab. */
 export function ChannelLink({
   channel,
   tab,
   resetScroll,
   ...anchor
-}: AnchorProps & { channel: ChannelTargetInput; tab?: 'videos' | 'series'; resetScroll?: boolean }) {
+}: AnchorProps & { channel: ChannelTargetInput; tab?: 'videos' | 'series' | 'playlists'; resetScroll?: boolean }) {
   const target = channelTarget(channel, tab);
   return (
     <Link

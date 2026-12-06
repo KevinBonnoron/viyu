@@ -34,11 +34,11 @@ export interface ChannelTargetInput {
 export interface ChannelTarget {
   channelId: string;
   source?: string;
-  tab?: 'series';
+  tab?: 'series' | 'playlists';
 }
 
-export function channelTarget(channel: ChannelTargetInput, tab?: 'videos' | 'series'): ChannelTarget {
+export function channelTarget(channel: ChannelTargetInput, tab?: 'videos' | 'series' | 'playlists'): ChannelTarget {
   // YouTube has no connected source for channel pages.
   const source = channel.platform === 'youtube' ? undefined : channel.source || undefined;
-  return { channelId: channel.id, source, tab: tab === 'series' ? 'series' : undefined };
+  return { channelId: channel.id, source, tab: tab === 'series' || tab === 'playlists' ? tab : undefined };
 }

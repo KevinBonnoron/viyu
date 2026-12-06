@@ -11,6 +11,7 @@ import (
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
@@ -179,17 +180,17 @@ func TestUpkeepDoesNotLetAnOlderQueuedListingRestoreLive(t *testing.T) {
 		t.Fatalf("the queued listing did not complete: %+v %v", entry, err)
 	}
 	record, err := w.store.FindVideo(alpha, "replay")
-	if err != nil || record.GetBool("live") {
+	if err != nil || catalog.MetadataOf(record).Live {
 		t.Fatalf("the older listing restored live: %+v, %v", record, err)
 	}
 
 	// A listing started after reconciliation is a new observation, not part of the fence.
-	_, newer, err := r.Channel(context.Background(), alpha, "UCrace")
-	if err != nil || len(newer) != 1 || !newer[0].Live {
-		t.Fatalf("the newer listing was not returned live: %+v, %v", newer, err)
+	_, err = r.Channel(context.Background(), alpha, "UCrace")
+	if err != nil {
+		t.Fatalf("the newer listing failed: %v", err)
 	}
 	record, err = w.store.FindVideo(alpha, "replay")
-	if err != nil || !record.GetBool("live") {
+	if err != nil || !catalog.MetadataOf(record).Live {
 		t.Fatalf("the newer listing did not restore a genuine live observation: %+v, %v", record, err)
 	}
 }

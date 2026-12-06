@@ -7,7 +7,6 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 )
 
 // chatLive answers GET /api/chat/live/{login}: a Server-Sent Events stream of the channel's chat. The route
@@ -37,9 +36,6 @@ func (s *Server) chatVOD(e *core.RequestEvent) error {
 	record, err := s.Store.Video(e.Request.PathValue("id"))
 	if err != nil {
 		return lookupFailure(err, "Video")
-	}
-	if !catalog.VisibleTo(record, viewerID(e)) {
-		return apierr.NotFound("Video")
 	}
 	platformID := record.GetString("platform")
 	p, ok := s.Platforms.Get(platformID)

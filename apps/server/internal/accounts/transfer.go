@@ -36,7 +36,7 @@ const (
 
 // Account transfers reference channels and videos by their provider keys ({platform, platformId}), not by
 // record ids, so an export produced on one instance resolves on another. The shared records an import needs
-// are public stubs: expired, without name, title or picture (an import never writes what the file says
+// are public stubs: never fetched, without name, title or picture (an import never writes what the file says
 // about a channel or a video into a record every account reads), and the background refresh re-hydrates
 // them.
 type Export struct {
@@ -443,10 +443,10 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, counts map
 
 	// A reference is resolved once per import, whatever the number of entries that name it.
 	channels := newStubs(func(ref ExportChannel) (*core.Record, error) {
-		return store.EnsureChannel(userID, ref.Platform, ref.PlatformID)
+		return store.EnsureChannel(ref.Platform, ref.PlatformID)
 	})
 	videos := newStubs(func(ref ExportVideo) (*core.Record, error) {
-		return store.EnsureVideo(userID, ref.Platform, ref.PlatformID)
+		return store.EnsureVideo(ref.Platform, ref.PlatformID)
 	})
 
 	// The creators of the export become the creators of the profiles, one per key, stored when first used.

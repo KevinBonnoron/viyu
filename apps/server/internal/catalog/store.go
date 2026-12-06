@@ -1,6 +1,6 @@
 // Package catalog is the PocketBase-backed store of the videos and channels the server has seen: it
-// upserts them, applies the owners rules (what a connected account fetched stays private to it), presents
-// the records as platform types and resolves record ids back to platform-native identities.
+// upserts them (every record is public: what a connected account's session lists is stored like the rest),
+// presents the records as platform types and resolves record ids back to platform-native identities.
 //
 // Concurrency: PocketBase serializes writers on a single connection, so every write
 // batch runs in one transaction (at most batchSize items), and the unique indexes idx_unique_video and
@@ -30,10 +30,9 @@ const (
 	// upsertAttempts bounds how often an insert that lost a race against another one is retried as an
 	// update.
 	upsertAttempts = 3
-	// recordTTL is how long a stored video or channel listing counts as fresh.
-	recordTTL = 24 * time.Hour
-	// renewMargin is how stale an expiry must be before a store renews it. Every save is a realtime event
-	// pushed to every client, so a record that was renewed less than this long ago keeps its expiry: a
+	recordTTL      = 24 * time.Hour
+	// renewMargin is how stale a stored date must be before a store renews it. Every save is a realtime
+	// event pushed to every client, so a record that was stamped less than this long ago keeps its date: a
 	// listing stored over and over (a catalog crawl, a search) writes a record at most once per margin,
 	// and only when something else changed in between.
 	renewMargin = time.Hour
@@ -41,8 +40,8 @@ const (
 
 // Options tunes a Store.
 type Options struct {
-	// OnProfilesWanted is called, without blocking, after a write that leaves channels without avatar,
-	// subscriber count or stored profile, so a worker can fill them in.
+	// OnProfilesWanted is called, without blocking, after a write that leaves channels without avatar or
+	// stored metadata, so a worker can fill them in.
 	OnProfilesWanted func()
 	// OnPublicationsWanted is called, without blocking, after a write that leaves videos without a
 	// publication date, so a worker can look them up.
@@ -218,6 +217,19 @@ func renewal(current time.Time, now time.Time) (time.Time, bool) {
 		return current, false
 	}
 	return target, true
+}
+
+// stamped returns the date to store for a field that records when something was stored: current is kept unless it is
+// older than renewMargin, since every save is a realtime event pushed to every client.
+func stamped(current, now time.Time) (time.Time, bool) {
+	if !current.IsZero() && now.Sub(current) < renewMargin {
+		return current, false
+	}
+	return now, true
+}
+
+func fresh(at, now time.Time) bool {
+	return !at.IsZero() && now.Sub(at) < recordTTL
 }
 
 var errUnidentified = errors.New("catalog: a record needs a platform and a native id")

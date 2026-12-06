@@ -1,0 +1,128 @@
+package migrations
+
+import (
+	"encoding/json"
+	"fmt"
+
+	"ganigeorgiev.com/pocketbase/dbx"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
+)
+
+// reshapeData runs between the import of the snapshot (the new fields exist) and the drop of the fields it no longer defines
+// (the old ones are still stored). Each step guards itself on an old field or collection, which that drop removes, so it runs once
+// per database and a database created from the snapshot is never touched.
+func reshapeData(app core.App) error {
+	steps := []struct {
+		name string
+		run  func(core.App) error
+	}{
+		{"channels", reshapeChannels},
+		{"videos", reshapeVideos},
+		{"companion devices", dropCompanionDevices},
+	}
+	for _, step := range steps {
+		if err := step.run(app); err != nil {
+			return fmt.Errorf("reshape the %s: %w", step.name, err)
+		}
+	}
+	return nil
+}
+
+func storedField(app core.App, collection, field string) bool {
+	c, err := app.FindCollectionByNameOrId(collection)
+	return err == nil && c.Fields.GetByName(field) != nil
+}
+
+func exec(app core.App, query string) error {
+	_, err := app.DB().NewQuery(query).Execute()
+	return err
+}
+
+// realDate returns the stored date when it is one: neither empty nor the 1970 placeholder of a record that
+// was never fetched.
+func realDate(stored string) string {
+	at, err := types.ParseDateTime(stored)
+	if err != nil || at.Time().Year() <= 1970 {
+		return ""
+	}
+	return at.String()
+}
+
+// reshapeChannels folds subscriber_count, totals.video_count and totals.view_count into
+// totals.{subscribers, videos, views}, profile_synced_at into synced.metadata_at, and renames
+// channel_created_at. A subscriber count of 0 was how a channel that never had its profile looked: it is not
+// a total the provider reported, so it is left out.
+func reshapeChannels(app core.App) error {
+	if !storedField(app, "channels", "subscriber_count") {
+		return nil
+	}
+	var rows []struct {
+		ID            string  `db:"id"`
+		Subscribers   float64 `db:"subscriber_count"`
+		Totals        string  `db:"totals"`
+		ProfileSynced string  `db:"profile_synced_at"`
+		Synced        string  `db:"synced"`
+	}
+	err := app.DB().NewQuery(`SELECT [[id]], COALESCE([[subscriber_count]], 0) AS [[subscriber_count]], COALESCE([[totals]], '') AS [[totals]],
+		COALESCE([[profile_synced_at]], '') AS [[profile_synced_at]], COALESCE([[synced]], '') AS [[synced]] FROM {{channels}}`).All(&rows)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var previous struct {
+			VideoCount *float64 `json:"video_count"`
+			ViewCount  *float64 `json:"view_count"`
+		}
+		_ = json.Unmarshal([]byte(row.Totals), &previous)
+		totals := map[string]float64{}
+		if row.Subscribers > 0 {
+			totals["subscribers"] = row.Subscribers
+		}
+		if previous.VideoCount != nil {
+			totals["videos"] = *previous.VideoCount
+		}
+		if previous.ViewCount != nil {
+			totals["views"] = *previous.ViewCount
+		}
+		synced := map[string]any{}
+		_ = json.Unmarshal([]byte(row.Synced), &synced)
+		delete(synced, "metadata_at")
+		if at := realDate(row.ProfileSynced); at != "" {
+			synced["metadata_at"] = at
+		}
+		encodedTotals, err := json.Marshal(totals)
+		if err != nil {
+			return err
+		}
+		encodedSynced, err := json.Marshal(synced)
+		if err != nil {
+			return err
+		}
+		if _, err := app.DB().NewQuery(`UPDATE {{channels}} SET [[totals]] = {:totals}, [[synced]] = {:synced} WHERE [[id]] = {:id}`).
+			Bind(dbx.Params{"totals": string(encodedTotals), "synced": string(encodedSynced), "id": row.ID}).Execute(); err != nil {
+			return err
+		}
+	}
+	return exec(app, `UPDATE {{channels}} SET [[platform_created_at]] = [[channel_created_at]] WHERE COALESCE([[channel_created_at]], '') != ''`)
+}
+
+// reshapeVideos dates the fetch of a video a day before its former expiry (a stub that was never fetched has
+// none), renames creators to credits, and keeps in the metadata that a video is a stream in progress.
+func reshapeVideos(app core.App) error {
+	if !storedField(app, "videos", "expires_at") {
+		return nil
+	}
+	for _, query := range []string{
+		`UPDATE {{videos}} SET [[fetched_at]] = strftime('%Y-%m-%d %H:%M:%fZ', [[expires_at]], '-24 hours')
+			WHERE COALESCE([[expires_at]], '') > '1971-01-01'`,
+		`UPDATE {{videos}} SET [[credits]] = [[creators]] WHERE COALESCE([[creators]], '') != ''`,
+		`UPDATE {{videos}} SET [[metadata]] = json_set(CASE WHEN json_valid([[metadata]]) AND json_type([[metadata]]) = 'object' THEN [[metadata]] ELSE '{}' END, '$.live', json('true'))
+			WHERE [[live]] = 1`,
+	} {
+		if err := exec(app, query); err != nil {
+			return err
+		}
+	}
+	return nil
+}

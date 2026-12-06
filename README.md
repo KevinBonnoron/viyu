@@ -21,9 +21,9 @@ a Viyu server you choose.
 - Long videos retain quality/audio playlists and initialization routes independently of segment churn. Ordinary encrypted segment URLs survive eviction of their routing entries; URLs exceeding the token limit use short routes in the bounded cache. VOD recovery indexes are bounded and scoped to the signed-manifest generation; live playlists are never indexed.
 - Player gestures: click to play/pause immediately; rapid native mouse double-clicks (within 250 ms) or touch double taps on the left/right side seek five seconds backward/forward. Mouse seeking restores the initial playback state without flashing the play/pause icon: only that icon waits for the 250 ms window, not playback. Spaced clicks remain separate playback toggles. Hold the video for half a second with a mouse or finger for temporary 2× playback; releasing or cancelling restores the selected speed.
 - Live streams: LIVE badges, jump-to-live, read-only Twitch chat (live and VOD replay).
-- Channel profiles show provider-reported creation dates and public video totals; YouTube also supplies country and total views when available. Unknown metadata stays hidden, and existing profiles are enriched in the background. Loading placeholders match the profile layout and remain visible until the first coherent catalog response. Public and connected catalogs load 30 videos at a time on scroll, and title searches cover the whole indexed catalog. Changes to catalog contents or publication dates reconcile the loaded pages, with a final confirmation pass after synchronization completes. Filtered pages keep their scroll continuation while more results remain. Switching video/series tabs preserves the header and loaded content.
+- Channel profiles show provider-reported creation dates and public video totals; YouTube also supplies country and total views when available. Unknown metadata stays hidden, and existing profiles are enriched in the background. A channel page reads its videos, series and playlists straight from the database with realtime updates: the catalog fills in while the server lists the channel, without polling, and title searches cover every stored video of the channel.
 - Video comments with expandable reply threads; long comments and replies show four lines by default, with controls to read the full message or collapse it again.
-- Series inferred from YouTube and Twitch channel catalogs (and from Twitch collections), with seasons and next-episode playback. Recommendations prioritize the next eligible episode of a known series even outside series mode, without enabling autoplay, then favor videos from the watched video's publication period rather than today's newest uploads.
+- Series inferred from YouTube and Twitch channel catalogs, with seasons and next-episode playback; playlists published by a channel (Twitch collections) are listed and played in their own order. Recommendations prioritize the next eligible episode of a known series even outside series mode, without enabling autoplay, then favor videos from the watched video's publication period rather than today's newest uploads.
 - Recommendations beside a video exclude the current video, videos already watched by the active profile, and hidden subscriber-only videos before applying candidate limits, so excluded entries cannot crowd out eligible suggestions. They remain cache-only and do not change the subscriptions timeline.
 - Search across the sources you enabled; paste a video or channel link to open it.
 - Global command palette (`Ctrl+Alt+P`, or `⌘+Option+P` on Mac): navigation, profile switching, theme, language and private playback; `Ctrl+K` / `⌘+K` opens content search directly.
@@ -131,8 +131,8 @@ Server flags are PocketBase's: `viyu serve --http=127.0.0.1:8090 --dir=db/pb_dat
   use. The server operator can read your session by design: connect only to a server you trust.
 - **Terms-of-service risk.** Using a logged-in YouTube or Twitch session through automated tooling may violate their terms
   and can get the account restricted or banned. Viyu cannot prevent that; prefer a secondary account.
-- **Owners privacy.** Videos and channels fetched through a connected source belong to the accounts that fetched them
-  (`owners`) and are invisible to others. A fetch without a connected source makes the record public.
+- **Shared cache.** Videos and channels fetched through a connected source are stored like any other and visible to every
+  account on the server; the session itself (cookies) stays private to its owner.
 - **Third parties contacted by the browser** (allowed by the Content-Security-Policy, nothing else is):
   [SponsorBlock](https://sponsor.ajay.app) receives the YouTube video id for skip segments;
   [Return YouTube Dislike](https://returnyoutubedislike.com) receives the id when YouTube hides the dislike count;
@@ -252,7 +252,7 @@ Stack: Go 1.27, PocketBase 0.41, Wails 3 (`v3.1.0`, GTK4 build), React 19 with T
   - `internal/ytdlp`: the single yt-dlp runner (global concurrency budget, process-group kill, typed errors).
   - `internal/safehttp`: outbound HTTP client that refuses private/reserved addresses, redirects included.
   - `internal/cache`: generic TTL cache with single-flight.
-  - `internal/catalog`: video/channel records (upsert, `owners` privacy, presentation, history identity).
+  - `internal/catalog`: video/channel records (upsert, freshness, presentation, history identity).
   - `internal/media`: HLS proxy (manifest cache, playlist rewrite, resource type whitelist).
   - `internal/sources`: connected sessions (encrypted cookies) and per-account source activation.
   - `internal/accounts`, `subscriptions`, `feed`, `search`, `stats`, `comments`, `live`, `chat`: features.

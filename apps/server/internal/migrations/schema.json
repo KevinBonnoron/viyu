@@ -139,13 +139,8 @@
           "type": "text"
         },
         {
-          "id": "number3195651717",
-          "name": "subscriber_count",
-          "type": "number"
-        },
-        {
-          "id": "text2790143001",
-          "name": "channel_created_at",
+          "id": "text4020100150",
+          "name": "platform_created_at",
           "type": "text"
         },
         {
@@ -159,23 +154,9 @@
           "type": "json"
         },
         {
-          "id": "date2790143004",
-          "name": "profile_synced_at",
-          "type": "date"
-        },
-        {
-          "id": "date261981154",
-          "name": "expires_at",
-          "required": true,
-          "type": "date"
-        },
-        {
-          "cascadeDelete": false,
-          "collectionId": "_pb_users_auth_",
-          "id": "relation3601253010",
-          "maxSelect": 100000,
-          "name": "owners",
-          "type": "relation"
+          "id": "json4020100141",
+          "name": "synced",
+          "type": "json"
         },
         {
           "name": "created",
@@ -192,8 +173,8 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_unique_channel ON channels (platform, platform_id)"
       ],
-      "listRule": "@request.auth.id != '' && (owners:length = 0 || owners.id ?= @request.auth.id)",
-      "viewRule": "@request.auth.id != '' && (owners:length = 0 || owners.id ?= @request.auth.id)",
+      "listRule": "@request.auth.id != ''",
+      "viewRule": "@request.auth.id != ''",
       "createRule": null,
       "updateRule": null,
       "deleteRule": null
@@ -402,8 +383,8 @@
           "type": "json"
         },
         {
-          "id": "json2940014833",
-          "name": "creators",
+          "id": "json4020100151",
+          "name": "credits",
           "type": "json"
         },
         {
@@ -412,9 +393,8 @@
           "type": "date"
         },
         {
-          "id": "date261981154",
-          "name": "expires_at",
-          "required": true,
+          "id": "date4020100152",
+          "name": "fetched_at",
           "type": "date"
         },
         {
@@ -434,28 +414,20 @@
           "type": "text"
         },
         {
-          "id": "bool4020100044",
-          "name": "live",
-          "type": "bool"
-        },
-        {
           "id": "bool4020100045",
           "name": "subscriber_only",
           "type": "bool"
+        },
+        {
+          "id": "date4020100140",
+          "name": "delisted_at",
+          "type": "date"
         },
         {
           "collectionId": "pbc_3009067695",
           "id": "relation2734263879",
           "maxSelect": 1,
           "name": "channel",
-          "type": "relation"
-        },
-        {
-          "cascadeDelete": false,
-          "collectionId": "_pb_users_auth_",
-          "id": "relation3601253010",
-          "maxSelect": 100000,
-          "name": "owners",
           "type": "relation"
         },
         {
@@ -472,10 +444,11 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_unique_video ON videos (platform_id, platform)",
-        "CREATE INDEX idx_videos_channel_published ON videos (channel, published)"
+        "CREATE INDEX idx_videos_channel_published ON videos (channel, published)",
+        "CREATE INDEX idx_videos_channel_delisted ON videos (channel, delisted_at, published)"
       ],
-      "listRule": "@request.auth.id != '' && (owners:length = 0 || owners.id ?= @request.auth.id)",
-      "viewRule": "@request.auth.id != '' && (owners:length = 0 || owners.id ?= @request.auth.id)",
+      "listRule": "@request.auth.id != ''",
+      "viewRule": "@request.auth.id != ''",
       "createRule": null,
       "updateRule": null,
       "deleteRule": null
@@ -538,6 +511,86 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_series_channel_name ON series (channel, name)"
+      ],
+      "listRule": "@request.auth.id != ''",
+      "viewRule": "@request.auth.id != ''",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null
+    },
+    {
+      "name": "playlists",
+      "id": "pbc_4020100120",
+      "type": "base",
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "id": "text4020100121",
+          "name": "platform_id",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "id": "text4020100122",
+          "name": "name",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "id": "text4020100123",
+          "name": "thumbnail",
+          "type": "text"
+        },
+        {
+          "id": "number4020100124",
+          "min": 0,
+          "name": "position",
+          "onlyInt": true,
+          "type": "number"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "pbc_3009067695",
+          "id": "relation4020100125",
+          "maxSelect": 1,
+          "name": "channel",
+          "required": true,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "pbc_515447164",
+          "id": "relation4020100126",
+          "maxSelect": 100000,
+          "name": "videos",
+          "type": "relation"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_unique_playlist_channel ON playlists (channel, platform_id)",
+        "CREATE INDEX idx_playlists_channel_position ON playlists (channel, position)"
       ],
       "listRule": "@request.auth.id != ''",
       "viewRule": "@request.auth.id != ''",
@@ -874,151 +927,6 @@
       "deleteRule": null
     },
     {
-      "name": "channel_catalogs",
-      "id": "pbc_2591226406",
-      "type": "base",
-      "fields": [
-        {
-          "autogeneratePattern": "[a-z0-9]{15}",
-          "id": "text3208210256",
-          "max": 15,
-          "min": 15,
-          "name": "id",
-          "pattern": "^[a-z0-9]+$",
-          "primaryKey": true,
-          "required": true,
-          "system": true,
-          "type": "text"
-        },
-        {
-          "id": "select961728715",
-          "maxSelect": 1,
-          "name": "platform",
-          "required": true,
-          "type": "select",
-          "values": ["youtube", "twitch", "peertube"]
-        },
-        {
-          "id": "text4293282159",
-          "name": "platform_id",
-          "required": true,
-          "type": "text"
-        },
-        {
-          "id": "select2063623452",
-          "maxSelect": 1,
-          "name": "status",
-          "required": true,
-          "type": "select",
-          "values": ["pending", "running", "complete", "error"]
-        },
-        {
-          "id": "date1410257210",
-          "name": "completed_at",
-          "type": "date"
-        },
-        {
-          "hidden": true,
-          "id": "text3476367252",
-          "name": "task_generation",
-          "type": "text"
-        },
-        {
-          "hidden": true,
-          "id": "json4020100071",
-          "name": "collections",
-          "type": "json"
-        },
-        {
-          "collectionId": "pbc_3009067695",
-          "id": "relation2734263879",
-          "maxSelect": 1,
-          "name": "channel",
-          "type": "relation"
-        },
-        {
-          "name": "created",
-          "type": "autodate",
-          "onCreate": true
-        },
-        {
-          "name": "updated",
-          "type": "autodate",
-          "onCreate": true,
-          "onUpdate": true
-        }
-      ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_channel_catalog ON channel_catalogs (platform_id, platform)"
-      ],
-      "listRule": null,
-      "viewRule": null,
-      "createRule": null,
-      "updateRule": null,
-      "deleteRule": null
-    },
-    {
-      "name": "channel_catalog_entries",
-      "id": "pbc_3400155242",
-      "type": "base",
-      "fields": [
-        {
-          "autogeneratePattern": "[a-z0-9]{15}",
-          "id": "text3208210256",
-          "max": 15,
-          "min": 15,
-          "name": "id",
-          "pattern": "^[a-z0-9]+$",
-          "primaryKey": true,
-          "required": true,
-          "system": true,
-          "type": "text"
-        },
-        {
-          "id": "text3542510651",
-          "name": "generation",
-          "required": true,
-          "type": "text"
-        },
-        {
-          "cascadeDelete": true,
-          "collectionId": "pbc_2591226406",
-          "id": "relation455881287",
-          "maxSelect": 1,
-          "name": "catalog",
-          "required": true,
-          "type": "relation"
-        },
-        {
-          "name": "video",
-          "type": "relation",
-          "required": true,
-          "collectionId": "pbc_515447164",
-          "maxSelect": 1,
-          "cascadeDelete": true
-        },
-        {
-          "name": "created",
-          "type": "autodate",
-          "onCreate": true
-        },
-        {
-          "name": "updated",
-          "type": "autodate",
-          "onCreate": true,
-          "onUpdate": true
-        }
-      ],
-      "indexes": [
-        "CREATE UNIQUE INDEX idx_channel_catalog_video ON channel_catalog_entries (catalog, video)"
-      ],
-      "listRule": null,
-      "viewRule": null,
-      "createRule": null,
-      "updateRule": null,
-      "deleteRule": null
-    },
-    {
       "name": "video_reactions",
       "id": "pbc_3019457712",
       "type": "base",
@@ -1198,6 +1106,99 @@
       ],
       "indexes": [
         "CREATE UNIQUE INDEX idx_source_activation_user_platform ON source_activations (user, platform)"
+      ],
+      "listRule": null,
+      "viewRule": null,
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null
+    },
+    {
+      "name": "jobs",
+      "id": "pbc_4020100130",
+      "type": "base",
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "id": "select4020100131",
+          "maxSelect": 1,
+          "name": "kind",
+          "required": true,
+          "type": "select",
+          "values": ["channel_listing"]
+        },
+        {
+          "id": "text4020100132",
+          "name": "key",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "id": "json4020100133",
+          "name": "payload",
+          "type": "json"
+        },
+        {
+          "id": "select4020100134",
+          "maxSelect": 1,
+          "name": "status",
+          "required": true,
+          "type": "select",
+          "values": ["pending", "running", "complete", "failed"]
+        },
+        {
+          "id": "number4020100135",
+          "min": 0,
+          "name": "attempts",
+          "onlyInt": true,
+          "type": "number"
+        },
+        {
+          "id": "date4020100136",
+          "name": "run_after",
+          "type": "date"
+        },
+        {
+          "id": "date4020100137",
+          "name": "started_at",
+          "type": "date"
+        },
+        {
+          "id": "date4020100138",
+          "name": "finished_at",
+          "type": "date"
+        },
+        {
+          "id": "text4020100139",
+          "name": "error",
+          "type": "text"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_unique_job_kind_key ON jobs (kind, key)",
+        "CREATE INDEX idx_jobs_kind_status ON jobs (kind, status)"
       ],
       "listRule": null,
       "viewRule": null,

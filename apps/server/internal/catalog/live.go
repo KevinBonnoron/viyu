@@ -22,15 +22,15 @@ var stubReferences = []struct{ collection, filter string }{
 }
 
 // EndLive forgets the streams of a channel of the platform that has just been found not to be live. A
-// video's live flag is only written when its full metadata is fetched, so without this a stream that
-// ended would keep its "live" badge in every listing for good.
+// video's stream mark is only written when its full metadata is fetched, so without this a stream that
+// ended would never be fetched again for its final duration and date.
 //
-// Every stream video of the channel is turned into an ordinary one: the flag is cleared and the metadata
+// Every stream video of the channel is turned into an ordinary one: the mark is cleared and the metadata
 // expired, so the next opening fetches the final duration and date. The pseudo-video that stands for the
 // stream in progress (end.StubVideoID) is deleted instead, since the replay appears under its own id,
 // unless something references it: a record someone liked, watched or put in a series is kept, because
-// deleting a video cascades to all of those. It then stays flagged, which clients ignore because they
-// only show a flagged video while the live lookup confirms it.
+// deleting a video cascades to all of those. It then stays marked, which only the live lookup ever
+// surfaces.
 func (s *Store) EndLive(platformID string, end platform.LiveEnd) error {
 	invalidation := liveInvalidation{platform: platformID}
 	if end.StubVideoID != "" {
@@ -83,7 +83,7 @@ func (s *Store) endLive(platformID string, end platform.LiveEnd, invalidation *l
 		switch {
 		case err == nil:
 			stubRecordID = stub.Id
-			if stub.GetBool("live") {
+			if MetadataOf(stub).Live {
 				if err := s.dropStub(stub); err != nil {
 					errs = append(errs, err)
 				}
@@ -108,7 +108,7 @@ func (s *Store) endLive(platformID string, end platform.LiveEnd, invalidation *l
 		return errors.Join(errs...)
 	}
 	invalidation.channelID = channel.Id
-	records, err := s.app.FindRecordsByFilter(videos, "channel = {:channel} && live = true", "", 0, 0, dbx.Params{"channel": channel.Id})
+	records, err := s.app.FindRecordsByFilter(videos, "channel = {:channel} && "+StreamFilter, "", 0, 0, dbx.Params{"channel": channel.Id})
 	if err != nil {
 		return errors.Join(append(errs, err)...)
 	}
@@ -116,10 +116,9 @@ func (s *Store) endLive(platformID string, end platform.LiveEnd, invalidation *l
 		if record.Id == stubRecordID {
 			continue
 		}
-		record.Set("live", false)
-		ExpireMetadata(record)
+		EndStream(record)
 		if err := s.app.Save(record); err != nil {
-			errs = append(errs, fmt.Errorf("clear the live flag of video %s: %w", record.Id, err))
+			errs = append(errs, fmt.Errorf("end the stream of video %s: %w", record.Id, err))
 		} else {
 			invalidation.videoIDs = append(invalidation.videoIDs, record.GetString("platform_id"))
 		}

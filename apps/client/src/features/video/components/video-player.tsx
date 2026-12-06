@@ -187,7 +187,7 @@ function VideoPlayer({
   const channelProfile = useChannelProfile(videoMeta?.channelId || null);
   const channelAvatar = channelProfile?.thumbnail ?? '';
   const storedDuration = useVideoDuration(videoId);
-  const channelSubscriberCount = channelProfile && channelProfile.subscriber_count > 0 ? channelProfile.subscriber_count : null;
+  const channelSubscriberCount = channelProfile?.totals?.subscribers || null;
   // The audience of a stream moves: it is asked again every minute (the server caches a channel's status that long).
   const liveNow = useChannelLive(videoMeta?.live ? videoMeta.channelId : '', 60_000);
   const [reactionPending, setReactionPending] = useState(false);

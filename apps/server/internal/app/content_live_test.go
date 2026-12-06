@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -177,24 +178,24 @@ func TestTheLiveRouteEndsTheStreamsOfAChannelThatIsNotLive(t *testing.T) {
 	if _, err := newStore(app).FindVideo("twitch", "quiet"); err == nil {
 		t.Fatal("the record of a Twitch stream that ended is still listed")
 	}
-	if record, err := newStore(app).FindVideo("twitch", "onair"); err != nil || !record.GetBool("live") {
+	if record, err := newStore(app).FindVideo("twitch", "onair"); err != nil || !catalog.MetadataOf(record).Live {
 		t.Fatalf("a stream still in progress must keep its record and flag: %v", err)
 	}
 	// The like blocks the deletion: the record stays flagged, so clients keep hiding it until it is really live again.
-	if record, err := newStore(app).FindVideo("twitch", "liked"); err != nil || !record.GetBool("live") {
+	if record, err := newStore(app).FindVideo("twitch", "liked"); err != nil || !catalog.MetadataOf(record).Live {
 		t.Fatalf("a liked stream's record must survive: %v", err)
 	}
 	if _, err := app.FindRecordById("video_reactions", reaction.Id); err != nil {
 		t.Fatalf("the like was lost: %v", err)
 	}
 	reloaded, err := app.FindRecordById("videos", ended)
-	if err != nil || reloaded.GetBool("live") {
+	if err != nil || catalog.MetadataOf(reloaded).Live {
 		t.Fatalf("the flag of a stream that ended must be cleared: %v", err)
 	}
 	if catalog.MetadataOf(reloaded).Fresh() {
 		t.Fatal("its metadata must be expired so the next opening fetches the final details")
 	}
-	if still, err := app.FindRecordById("videos", running); err != nil || !still.GetBool("live") {
+	if still, err := app.FindRecordById("videos", running); err != nil || !catalog.MetadataOf(still).Live {
 		t.Fatalf("a stream in progress keeps its flag: %v", err)
 	}
 }
@@ -209,7 +210,7 @@ func TestTheUpkeepClearsStreamsThatEndedWithoutAnyRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	channel.Set("expires_at", time.Now().Add(time.Hour).UTC().Format(platform.StoredLayout))
+	catalog.SetSynced(channel, catalog.Synced{MetadataAt: types.NowDateTime()})
 	if err := app.Save(channel); err != nil {
 		t.Fatal(err)
 	}

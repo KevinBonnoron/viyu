@@ -47,13 +47,13 @@ func TestStoringAYouTubeVideoDropsSignedLiveThumbnailsAndEndsWithHqdefault(t *te
 	listed := owner
 	listed.ID, listed.Title, listed.Live = liveID, "On air", true
 	listed.Thumbnail, listed.Thumbnails = signedLive, []string{signedLive}
-	mustStore(t, s, listed, "")
+	mustStore(t, s, listed)
 	if got := storedThumbnails(t, s, "youtube", liveID); !slices.Equal(got, []string{hqdefault}) {
 		t.Fatalf("listing: %q", got)
 	}
 
 	answer := listed
-	if err := s.StoreVideo(&answer, ""); err != nil {
+	if err := s.StoreVideo(&answer); err != nil {
 		t.Fatal(err)
 	}
 	if answer.Thumbnail != hqdefault || !slices.Equal(answer.Thumbnails, []string{hqdefault}) {
@@ -62,14 +62,14 @@ func TestStoringAYouTubeVideoDropsSignedLiveThumbnailsAndEndsWithHqdefault(t *te
 
 	lookup := owner
 	lookup.ID, lookup.Live = "liveLookup1", true
-	mustStore(t, s, lookup, "")
+	mustStore(t, s, lookup)
 	if got := storedThumbnails(t, s, "youtube", "liveLookup1"); !slices.Equal(got, []string{"https://i.ytimg.com/vi/liveLookup1/hqdefault.jpg"}) {
 		t.Fatalf("live lookup: %q", got)
 	}
 
 	single := owner
 	single.ID, single.Thumbnail = "singleThumb", signedLive
-	mustStore(t, s, single, "")
+	mustStore(t, s, single)
 	if got := storedThumbnails(t, s, "youtube", "singleThumb"); !slices.Equal(got, []string{"https://i.ytimg.com/vi/singleThumb/hqdefault.jpg"}) {
 		t.Fatalf("thumbnail only: %q", got)
 	}
@@ -77,7 +77,7 @@ func TestStoringAYouTubeVideoDropsSignedLiveThumbnailsAndEndsWithHqdefault(t *te
 	later := owner
 	later.ID, later.Thumbnails = liveID, []string{signedLive, stableCover}
 	later.Thumbnail = signedLive
-	mustStore(t, s, later, "")
+	mustStore(t, s, later)
 	if got := storedThumbnails(t, s, "youtube", liveID); !slices.Equal(got, []string{stableCover, hqdefault}) {
 		t.Fatalf("later listing: %q", got)
 	}
@@ -88,7 +88,7 @@ func TestStoringAYouTubeVideoDropsSignedLiveThumbnailsAndEndsWithHqdefault(t *te
 
 	found := owner
 	found.ID, found.Thumbnails = "searchedVid", []string{signedLive}
-	if _, dropped, err := s.StoreResults([]platform.Result{{Video: &found}}, ""); err != nil || dropped != 0 {
+	if _, dropped, err := s.StoreResults([]platform.Result{{Video: &found}}); err != nil || dropped != 0 {
 		t.Fatalf("search results: dropped=%d err=%v", dropped, err)
 	}
 	if got := storedThumbnails(t, s, "youtube", "searchedVid"); !slices.Equal(got, []string{"https://i.ytimg.com/vi/searchedVid/hqdefault.jpg"}) {
@@ -103,7 +103,7 @@ func TestStoringATwitchVideoDropsTheProcessingPlaceholder(t *testing.T) {
 	t.Parallel()
 	s, _ := newRealStore(t)
 	video := platform.Video{ID: "2345678901", Platform: "twitch", ChannelID: "zerator", ChannelName: "ZeratoR", Thumbnail: processing, Thumbnails: []string{processing, vodPreview}}
-	stored := mustStore(t, s, video, "")
+	stored := mustStore(t, s, video)
 	if got := storedThumbnails(t, s, "twitch", "2345678901"); !slices.Equal(got, []string{vodPreview}) {
 		t.Fatalf("stored: %q", got)
 	}
@@ -112,13 +112,13 @@ func TestStoringATwitchVideoDropsTheProcessingPlaceholder(t *testing.T) {
 	}
 
 	processingOnly := platform.Video{ID: "2345678902", Platform: "twitch", ChannelID: "zerator", ChannelName: "ZeratoR", Thumbnails: []string{processing}}
-	mustStore(t, s, processingOnly, "")
+	mustStore(t, s, processingOnly)
 	if got := storedThumbnails(t, s, "twitch", "2345678902"); len(got) != 0 {
 		t.Fatalf("only the placeholder: %q", got)
 	}
 
 	later := platform.Video{ID: "2345678902", Platform: "twitch", ChannelID: "zerator", ChannelName: "ZeratoR", Thumbnails: []string{vodPreview}}
-	mustStore(t, s, later, "")
+	mustStore(t, s, later)
 	if got := storedThumbnails(t, s, "twitch", "2345678902"); !slices.Equal(got, []string{vodPreview}) {
 		t.Fatalf("a real preview replaces nothing: %q", got)
 	}
@@ -128,7 +128,7 @@ func TestCleanStoredThumbnailsRewritesOnlyWhatTheRulesChangeAndIsIdempotent(t *t
 	t.Parallel()
 	_, app := newRealStore(t)
 	row := func(platformID, id string, thumbnails any) string {
-		return testRecord(t, app, "videos", map[string]any{"platform": platformID, "platform_id": id, "thumbnails": thumbnails, "expires_at": "2030-01-01 00:00:00.000Z"}).Id
+		return testRecord(t, app, "videos", map[string]any{"platform": platformID, "platform_id": id, "thumbnails": thumbnails}).Id
 	}
 	signed := row("youtube", liveID, []string{signedLive})
 	regular := row("youtube", "regularVid1", []string{"https://i.ytimg.com/vi/regularVid1/hq720.jpg?sqp=a&rs=b", "https://i.ytimg.com/vi/regularVid1/hqdefault.jpg"})

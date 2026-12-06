@@ -105,18 +105,17 @@ A numbered series label in final parentheses or brackets keeps its complete name
 sentence punctuation is ignored. Shorter and longer names on the same channel may be joined when their numbering is
 continuous and their publication order agrees. An explicitly numbered title is never treated as an unnumbered introduction.
 
-A Twitch collection (a list of VODs a streamer put together and named) is a series of its own, called like the collection and
-in its order, whatever the titles say; its videos no longer take part in the inference. Twitch cannot list a collection of
-more than 100 videos, so those are left to the titles. A video that Twitch let expire leaves its series, which disappears
-once fewer than two videos remain.
+Playlists that a channel published (Twitch collections) are shown in the channel's **Playlists** tab; opening one plays its
+videos in the playlist's order. They do not create series. Twitch cannot list a collection of more than 100 videos. A video
+that Twitch let expire leaves its playlists and series, and a series disappears once fewer than two videos remain.
 
 When a numbering starts over (a demo, then the released game), Viyu may split the series into seasons; titles that name
 seasons show one collapsible block per season with a **Play season** button, otherwise a single **Play series** button.
 
 Episode numbers come from titles first. For videos without one, the server can read the number from thumbnails with OCR if
 the administrator's server was built with it and the switch is on. Conflicting or failed results never invent a number.
-Opening a channel starts a background job that fetches its whole catalog, not only the latest videos; the Series tab of a
-channel page fills in as the analysis finishes.
+Opening a channel starts a background job that fetches its whole catalog, not only the latest videos; the Videos, Series and
+Playlists tabs of a channel page fill in as the listing and the analysis finish.
 
 ## History and likes
 

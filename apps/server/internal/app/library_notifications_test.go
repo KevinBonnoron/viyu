@@ -28,7 +28,11 @@ type libNotifications struct {
 // created: the notifications count what was stored after the profile last looked.
 func libRelease(t *testing.T, app core.App, channel *core.Record, id, published string, created time.Time, live bool) {
 	t.Helper()
-	record := libRecord(t, app, "videos", map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published, "expires_at": "2030-01-01 00:00:00.000Z", "live": live})
+	values := map[string]any{"platform": channel.GetString("platform"), "platform_id": id, "channel": channel.Id, "published": published}
+	if live {
+		values["metadata"] = map[string]any{"live": true}
+	}
+	record := libRecord(t, app, "videos", values)
 	if _, err := app.DB().NewQuery("UPDATE videos SET created = {:created} WHERE id = {:id}").Bind(dbx.Params{"created": created.UTC().Format(platform.StoredLayout), "id": record.Id}).Execute(); err != nil {
 		t.Fatal(err)
 	}
