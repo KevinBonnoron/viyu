@@ -1,8 +1,8 @@
 # Settings and accounts
 
 Open **Settings** from the account menu at the bottom left of the sidebar. On small screens the sidebar becomes a bottom bar
-(Feed, Search, Subscriptions, History, More); **More** opens a sheet with likes, sources, settings, server selection
-and logout. The search field in Settings looks through all tabs, ignoring accents.
+(Feed, Search, Subscriptions, History, then your account); the account tab opens a sheet with your other accounts,
+notifications, likes, sources, settings, server selection and logout. The search field in Settings looks through all tabs, ignoring accents.
 
 ## Account
 
@@ -20,6 +20,18 @@ account, which an administrator creates in **Settings → Administration**.
   An imported entry is marked watched when its saved position or accumulated watch time reaches 90 % of a known duration,
   even if the file says otherwise. Explicit watched marks are kept, and an unknown duration does not imply completion.
 
+## Accounts on this device
+
+The login form has **Remember this account on this device**, checked by default; registering always remembers the new
+account. A device can remember several accounts, for example yours and those of the people who share it. The device keeps
+each account's session token, never its password.
+
+The account menu (the account popover in the desktop sidebar, the account sheet on mobile) lists the accounts remembered
+on this device, never the users of the server. Choosing one switches to it without a password and reloads the app. **Add
+an account** opens the login form, and **forget** next to an account removes it from the device. When a remembered session
+has expired or was revoked, choosing it opens the login form with the email address already filled in. **Logout** forgets
+the current account and offers the remaining remembered ones.
+
 ## Upgrading from profiles
 
 Servers updated from a version where accounts had several profiles move that data to the account: every profile becomes a
@@ -30,7 +42,7 @@ profile's colour becomes the account's accent colour.
 
 **Appearance** offers light, dark or system theme. The theme is a per-device preference; the accent colour (ten palettes,
 teal by default) belongs to your account and is chosen in **Settings → Appearance**. **Theme** in the desktop sidebar or in
-**More** on mobile toggles between light and dark. **Language** switches the interface between English and French.
+the account sheet on mobile toggles between light and dark. **Language** switches the interface between English and French.
 
 ## Playback preferences
 

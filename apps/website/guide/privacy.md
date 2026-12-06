@@ -18,6 +18,8 @@ Rate limits protect the server from bursts, and the administrator can close publ
 - Optionally, your connected-source cookies (below).
 
 The server operator and anyone with access to its data directory can read your viewing data. Export files contain it too.
+A device that remembers your account keeps its session token (never the password) until you forget the account or log
+out.
 
 ## Who can see a video or channel record
 
