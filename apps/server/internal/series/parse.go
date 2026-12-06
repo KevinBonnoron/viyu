@@ -27,8 +27,7 @@ var (
 	pairedSeries   = regexp.MustCompile(`(?:^|\s)[-–—]\s*(.+?)\s*[-–—]\s*(?:\[[^\]]*\]\s*)*$`)
 	titleSeparator = regexp.MustCompile(`\s+[-–—•]\s+`)
 	trailingNote   = regexp.MustCompile(`\s*\[[^\]]*\]\s*$`)
-	closedGroup    = regexp.MustCompile(`[(\[][^()\[\]]*[)\]]`)
-	trailingGroup  = regexp.MustCompile(`[(\[]([^()\[\]]*)[)\]]\s*$`)
+	closedGroup    = regexp.MustCompile(`[(\[]([^()\[\]]*)[)\]]`)
 	seasonCompact  = regexp.MustCompile(`(?i)(?:^|[\s|:–—(\[-])s([0-9]{1,2})[\s._-]*(?:episode|épisode|ep|ép|e)[\s._-]*([0-9]{1,3})\b`)
 	seasonWords    = regexp.MustCompile(`(?i)(?:^|[\s|:–—-])(?:season|saison)\s*([0-9]{1,2})[\s.,:|–—-]*(?:episode|épisode|epis|épis|ep|ép)[\s.:-]*([0-9]{1,3})\b`)
 	episodeMarker  = regexp.MustCompile(`(?i)(?:^|[\s|:–—(\[-])(?:episode|épisode|epis|épis|ep|ép|n[°º])[\s.:-]*(?:n[°ºo]\s*)?([0-9]{1,3}(?:\.[0-9]+)?)\b`)
@@ -79,6 +78,8 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 		candidate, explicit = match[1], true
 	} else if parts := splitPipes(title); len(parts) > 1 {
 		candidate, explicit = p.pipeLabel(parts), true
+	} else if label, ok := p.groupLabel(title); ok {
+		candidate, explicit = label, true
 	} else if parts := splitTitle(title); len(parts) > 1 {
 		// A numbered suffix after a spaced dash or bullet is an explicit series label when a name stands
 		// before its marker ("Show - Series #12", "Episode title • Series (Partie 3)"); a marker alone
@@ -89,8 +90,6 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 		if rest, number, _ := p.Number(suffix); number != nil && trimName(rest) != "" {
 			candidate, explicit = suffix, true
 		}
-	} else if label, ok := p.groupLabel(title); ok {
-		candidate, explicit = label, true
 	}
 	if explicit && onlyTags(candidate) {
 		return Parsed{}, false
@@ -122,18 +121,52 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 	return Parsed{Name: name, Episode: episode, Season: season}, true
 }
 
-// groupLabel takes a trailing group holding a numbered name as the whole label, dashes included:
-// "Episode title (Let's play Game - BONUS #1)".
+type endGroup struct{ content, outside string }
+
+// endGroups lists the groups a title ends with, last first. Only other groups, emoji and tags may follow
+// them: "Chapter (Game - BONUS #1) (Let's Play) 🔥".
+func endGroups(title string) []endGroup {
+	var found []endGroup
+	groups := closedGroup.FindAllStringSubmatchIndex(title, -1)
+	for i := len(groups) - 1; i >= 0; i-- {
+		group := groups[i]
+		if !tailNoise(title[group[1]:]) {
+			break
+		}
+		found = append(found, endGroup{
+			content: strings.TrimSpace(title[group[2]:group[3]]),
+			outside: title[:group[0]] + " " + title[group[1]:],
+		})
+	}
+	return found
+}
+
+func tailNoise(tail string) bool {
+	tail = closedGroup.ReplaceAllString(tail, " ")
+	tail = strings.Map(func(r rune) rune {
+		if decoration(r) {
+			return ' '
+		}
+		return r
+	}, tail)
+	tail = strings.TrimSpace(tail)
+	return tail == "" || onlyTags(tail)
+}
+
+// groupLabel takes a group the title ends with, when it holds a numbered name, as the whole label, dashes
+// included: "Episode title (Let's play Game - BONUS #1)". A marker outside the group stays the episode's.
 func (p *Parser) groupLabel(title string) (string, bool) {
-	group := trailingGroup.FindStringSubmatch(stripNotes(title))
-	if group == nil {
-		return "", false
+	for _, group := range endGroups(title) {
+		rest, number, _ := p.Number(group.content)
+		if number == nil || !p.validName(trimName(rest)) {
+			continue
+		}
+		if outside, _, _ := p.Number(group.outside); outside != group.outside {
+			continue
+		}
+		return group.content, true
 	}
-	label := strings.TrimSpace(group[1])
-	if rest, number, _ := p.Number(label); number == nil || !p.validName(trimName(rest)) {
-		return "", false
-	}
-	return label, true
+	return "", false
 }
 
 // splitTitle ignores the spaced dashes and bullets inside a parenthesised or bracketed group: they belong to

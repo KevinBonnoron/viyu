@@ -102,7 +102,7 @@ func (p *Parser) Infer(videos []platform.Video, episodes map[string]int) []Serie
 		}
 		group.Items = append(group.Items, Item{Video: video, Episode: parsed.Episode, Season: parsed.Season})
 	}
-	joinNames(groups, episodes)
+	joinNames(groups, openers, episodes)
 	list := make([]Series, 0, len(groups))
 	for _, group := range groups {
 		if len(group.Items) < 2 {
@@ -134,11 +134,17 @@ func (p *Parser) WithEpisodes(list []Series, episodes map[string]int) {
 }
 
 // openerLabel is the series a title names only by its last segment after a bullet or a spaced dash
-// ("Episode title • Series"), with no episode marker; "" when the title has no such segment. Such a title
-// names no series by itself (nothing tells which side is the series): it only joins one that other
-// videos, numbered, already establish.
+// ("Episode title • Series"), or by a closing group that holds such a dash ("Episode title (Game - BONUS)"),
+// with no episode marker; "" when the title has neither. Such a title names no series by itself (nothing
+// tells which side is the series): it only joins one that other videos, numbered, already establish.
 func (p *Parser) openerLabel(title string) string {
-	parts := splitTitle(strings.TrimSpace(title))
+	title = strings.TrimSpace(title)
+	for _, group := range endGroups(title) {
+		if label := trimName(group.content); titleSeparator.MatchString(group.content) && p.validName(label) {
+			return label
+		}
+	}
+	parts := splitTitle(title)
 	if len(parts) < 2 {
 		return ""
 	}
