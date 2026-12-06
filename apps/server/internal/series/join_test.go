@@ -81,6 +81,78 @@ func TestInferRefusesToJoinNamesWhoseNumberingDoesNotContinue(t *testing.T) {
 	}
 }
 
+func TestInferJoinsFractionalNumbering(t *testing.T) {
+	t.Parallel()
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "1", Title: "Intro (Let's play FUTURE REDEEMED #1.2)", Published: "2026-03-01"},
+		platform.Video{ID: "2", Title: "Suite (Let's play XENOBLADE CHRONICLES 3 - FUTURE REDEEMED #2.2)", Published: "2026-03-02"},
+	)...)
+	if len(list) != 1 || !reflect.DeepEqual(ids(list[0]), []string{"1", "2"}) {
+		t.Fatalf("series=%+v", list)
+	}
+}
+
+func TestInferJoinsWhenOnePublicationIsKnownOnlyToTheDay(t *testing.T) {
+	t.Parallel()
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "1", Title: futureRedeemedIntro, Published: "2026-03-01T12:00:00Z"},
+		platform.Video{ID: "2", Title: futureRedeemedNext, Published: "2026-03-01"},
+	)...)
+	if len(list) != 1 || !reflect.DeepEqual(ids(list[0]), []string{"1", "2"}) {
+		t.Fatalf("series=%+v", list)
+	}
+	list = infer(channelVideos("UCantistar",
+		platform.Video{ID: "1", Title: futureRedeemedIntro, Published: "2026-03-02T12:00:00Z"},
+		platform.Video{ID: "2", Title: futureRedeemedNext, Published: "2026-03-01"},
+	)...)
+	if len(list) != 0 {
+		t.Fatalf("an earlier day contradicts the numbers: %+v", list)
+	}
+}
+
+func TestInferKeepsTheUnnumberedOpenerOfAJoinedSeries(t *testing.T) {
+	t.Parallel()
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "0", Title: "Intro • Future Redeemed", Published: "2026-03-01"},
+		platform.Video{ID: "2", Title: "Future Redeemed #2", Published: "2026-03-02"},
+		platform.Video{ID: "3", Title: "Future Redeemed #3", Published: "2026-03-03"},
+		platform.Video{ID: "4", Title: "Xenoblade Future Redeemed #4", Published: "2026-03-04"},
+	)...)
+	if len(list) != 1 || list[0].Title != "Xenoblade Future Redeemed" || !reflect.DeepEqual(ids(list[0]), []string{"0", "2", "3", "4"}) {
+		t.Fatalf("series=%+v", list)
+	}
+	if first := list[0].Items[0]; first.Episode == nil || *first.Episode != 1 {
+		t.Fatalf("opener=%+v", first)
+	}
+}
+
+func TestInferAttachesTheUnnumberedOpenerNamedByAGroup(t *testing.T) {
+	t.Parallel()
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "0", Title: "Intro (Let's play - BONUS)"},
+		platform.Video{ID: "2", Title: "Un (Let's play - BONUS #2)"},
+		platform.Video{ID: "3", Title: "Deux (Let's play - BONUS #3)"},
+	)...)
+	if len(list) != 1 || list[0].Title != "Let's play - BONUS" || !reflect.DeepEqual(ids(list[0]), []string{"0", "2", "3"}) {
+		t.Fatalf("series=%+v", list)
+	}
+	if first := list[0].Items[0]; first.Episode == nil || *first.Episode != 1 {
+		t.Fatalf("opener=%+v", first)
+	}
+}
+
+func TestInferGroupsChaptersWhoseTitlesDifferAroundTheGroup(t *testing.T) {
+	t.Parallel()
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "1", Title: "Intro - First chapter (Let's play Game - BONUS #1)", Published: "2026-03-01"},
+		platform.Video{ID: "2", Title: "Intro - Second chapter (Let's play Game - BONUS #2) 🔥", Published: "2026-03-02"},
+		platform.Video{ID: "3", Title: "Third chapter (Let's play Game - BONUS #3) (Let's Play)", Published: "2026-03-03"},
+	)...)
+	if len(list) != 1 || list[0].Title != "Let's play Game - BONUS" || !reflect.DeepEqual(ids(list[0]), []string{"1", "2", "3"}) {
+		t.Fatalf("series=%+v", list)
+	}
+}
+
 func TestInferDoesNotJoinNamesAcrossChannels(t *testing.T) {
 	t.Parallel()
 	videos := channelVideos("UCantistar", platform.Video{ID: "a", Title: futureRedeemedIntro, Published: "2026-03-01"})

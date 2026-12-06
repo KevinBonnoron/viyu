@@ -230,6 +230,12 @@ var parseMatrix = []themed{
 		{"Un chapitre additionnel PROMETTEUR ! (Let's play découverte XENOBLADE CHRONICLES - BONUS #1)", "Let's play découverte XENOBLADE CHRONICLES - BONUS", 1, 0},
 		{"La FIN PARFAITE pour un JEU D'EXCEPTION ! (Let's play découverte XENOBLADE CHRONICLES - BONUS #3) [FR]", "Let's play découverte XENOBLADE CHRONICLES - BONUS", 3, 0},
 		{"Un chapitre additionnel [Let's play - BONUS #2]", "Let's play - BONUS", 2, 0},
+		{"Intro - First chapter (Let's play Game - BONUS #1)", "Let's play Game - BONUS", 1, 0},
+		{"First chapter (Let's play Game - BONUS #1) 🔥", "Let's play Game - BONUS", 1, 0},
+		{"Chapter one (Let's play Game - BONUS #1) (Let's Play)", "Let's play Game - BONUS", 1, 0},
+		{"Chapter two (Let's play Game - BONUS #2) [FR] !don", "Let's play Game - BONUS", 2, 0},
+		{"Outer Wilds #2 [Boss - Part 1]", "Outer Wilds", 2, 0},
+		{"Outer Wilds #3 (Boss - Part 4)", "Outer Wilds", 3, 0},
 		{futureRedeemedIntro, "Let's play FUTURE REDEEMED", 1, 0},
 	}},
 	{"decimal episodes", []parseCase{

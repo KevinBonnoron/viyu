@@ -1,14 +1,18 @@
 package series
 
 import (
+	"math"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
 // joinNames merges, within a channel, a series into the one whose name only adds words to its own
 // ("Let's play FUTURE REDEEMED" into "Let's play XENOBLADE CHRONICLES 3 - FUTURE REDEEMED"), when the two
 // numberings together form one run. A series that more than one longer name could take stays alone.
-func joinNames(groups map[string]*Series, episodes map[string]int) {
+func joinNames(groups map[string]*Series, openers map[string][]Item, episodes map[string]int) {
 	words := make(map[*Series][]string, len(groups))
 	byChannel := map[string][]*Series{}
 	for _, group := range groups {
@@ -43,6 +47,8 @@ func joinNames(groups map[string]*Series, episodes map[string]int) {
 				continue
 			}
 			target.Items = append(target.Items, short.Items...)
+			openers[target.ID] = append(openers[target.ID], openers[short.ID]...)
+			delete(openers, short.ID)
 			delete(groups, short.ID)
 		}
 	}
@@ -64,7 +70,7 @@ func joinable(short, long *Series, words map[*Series][]string, episodes map[stri
 	sorted := append([]float64(nil), numbers...)
 	sort.Float64s(sorted)
 	for i := 1; i < len(sorted); i++ {
-		if sorted[i]-sorted[i-1] != 1 {
+		if math.Abs(sorted[i]-sorted[i-1]-1) > 1e-9 {
 			return false
 		}
 	}
@@ -93,12 +99,23 @@ func publicationFollowsEpisodes(items []Item, numbers []float64) bool {
 		}
 	}
 	sort.Slice(dated, func(a, b int) bool { return numbers[dated[a]] < numbers[dated[b]] })
-	for i := 1; i < len(dated); i++ {
-		if publication(items[dated[i]].Video.Published).Before(publication(items[dated[i-1]].Video.Published)) {
-			return false
+	for i := range dated {
+		for j := i + 1; j < len(dated); j++ {
+			if publishedBefore(items[dated[j]].Video.Published, items[dated[i]].Video.Published) {
+				return false
+			}
 		}
 	}
 	return true
+}
+
+// publishedBefore compares by day as soon as one of the two publications is known only to the day.
+func publishedBefore(a, b string) bool {
+	ta, tb := publication(a), publication(b)
+	if !platform.HasTime(a) || !platform.HasTime(b) {
+		ta, tb = ta.Truncate(24*time.Hour), tb.Truncate(24*time.Hour)
+	}
+	return ta.Before(tb)
 }
 
 func subsequence(short, long []string) bool {
