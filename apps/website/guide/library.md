@@ -34,10 +34,10 @@ pagination.
 
 Touchscreens keep the bottom navigation in portrait and landscape; rotating the device does not switch to the desktop sidebar.
 Viyu has no top action bar. Page titles start the content and can wrap to two lines on mobile; page subtitles are shown on desktop only.
-**Commands**, **Notifications** and the light/dark **Theme** switch sit at the bottom of the desktop sidebar and in **More** on mobile.
+**Commands**, **Notifications** and the light/dark **Theme** switch sit at the bottom of the desktop sidebar; on mobile, **Commands** and the theme switch are in the account sheet and **Notifications** is a page of its own.
 Landscape touchscreen grids use three columns between 640 and 1699 CSS pixels wide, keeping thumbnails and their titles above the bottom navigation on a phone.
 
-**More** scrolls its own content while the page behind it stays still. Swiping its backdrop does not dismiss it; tap outside the panel or use its close button.
+The account sheet scrolls its own content while the page behind it stays still. Swiping its backdrop does not dismiss it; tap outside the panel.
 
 The Android app uses immersive mode: swipe from the top or bottom edge to reveal the system bars temporarily.
 Outside fullscreen, Android's **Back** button closes an open modal before navigating to the previous page.
@@ -58,7 +58,7 @@ confirm. Disabled sources are never searched.
 
 ## Command palette
 
-Press `Ctrl+Alt+P` (`⌘+Option+P` on Mac), or use **Commands** in the sidebar on desktop or in **More** on mobile.
+Press `Ctrl+Alt+P` (`⌘+Option+P` on Mac), or use **Commands** in the sidebar on desktop or in the account sheet on mobile.
 `Ctrl+K` / `⌘+K` opens video and channel search directly. The same dialog has two modes: **Commands** and **Search**.
 The input receives focus when the palette opens and when you switch modes, so you can type immediately.
 Either shortcut switches to its mode; pressing the shortcut for the current mode again closes the palette.
@@ -143,8 +143,8 @@ are not sent to the platforms; with a connected YouTube source, only the _watche
 
 ## Notifications
 
-**Notifications** (in the desktop sidebar, or in **More** on mobile) lists videos that subscribed creators released since you last looked, one line per creator (both platforms merged),
-each opening the channel. A dot on **Notifications** or **More** marks new releases until you press **Mark all as seen**. Newly subscribed channels do not
+**Notifications** (in the desktop sidebar, or the account sheet's **Notifications** page on mobile) lists videos that subscribed creators released since you last looked, one line per creator (both platforms merged),
+each opening the channel. A dot on **Notifications** or on your account tab marks new releases until you press **Mark all as seen**. Newly subscribed channels do not
 flood you with their back catalog. Each channel page has a notifications menu next to **Collections**: **All new videos**
 (the default, live streams included), **Live streams only** or **No notifications**; the collections list sets it for every
 channel of a collection at once.
