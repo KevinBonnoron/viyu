@@ -52,7 +52,7 @@ describe('home feed merge', () => {
     ]);
   });
 
-  test('a profile without local recommendations still sees source pages in order', () => {
+  test('an account without local recommendations still sees source pages in order', () => {
     const result = mergeFeedVideos([], [{ videos: [video('newer', 'youtube'), video('older', 'youtube')] }]);
     expect(result.map(({ id, source }) => ({ id, source }))).toEqual([
       { id: 'newer', source: 'youtube' },

@@ -1,6 +1,6 @@
 import type { VideoReaction, VideoReactionRecord, WatchHistoryRecord } from '@/types';
 
-/** What the active profile's history and reactions say about one video. */
+/** What the account's history and reactions say about one video. */
 export interface VideoStatus {
   watched: boolean;
   /** The fraction of an unfinished playback, when it can be resumed. */

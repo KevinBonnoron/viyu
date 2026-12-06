@@ -3,9 +3,9 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo } from 
 import { collectionCollection } from '@/collections/collection.collection';
 import { subscriptionCollection } from '@/collections/subscription.collection';
 import { SYSTEM_FIELDS } from '@/lib/collection-writes';
-import { profileOrderChanges } from '@/lib/profile-order';
+import { orderChanges } from '@/lib/order';
 import type { CollectionRecord } from '@/types';
-import { useProfiles } from './profiles-provider';
+import { useAuth } from './auth-provider';
 
 interface CollectionInput {
   name: string;
@@ -27,39 +27,39 @@ interface CollectionsContextValue {
 
 const CollectionsContext = createContext<CollectionsContextValue | null>(null);
 
-/** The active profile's collections: one live query for the whole app, rebuilt when the active profile changes. */
+/** The account's collections: one live query for the whole app. */
 export function CollectionsProvider({ children }: { children: ReactNode }) {
-  const { activeProfile, isReady: profileReady, isError: profileError } = useProfiles();
-  const profileId = activeProfile?.id;
+  const { user } = useAuth();
+  const userId = user?.id;
   const query = useLiveQuery({
     query: (q) =>
-      profileId
+      userId
         ? q
             .from({ collections: collectionCollection })
-            .where(({ collections }) => eq(collections.profile, profileId))
+            .where(({ collections }) => eq(collections.user, userId))
             .orderBy(({ collections }) => collections.position)
             .orderBy(({ collections }) => collections.created)
         : undefined,
   });
-  const collections = useMemo<CollectionRecord[]>(() => (profileId ? (query.data ?? []) : []), [profileId, query.data]);
+  const collections = useMemo<CollectionRecord[]>(() => (userId ? (query.data ?? []) : []), [userId, query.data]);
 
   const createCollection = useCallback(
     async (input: CollectionInput) => {
-      if (!profileId || !input.name.trim()) {
+      if (!userId || !input.name.trim()) {
         throw new Error('Invalid collection');
       }
       const position = collections.reduce((last, collection) => Math.max(last, (collection.position ?? 0) + 1), 0);
       const collection: CollectionRecord = {
         id: collectionCollection.utils.newId(),
         ...SYSTEM_FIELDS,
-        profile: profileId,
+        user: userId,
         ...collectionFields(input),
         position,
       };
       await collectionCollection.insert(collection).isPersisted.promise;
       return collection;
     },
-    [profileId, collections],
+    [userId, collections],
   );
   const updateCollection = useCallback(
     async (id: string, input: CollectionInput) => {
@@ -94,7 +94,7 @@ export function CollectionsProvider({ children }: { children: ReactNode }) {
       if (orderedIds.length !== known.size || orderedIds.some((id) => !known.delete(id))) {
         throw new Error('Invalid collection order');
       }
-      const changed = profileOrderChanges(collections, orderedIds);
+      const changed = orderChanges(collections, orderedIds);
       if (changed.length === 0) {
         return;
       }
@@ -112,25 +112,14 @@ export function CollectionsProvider({ children }: { children: ReactNode }) {
   const value = useMemo<CollectionsContextValue>(
     () => ({
       collections,
-      isReady: profileReady && !!profileId && query.isReady,
-      isError: profileError || query.isError,
+      isReady: !!userId && query.isReady,
+      isError: query.isError,
       createCollection,
       updateCollection,
       deleteCollection,
       reorderCollections,
     }),
-    [
-      collections,
-      profileReady,
-      profileId,
-      query.isReady,
-      profileError,
-      query.isError,
-      createCollection,
-      updateCollection,
-      deleteCollection,
-      reorderCollections,
-    ],
+    [collections, userId, query.isReady, query.isError, createCollection, updateCollection, deleteCollection, reorderCollections],
   );
   return <CollectionsContext.Provider value={value}>{children}</CollectionsContext.Provider>;
 }

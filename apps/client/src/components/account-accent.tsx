@@ -1,14 +1,14 @@
 import { useEffect } from 'react';
+import { useUserSettings } from '@/hooks/useUserSettings';
 import { accentFor } from '@/lib/appearance';
-import { useProfiles } from '@/providers/profiles-provider';
 import { DEFAULT_ACCENT, useTheme } from '@/providers/theme-provider';
 
-export function ProfileAccent() {
-  const { activeProfile, isReady } = useProfiles();
+export function AccountAccent() {
+  const { settings, isReady } = useUserSettings();
   const { setAccent } = useTheme();
-  const accent = accentFor(activeProfile?.theme);
+  const accent = accentFor(settings?.accent);
   useEffect(() => {
-    // Until the profiles are loaded the remembered accent stays, so a reload does not flash the default.
+    // Until the settings are loaded the remembered accent stays, so a reload does not flash the default.
     if (isReady) {
       setAccent(accent ?? DEFAULT_ACCENT);
     }

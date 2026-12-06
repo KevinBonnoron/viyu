@@ -9,7 +9,7 @@ const history = (video: string, fields: Partial<{ video_duration: number; watche
   ...fields,
 });
 
-test('a video the profile never met has no status', () => {
+test('a video the account never met has no status', () => {
   expect(buildVideoStatuses([], []).size).toBe(0);
 });
 

@@ -5,7 +5,7 @@ import type { VideoStatus } from '@/lib/video-status';
 import type { VideoResult } from '@/types';
 
 /**
- * Which items of a list the active profile gets to see, and what its history says about the videos among them.
+ * Which items of a list the account gets to see, and what its history says about the videos among them.
  * `videoOf` maps an item to its video (a list may mix in other things, like channels, which are always shown).
  * With `discovery` the settings apply (subscriber-only and watched videos may be hidden); `hideDismissed` also drops
  * the videos marked "not interested". A stream in progress is never "watched" or dismissed: it is on air now.

@@ -34,7 +34,7 @@ export const adminEn = {
   'admin.editUserNamed': 'Edit {name}',
   'admin.deleteUser': 'Delete user',
   'admin.deleteUserNamed': 'Delete {name}',
-  'admin.deleteUserConfirm': 'Permanently delete {email} and all their profiles and account data? This cannot be undone.',
+  'admin.deleteUserConfirm': 'Permanently delete {email} and all their account data? This cannot be undone.',
   'admin.name': 'Name',
   'admin.email': 'Email',
   'admin.role': 'Role',

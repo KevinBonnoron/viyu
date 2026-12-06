@@ -15,7 +15,7 @@ type ThemeProviderProps = {
 type ThemeProviderState = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
-  /** The accent of the active profile; the last one applied is remembered so a reload does not flash the default. */
+  /** The account's accent; the last one applied is remembered so a reload does not flash the default. */
   accent: Accent;
   setAccent: (accent: Accent) => void;
 };

@@ -5,7 +5,6 @@ import { ChannelAvatar } from '@/components/channel-avatar';
 import { EmptyState } from '@/components/empty-state';
 import { PageTitle } from '@/components/page-title';
 import { PlatformBadge } from '@/components/platform-badge';
-import { ProfilesError } from '@/components/profiles-error';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
@@ -13,7 +12,6 @@ import { ChannelLink } from '@/lib/links';
 import { platformName, platformPresentation } from '@/lib/platforms';
 import { barPercent, cn, formatMonth, formatWatchTime } from '@/lib/utils';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import type { Stats, StatsChannel, StatsEntry, StatsMonth, StatsPeriod, StatsPlatform } from '@/types';
 
 const PERIODS: readonly StatsPeriod[] = ['all', '30d', '90d', '365d'];
@@ -27,13 +25,12 @@ const TONE_BARS = { red: 'bg-red-500', violet: 'bg-violet-500', orange: 'bg-oran
 
 export function StatsPage() {
   const { t } = useI18n();
-  const { activeProfile, isError, retry } = useProfiles();
   const [period, setPeriod] = useState<StatsPeriod>('all');
   return (
     <div className="flex flex-col gap-6">
       <PageTitle description={t('stats.description')}>{t('stats.title')}</PageTitle>
       <PeriodSelector period={period} onChange={setPeriod} />
-      {isError ? <ProfilesError onRetry={retry} /> : <StatsContent key={activeProfile?.id ?? ''} profileId={activeProfile?.id} period={period} />}
+      <StatsContent period={period} />
     </div>
   );
 }
@@ -63,7 +60,7 @@ function PeriodSelector({ period, onChange }: { period: StatsPeriod; onChange: (
   );
 }
 
-function StatsContent({ profileId, period }: { profileId?: string; period: StatsPeriod }) {
+function StatsContent({ period }: { period: StatsPeriod }) {
   const { t } = useI18n();
   const [stats, setStats] = useState<Stats>();
   const [loading, setLoading] = useState(true);
@@ -71,14 +68,11 @@ function StatsContent({ profileId, period }: { profileId?: string; period: Stats
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!profileId) {
-      return;
-    }
     const controller = new AbortController();
     setLoading(true);
     setFailed(false);
     api
-      .stats(profileId, period, { signal: controller.signal })
+      .stats(period, { signal: controller.signal })
       .then((result) => {
         if (!controller.signal.aborted) {
           setStats(result);
@@ -92,7 +86,7 @@ function StatsContent({ profileId, period }: { profileId?: string; period: Stats
         }
       });
     return () => controller.abort();
-  }, [profileId, period, attempt]);
+  }, [period, attempt]);
 
   if (failed) {
     return (

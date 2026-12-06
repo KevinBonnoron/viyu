@@ -1,9 +1,9 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
 import { Languages, Palette, Search, SlidersHorizontal, UserRound, Users } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { AccentPicker } from '@/components/accent-picker';
 import { PageTitle } from '@/components/page-title';
 import { SettingsAccount } from '@/components/settings-account';
-import { SettingsProfiles } from '@/components/settings-profiles';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -22,7 +22,6 @@ export const Route = createFileRoute('/_app/settings')({
 
 const tabs = [
   { id: 'account', label: 'settings.tabs.account', icon: UserRound },
-  { id: 'profiles', label: 'profiles.label', icon: Users },
   { id: 'appearance', label: 'settings.tabs.appearance', icon: Palette },
   { id: 'language', label: 'settings.tabs.language', icon: Languages },
   { id: 'playback', label: 'settings.tabs.playback', icon: SlidersHorizontal },
@@ -35,8 +34,8 @@ const searchableSettings: { tab: Tab; label: TranslationKey; description: Transl
   { tab: 'account', label: 'settings.avatar.change', description: 'settings.avatar.help', target: 'avatar-heading' },
   { tab: 'account', label: 'settings.account.changePassword', description: 'ui.settings.passwordHint', target: 'account-new-password' },
   { tab: 'account', label: 'settings.account.data.title', description: 'settings.account.data.description', target: 'account-data-heading' },
-  { tab: 'profiles', label: 'profiles.label', description: 'profiles.description', target: 'settings-panel-profiles' },
   { tab: 'appearance', label: 'settings.appearance.theme', description: 'settings.appearance.description', target: 'settings-theme' },
+  { tab: 'appearance', label: 'settings.appearance.accent', description: 'settings.appearance.accentDescription', target: 'settings-accent' },
   { tab: 'language', label: 'settings.language.displayLanguage', description: 'settings.language.description', target: 'settings-language' },
   {
     tab: 'playback',
@@ -205,15 +204,6 @@ function SettingsPage() {
             <SettingsAccount />
           </section>
           <section
-            id="settings-panel-profiles"
-            role="tabpanel"
-            aria-labelledby="settings-tab-profiles"
-            hidden={selectedTab !== 'profiles'}
-            className="outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
-          >
-            <SettingsProfiles />
-          </section>
-          <section
             id="settings-panel-appearance"
             role="tabpanel"
             aria-labelledby="settings-tab-appearance"
@@ -267,6 +257,7 @@ function SettingsPage() {
                 ))}
               </div>
             </fieldset>
+            <AccentPicker />
           </section>
           <section
             id="settings-panel-language"

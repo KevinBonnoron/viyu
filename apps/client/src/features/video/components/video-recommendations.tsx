@@ -21,7 +21,7 @@ export function VideoRecommendations({
   loading: boolean;
   error?: TranslationKey;
   onRetry: () => void;
-  /** What the profile's history and reactions say about these videos. */
+  /** What the account's history and reactions say about these videos. */
   statuses: ReadonlyMap<string, VideoStatus>;
   statusesReady: boolean;
   exclude?: ReadonlySet<string>;

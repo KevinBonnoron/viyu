@@ -41,39 +41,33 @@ interface Checkpoint {
 }
 
 /**
- * Persists what the profile watched: the history row of the video (position, duration watched, series) and the position
- * this device remembers, and measures the watch time it adds. Nothing is written for a stream, in private playback, while
- * the history is held (a profile that did not choose this video) or before the resume position was applied.
+ * Persists what the account watched: the history row of the video (position, duration watched, series) and the position
+ * this device remembers, and measures the watch time it adds. Nothing is written for a stream, in private playback or
+ * before the resume position was applied.
  *
  * Writes go through the history collection and are serialised; only the last save on `pagehide` is an independent request
  * that survives the page (see `sendFinal`).
  */
 export function usePlaybackCheckpoint({
   videoRef,
-  profileId,
   videoId,
   seriesId,
   live,
-  holdHistory,
   resumeAt,
   resumeReady,
   initialRow,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
-  profileId: string;
   videoId: string;
   seriesId?: string;
   /** Whether the video is a stream; `undefined` while its details are unknown. */
   live: boolean | undefined;
-  holdHistory: boolean;
   resumeAt: RefObject<number>;
   resumeReady: boolean;
   initialRow: RefObject<WatchHistoryRecord | undefined>;
 }) {
   const { user } = useAuth();
   const { privatePlayback, privatePlaybackRef, privacyVersion } = usePlaybackPrivacy();
-  // True until the viewer presses play on a video they did not choose to watch (see PlayerScreen): nothing is recorded meanwhile.
-  const historyHeld = useRef(holdHistory);
   const loadedVideo = useRef<HTMLVideoElement | null>(null);
   const progress = useRef<PlaybackProgress>({ played: 0, mediaTime: 0, wallTime: 0, active: false });
   const lastSave = useRef(0);
@@ -81,8 +75,8 @@ export function usePlaybackCheckpoint({
   const tracker = useRef<Tracker | null>(null);
   /** Set by the final save: nothing queued behind it may overwrite it. */
   const closed = useRef(false);
-  const context = useRef({ userId: user?.id, profileId, videoId, seriesId, live, resumeReady });
-  context.current = { userId: user?.id, profileId, videoId, seriesId, live, resumeReady };
+  const context = useRef({ userId: user?.id, videoId, seriesId, live, resumeReady });
+  context.current = { userId: user?.id, videoId, seriesId, live, resumeReady };
 
   useLayoutEffect(() => {
     // A mode change must not count private time in the next public sample.
@@ -107,7 +101,10 @@ export function usePlaybackCheckpoint({
       if (closed.current || privatePlaybackRef.current || privacyVersion.current !== version) {
         return;
       }
-      const { profileId, videoId, seriesId } = context.current;
+      const { userId, videoId, seriesId } = context.current;
+      if (!userId) {
+        return;
+      }
       const state = trackerOf();
       const videoDuration = checkpoint.duration > 0 ? checkpoint.duration : state.videoDuration;
       let durationWatched = nextDurationWatched(state.stored, state.savedPlayed, checkpoint.played, videoDuration);
@@ -131,7 +128,7 @@ export function usePlaybackCheckpoint({
         await update();
       } else {
         const inserted = await insertHistory({
-          profile: profileId,
+          user: userId,
           video: videoId,
           ...(seriesId ? { series: seriesId } : {}),
           watched_at: checkpoint.watchedAt,
@@ -161,18 +158,18 @@ export function usePlaybackCheckpoint({
   /**
    * The save of a page being closed. A normal request (the SDK's included) is cancelled when the page unloads, and one
    * waiting behind a save in flight would never leave: this one is independent and `keepalive`, so the browser finishes
-   * it. It updates the row this session knows, or creates one under a client-made id (the unique `(profile, video)` index
+   * it. It updates the row this session knows, or creates one under a client-made id (the unique `(user, video)` index
    * refuses a duplicate with a 400, which is harmless here: the row already exists).
    */
   const sendFinal = useCallback(
     (checkpoint: Checkpoint) => {
-      const { profileId, videoId, seriesId } = context.current;
+      const { userId, videoId, seriesId } = context.current;
       const state = trackerOf();
       const videoDuration = checkpoint.duration > 0 ? checkpoint.duration : state.videoDuration;
       const durationWatched = nextDurationWatched(state.stored, state.savedPlayed, checkpoint.played, videoDuration);
       const watched = reachedWatched(checkpoint.reached, durationWatched, videoDuration);
       const fields = {
-        profile: profileId,
+        user: userId,
         video: videoId,
         series: seriesId ?? '',
         watched_at: checkpoint.watchedAt,
@@ -203,24 +200,15 @@ export function usePlaybackCheckpoint({
   const persist = useCallback(
     ({ ended = false, final = false }: { ended?: boolean; final?: boolean } = {}) => {
       const video = videoRef.current ?? loadedVideo.current;
-      const { userId, profileId, videoId, live, resumeReady } = context.current;
+      const { userId, videoId, live, resumeReady } = context.current;
       // A live has no duration to measure progress against and nothing to resume: it leaves no history entry.
-      if (
-        privatePlaybackRef.current ||
-        historyHeld.current ||
-        !userId ||
-        live !== false ||
-        !video ||
-        video.readyState === 0 ||
-        !resumeReady ||
-        resumeAt.current > 0
-      ) {
+      if (privatePlaybackRef.current || !userId || live !== false || !video || video.readyState === 0 || !resumeReady || resumeAt.current > 0) {
         return;
       }
       lastSave.current = Date.now();
       const position = ended || video.ended ? 0 : Math.max(0, video.currentTime);
       try {
-        localStorage.setItem(playbackPositionKey(userId, profileId, videoId), JSON.stringify({ position, savedAt: Date.now() }));
+        localStorage.setItem(playbackPositionKey(userId, videoId), JSON.stringify({ position, savedAt: Date.now() }));
       } catch {
         // The authenticated server save still works without local storage.
       }
@@ -291,18 +279,13 @@ export function usePlaybackCheckpoint({
     progress,
     sample,
     resetSample,
-    /** Playback is running: from now on its time is counted, and the viewer has chosen to watch, so the history is no longer held. */
+    /** Playback is running: from now on its time is counted. */
     activate: useCallback(() => {
-      historyHeld.current = false;
       progress.current.active = true;
     }, []),
     /** Playback stopped or is buffering: its time is not counted until `activate`. */
     deactivate: useCallback(() => {
       progress.current.active = false;
-    }, []),
-    /** The viewer pressed play: the history is no longer held. */
-    releaseHold: useCallback(() => {
-      historyHeld.current = false;
     }, []),
     persist,
     /** Writes a checkpoint when the last one is older than the save interval. */

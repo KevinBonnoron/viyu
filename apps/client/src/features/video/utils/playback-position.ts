@@ -1,8 +1,8 @@
-/** Prefix of every locally remembered resume position; the whole family is dropped when the session or a profile's history ends. */
+/** Prefix of every locally remembered resume position; the whole family is dropped when the session or the account's history ends. */
 export const PLAYBACK_POSITION_PREFIX = 'viyu.playback:';
 
-export function playbackPositionKey(userId: string, profileId: string, videoId: string): string {
-  return `${PLAYBACK_POSITION_PREFIX}${userId}:${profileId}:${videoId}`;
+export function playbackPositionKey(userId: string, videoId: string): string {
+  return `${PLAYBACK_POSITION_PREFIX}${userId}:${videoId}`;
 }
 
 function removePositions(prefix: string): void {
@@ -22,7 +22,7 @@ export function clearPlaybackPositions(): void {
   removePositions(PLAYBACK_POSITION_PREFIX);
 }
 
-/** Forgets the resume positions of one profile (its history was cleared). */
-export function clearProfilePlaybackPositions(userId: string, profileId: string): void {
-  removePositions(`${PLAYBACK_POSITION_PREFIX}${userId}:${profileId}:`);
+/** Forgets the resume positions of one account (its history was cleared). */
+export function clearUserPlaybackPositions(userId: string): void {
+  removePositions(`${PLAYBACK_POSITION_PREFIX}${userId}:`);
 }

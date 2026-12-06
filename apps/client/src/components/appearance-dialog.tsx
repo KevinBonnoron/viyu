@@ -1,31 +1,26 @@
-import { Check } from 'lucide-react';
 import { type FormEvent, useId, useState } from 'react';
 import { AppearanceIcon } from '@/components/appearance-icon';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { accentFor, ICON_KEYS, ICONS, isIcon } from '@/lib/appearance';
+import { ICON_KEYS, ICONS, isIcon } from '@/lib/appearance';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/providers/i18n-provider';
-import { ACCENTS, DEFAULT_ACCENT } from '@/providers/theme-provider';
 
 export interface Appearance {
   name: string;
   /** Key of an appearance icon; empty for the default. */
   icon: string;
-  /** Accent palette; empty to follow the application's. */
-  theme: string;
 }
 
 /**
- * The form that names a profile or a collection and gives it an icon, and a colour when `colour` is set. The dialog closes once
- * `onSave` resolves and shows `errorMessage` (chosen from the failure when a function) when it rejects.
+ * The form that names a collection and gives it an icon. The dialog closes once `onSave` resolves and shows `errorMessage`
+ * (chosen from the failure when a function) when it rejects.
  */
 export function AppearanceDialog({
   title,
   nameLabel,
   initial,
-  colour,
   submitLabel,
   errorMessage,
   onSave,
@@ -34,7 +29,6 @@ export function AppearanceDialog({
   title: string;
   nameLabel: string;
   initial?: Partial<Appearance>;
-  colour: boolean;
   submitLabel: string;
   errorMessage: string | ((cause: unknown) => string);
   onSave: (appearance: Appearance) => Promise<unknown>;
@@ -44,7 +38,6 @@ export function AppearanceDialog({
   const id = useId();
   const [name, setName] = useState(initial?.name ?? '');
   const [icon, setIcon] = useState(isIcon(initial?.icon) ? initial.icon : '');
-  const [theme, setTheme] = useState(accentFor(initial?.theme) ?? '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -62,7 +55,7 @@ export function AppearanceDialog({
     setPending(true);
     setError(undefined);
     try {
-      await onSave({ name, icon, theme });
+      await onSave({ name, icon });
       onClose();
     } catch (cause) {
       setError(typeof errorMessage === 'function' ? errorMessage(cause) : errorMessage);
@@ -72,8 +65,7 @@ export function AppearanceDialog({
 
   return (
     <Dialog aria-labelledby={`${id}-title`} busy={pending} closeOnBackdrop onClose={close} className="max-w-lg p-0 text-card-foreground sm:p-0">
-      {/* The chosen palette scopes the form, so the preview, selection marks and Save button show it. */}
-      <form onSubmit={(event) => void submit(event)} data-accent={colour ? theme || DEFAULT_ACCENT : undefined} className="space-y-6 p-6">
+      <form onSubmit={(event) => void submit(event)} className="space-y-6 p-6">
         <div className="flex items-center gap-4">
           <AppearanceIcon icon={icon} className="size-14" />
           <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">
@@ -112,42 +104,6 @@ export function AppearanceDialog({
             })}
           </div>
         </fieldset>
-        {colour && (
-          <fieldset className="space-y-2">
-            <legend className="mb-2 text-sm font-medium">{t('appearance.colour')}</legend>
-            <div className="flex flex-wrap items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-pressed={theme === ''}
-                disabled={pending}
-                onClick={() => setTheme('')}
-                className="rounded-full aria-pressed:border-primary aria-pressed:bg-primary/15"
-              >
-                {t('appearance.colourDefault')}
-              </Button>
-              {ACCENTS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  data-accent={value}
-                  aria-label={t(`settings.appearance.accents.${value}`)}
-                  title={t(`settings.appearance.accents.${value}`)}
-                  aria-pressed={theme === value}
-                  disabled={pending}
-                  onClick={() => setTheme(value)}
-                  className={cn(
-                    'grid size-9 place-items-center rounded-full bg-primary text-primary-foreground transition-transform hover:scale-105',
-                    theme === value && 'ring-2 ring-foreground ring-offset-2 ring-offset-card',
-                  )}
-                >
-                  {theme === value && <Check aria-hidden="true" className="size-4" />}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        )}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}

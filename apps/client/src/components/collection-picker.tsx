@@ -12,7 +12,7 @@ function typing(target: EventTarget | null): boolean {
 }
 
 /**
- * The profile's collections as toggle buttons for one channel or creator group, plus a button that creates a collection and files
+ * The account's collections as toggle buttons for one channel or creator group, plus a button that creates a collection and files
  * the channel into it. A group filed unevenly shows the mixed state; toggling applies to all its channels. With `shortcuts`, the
  * keys 1 to 9 toggle the first nine collections.
  */

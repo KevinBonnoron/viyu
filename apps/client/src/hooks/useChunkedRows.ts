@@ -26,7 +26,7 @@ interface ChunkState<T> {
 /**
  * Live rows for a list of ids of any length, loaded through on-demand collections without ever building a filter over
  * more than `CHUNK_SIZE` ids: the ids are cut into chunks and `build` makes one live query per chunk. The rows of all the
- * chunks are returned together. `scope` names whatever else the queries depend on (the profile), so a change of it rebuilds them.
+ * chunks are returned together. `scope` names whatever else the queries depend on (the account), so a change of it rebuilds them.
  */
 export function useChunkedRows<T>(
   ids: readonly string[],

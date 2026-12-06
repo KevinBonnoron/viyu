@@ -12,7 +12,6 @@ import { useNotifications } from '@/components/notifications';
 import { PageTitle } from '@/components/page-title';
 import { PlatformBadge } from '@/components/platform-badge';
 import { PlatformFilters } from '@/components/platform-filters';
-import { ProfilesError } from '@/components/profiles-error';
 import { SeriesPage } from '@/components/series-page';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
 import { TriageDialog } from '@/components/triage-dialog';
@@ -33,7 +32,6 @@ import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
 import { foldSearch } from '@/lib/text';
 import { useCollections } from '@/providers/collections-provider';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
 import type { ChannelRecord, ChannelResult, SubscriptionLive, VideoResult } from '@/types';
 
@@ -52,15 +50,10 @@ export const Route = createFileRoute('/_app/subscriptions')({
 });
 
 function SubscriptionsPage() {
-  const { activeProfile } = useProfiles();
   const { tab, collection } = Route.useSearch();
-  return <ProfileSubscriptions key={activeProfile?.id ?? ''} series={tab === 'series'} collection={collection} />;
-}
-
-function ProfileSubscriptions({ series, collection }: { series: boolean; collection?: string }) {
+  const series = tab === 'series';
   const { t, language } = useI18n();
   const { data: subscriptions, byChannel, isReady } = useSubscriptions();
-  const { activeProfile, isError, retry } = useProfiles();
   const { collections } = useCollections();
   const { items: newVideos } = useNotifications();
   const [selected, setSelected] = useState<string>();
@@ -131,15 +124,12 @@ function ProfileSubscriptions({ series, collection }: { series: boolean; collect
         .join(','),
     [subscriptions],
   );
-  const live = useSubscriptionsLive(isReady && subscriptionKey ? activeProfile?.id : undefined, subscriptionKey);
+  const live = useSubscriptionsLive(isReady && subscriptionKey !== '', subscriptionKey);
   // A bubble is live when any channel it stands for is.
   const liveFilters = useMemo(() => {
     const channels = new Set(live.map((item) => `${item.platform}:${item.channelRecordId}`));
     return new Set(filters.filter((filter) => filterChannels(filter).some((channel) => channels.has(`${channel.platform}:${channel.id}`))).map(filterIdentity));
   }, [live, filters]);
-  if (isError) {
-    return <ProfilesError onRetry={retry} />;
-  }
   return (
     <div className="space-y-6">
       <PageTitle description={t('ui.library.subscriptionsDescription')}>{t('nav.subscriptions')}</PageTitle>
@@ -302,11 +292,9 @@ function LocalSubscriptions({
   order: ChronologicalOrder;
 }) {
   const { t } = useI18n();
-  const { activeProfile } = useProfiles();
   const { data: subscriptions = [], isReady } = useSubscriptions();
   const hideSubscriberOnly = useHideSubscriberOnly();
   const { isReady: settingsReady, isError: settingsError } = useUserSettings();
-  const profileId = activeProfile?.id;
   const searched = useDebouncedValue(query, SEARCH_DEBOUNCE_MS);
   const channels = useMemo(
     () =>
@@ -343,7 +331,7 @@ function LocalSubscriptions({
   // The shelf is hidden while searching; the videos it shows are left out of the timeline below it, not shown twice.
   const resume = useContinueWatching(channelIds, !searched);
   const resumeReady = resume.isReady || resume.isError;
-  const resumeScope = `${profileId}|${channelIds.join(',')}|${searched}`;
+  const resumeScope = `${channelIds.join(',')}|${searched}`;
   const [readyResumeScope, setReadyResumeScope] = useState('');
   useEffect(() => {
     if (resumeReady) {
@@ -415,7 +403,7 @@ function LocalSubscriptions({
   if (settingsError) {
     return <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={() => window.location.reload()} />;
   }
-  if (!isReady || !settingsReady || !profileId) {
+  if (!isReady || !settingsReady) {
     return (
       <div aria-live="polite" aria-busy="true">
         <span className="sr-only">{t('subscriptions.loading')}</span>
@@ -434,7 +422,7 @@ function LocalSubscriptions({
         </div>
       )}
       <SubscriptionVideoPages
-        key={`${profileId}|${channelIds.join(',')}|${searched}|${hideSubscriberOnly}|${order}`}
+        key={`${channelIds.join(',')}|${searched}|${hideSubscriberOnly}|${order}`}
         order={order}
         hideSubscriberOnly={hideSubscriberOnly}
         channelIds={channelIds}

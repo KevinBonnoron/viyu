@@ -2,7 +2,6 @@ import { Link, useRouterState } from '@tanstack/react-router';
 import {
   BarChart3,
   Bell,
-  ChevronDown,
   ChevronsUpDown,
   Clock,
   Command,
@@ -22,8 +21,6 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { AccountAvatar, accountDisplayName } from '@/components/account-avatar';
 import { Brand } from '@/components/brand';
 import { NotificationsList, useNotifications } from '@/components/notifications';
-import { ProfileAvatar } from '@/components/profile-avatar';
-import { ProfileSwitcher } from '@/components/profile-switcher';
 import { useThemeToggle } from '@/components/theme-toggle';
 import { shortcutModifierLabel } from '@/lib/platform-shortcut';
 import { changeServer, isStandaloneClient } from '@/lib/server';
@@ -31,7 +28,6 @@ import { isSourceActive } from '@/lib/source-activation';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSources } from '@/providers/sources-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
 
@@ -60,16 +56,12 @@ export function Sidebar({ collapsed, onToggle, onOpenCommands }: { collapsed: bo
   const { user, logout, isAdmin } = useAuth();
   const { t } = useI18n();
   const { sources } = useSources();
-  const { activeProfile } = useProfiles();
   const { data: subscriptions = [], isReady: subscriptionsReady } = useSubscriptions();
   const connected = sources.filter(isSourceActive).length;
   const [showMenu, setShowMenu] = useState(false);
   const [serverError, setServerError] = useState(false);
-  const [showProfiles, setShowProfiles] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLButtonElement>(null);
-  const profilesRef = useRef<HTMLDivElement>(null);
-  const profileButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!showMenu) {
@@ -94,29 +86,6 @@ export function Sidebar({ collapsed, onToggle, onOpenCommands }: { collapsed: bo
     };
   }, [showMenu]);
 
-  useEffect(() => {
-    if (!showProfiles) {
-      return;
-    }
-    const outside = (event: MouseEvent) => {
-      if (!profilesRef.current?.contains(event.target as Node)) {
-        setShowProfiles(false);
-      }
-    };
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setShowProfiles(false);
-        profileButtonRef.current?.focus();
-      }
-    };
-    document.addEventListener('mousedown', outside);
-    document.addEventListener('keydown', handleEscape);
-    return () => {
-      document.removeEventListener('mousedown', outside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [showProfiles]);
-
   const navClass = cn('flex h-10 items-center justify-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors', !collapsed && 'md:justify-start');
   const showLabels = !collapsed;
 
@@ -129,39 +98,6 @@ export function Sidebar({ collapsed, onToggle, onOpenCommands }: { collapsed: bo
           <Brand className={cn('[&_.brand-name]:hidden', showLabels && 'md:[&_.brand-name]:inline')} />
         </Link>
       </div>
-      {user && (
-        <div className="relative shrink-0 px-3 pb-3" ref={profilesRef}>
-          <button
-            ref={profileButtonRef}
-            type="button"
-            aria-label={t('profiles.label')}
-            aria-expanded={showProfiles}
-            aria-controls="profile-popover"
-            title={activeProfile?.name ?? t('profiles.label')}
-            onClick={() => {
-              setShowProfiles((open) => !open);
-              setShowMenu(false);
-            }}
-            className={cn(
-              'flex h-10 w-full items-center justify-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors',
-              showLabels && 'md:justify-start',
-              showProfiles ? 'bg-sidebar-accent text-sidebar-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
-            )}
-          >
-            <ProfileAvatar profile={activeProfile} className="size-7" />
-            <span className={cn('hidden min-w-0 flex-1 truncate', showLabels && 'md:block')}>{activeProfile?.name ?? t('profiles.label')}</span>
-            <ChevronDown
-              aria-hidden="true"
-              className={cn('hidden size-4 shrink-0 transition-transform', showLabels && 'md:block', showProfiles && 'rotate-180')}
-            />
-          </button>
-          {showProfiles && (
-            <div id="profile-popover" className="absolute left-3 top-full z-50 w-60 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl">
-              <ProfileSwitcher onSelect={() => setShowProfiles(false)} />
-            </div>
-          )}
-        </div>
-      )}
       <nav aria-label={t('ui.shell.navigation')} className="min-h-0 flex-1 space-y-7 overflow-y-auto px-3">
         {navigation.map((group) => (
           <div key={group.label}>
@@ -319,7 +255,6 @@ export function Sidebar({ collapsed, onToggle, onOpenCommands }: { collapsed: bo
               aria-label={t('nav.accountOptions')}
               onClick={() => {
                 setShowMenu((open) => !open);
-                setShowProfiles(false);
                 setServerError(false);
               }}
               className={cn(

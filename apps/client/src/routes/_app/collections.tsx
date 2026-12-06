@@ -7,28 +7,17 @@ import { CollectionNotify } from '@/components/collection-notify';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { PageTitle } from '@/components/page-title';
-import { ProfilesError } from '@/components/profiles-error';
 import { SortableList, SortableRow } from '@/components/sortable-row';
 import { Button } from '@/components/ui/button';
 import { collectionCounts } from '@/lib/collection-rows';
 import { useCollections } from '@/providers/collections-provider';
 import { useI18n } from '@/providers/i18n-provider';
-import { useProfiles } from '@/providers/profiles-provider';
 import { useSubscriptions } from '@/providers/subscriptions-provider';
 import type { CollectionRecord } from '@/types';
 
 export const Route = createFileRoute('/_app/collections')({ component: CollectionsPage });
 
 function CollectionsPage() {
-  const { activeProfile, isError, retry } = useProfiles();
-  if (isError) {
-    return <ProfilesError onRetry={retry} />;
-  }
-  // The list belongs to one profile: switching profile starts it afresh.
-  return <CollectionList key={activeProfile?.id ?? ''} />;
-}
-
-function CollectionList() {
   const { t } = useI18n();
   const { collections, isReady, isError, reorderCollections, deleteCollection } = useCollections();
   const { data: subscriptions } = useSubscriptions();
@@ -92,7 +81,7 @@ function CollectionList() {
       {collections.length > 0 && (
         <div className="w-full overflow-hidden rounded-2xl border bg-card">
           <section aria-label={t('collections.title')}>
-            <SortableList ids={ids} scope="collections" nameOf={nameOf} onReorder={reorder}>
+            <SortableList ids={ids} nameOf={nameOf} onReorder={reorder}>
               {collections.map((collection) => {
                 if (deletingId === collection.id) {
                   return (

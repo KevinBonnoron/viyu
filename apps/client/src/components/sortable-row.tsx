@@ -4,19 +4,17 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { moveId } from '@/lib/profile-order';
+import { moveId } from '@/lib/order';
 import { useI18n } from '@/providers/i18n-provider';
 
-/** A vertical list of `SortableRow`s that reports the new order of `ids` after a drop, with the `<scope>.reorder.*` screen reader texts. */
+/** A vertical list of `SortableRow`s that reports the new order of `ids` after a drop, with the `collections.reorder.*` screen reader texts. */
 export function SortableList({
   ids,
-  scope,
   nameOf,
   onReorder,
   children,
 }: {
   ids: string[];
-  scope: 'profiles' | 'collections';
   nameOf: (id: string) => string;
   onReorder: (orderedIds: string[]) => void;
   children: ReactNode;
@@ -41,14 +39,14 @@ export function SortableList({
         }
       }}
       accessibility={{
-        screenReaderInstructions: { draggable: t(`${scope}.reorder.instructions`) },
+        screenReaderInstructions: { draggable: t('collections.reorder.instructions') },
         announcements: {
-          onDragStart: ({ active }) => t(`${scope}.reorder.picked`, { name: name(active.id) }),
+          onDragStart: ({ active }) => t('collections.reorder.picked', { name: name(active.id) }),
           onDragOver: ({ active, over }) =>
-            over ? t(`${scope}.reorder.over`, { name: name(active.id), position: position(over.id), count: ids.length }) : undefined,
+            over ? t('collections.reorder.over', { name: name(active.id), position: position(over.id), count: ids.length }) : undefined,
           onDragEnd: ({ active, over }) =>
-            over ? t(`${scope}.reorder.dropped`, { name: name(active.id), position: position(over.id), count: ids.length }) : undefined,
-          onDragCancel: ({ active }) => t(`${scope}.reorder.cancelled`, { name: name(active.id) }),
+            over ? t('collections.reorder.dropped', { name: name(active.id), position: position(over.id), count: ids.length }) : undefined,
+          onDragCancel: ({ active }) => t('collections.reorder.cancelled', { name: name(active.id) }),
         },
       }}
     >

@@ -20,9 +20,8 @@ export function CollectionDialog({
       title={t(collection ? 'collections.editTitle' : 'collections.newTitle')}
       nameLabel={t('collections.name')}
       initial={collection}
-      colour={false}
       submitLabel={t(collection ? 'common.save' : 'collections.create')}
-      // The server refuses a second collection with the same name in a profile.
+      // The server refuses a second collection with the same name.
       errorMessage={(cause) =>
         t(isValidationFailure(cause) ? 'collections.duplicateError' : collection ? 'collections.updateError' : 'collections.createError')
       }
