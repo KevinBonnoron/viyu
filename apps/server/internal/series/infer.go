@@ -120,13 +120,8 @@ func (p *Parser) Infer(videos []platform.Video, episodes map[string]int) []Serie
 
 // WithEpisodes fills the episode numbers read from thumbnails (keyed platform+":"+native id) into the
 // videos whose title gives none, then orders the series again. A number that is not positive is not a
-// reading. A series that comes from storage has no OCR numbers yet: this is how they join it. A series a
-// collection ordered keeps its order, and its videos their lack of numbers.
 func (p *Parser) WithEpisodes(list []Series, episodes map[string]int) {
 	for i := range list {
-		if list[i].Order == OrderCollection {
-			continue
-		}
 		fillEpisodes(&list[i], episodes)
 		p.restoreOpener(&list[i], episodes)
 		order(&list[i])
@@ -227,14 +222,11 @@ func summarize(s *Series) {
 
 // MissingPublications lists the videos whose publication date is unknown in the series that need dates to be
 // ordered: those where a number repeats, since only dates tell apart a numbering that starts over (a demo,
-// then the released game). Fully numbered series with no repeats need nothing, and neither do the ones a
-// collection ordered. Listing titles are used as supplied; only individual metadata gives dates.
+// then the released game). Fully numbered series with no repeats need nothing. Listing titles are used as
+// supplied; only individual metadata gives dates.
 func MissingPublications(list []Series) []platform.Video {
 	var videos []platform.Video
 	for _, s := range list {
-		if s.Order == OrderCollection {
-			continue
-		}
 		numbered, repeated := true, false
 		seen := map[float64]bool{}
 		for _, item := range s.Items {
@@ -262,13 +254,9 @@ func MissingPublications(list []Series) []platform.Video {
 }
 
 // ThumbnailCandidates lists the videos of the series that have no episode number: the ones whose number may
-// still be read from a thumbnail. A series a collection ordered has no use for numbers.
 func ThumbnailCandidates(list []Series) []platform.Video {
 	var videos []platform.Video
 	for _, s := range list {
-		if s.Order == OrderCollection {
-			continue
-		}
 		for _, item := range s.Items {
 			if item.Episode == nil {
 				videos = append(videos, item.Video)

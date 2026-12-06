@@ -100,6 +100,8 @@ func legacyApp(t *testing.T) core.App {
 	if err := app.Save(videos); err != nil {
 		t.Fatal(err)
 	}
+	dropFields(t, app, "series", "thumbnail", "latest_published", "order")
+	addFields(t, app, "series", &core.BoolField{Name: "curated"})
 
 	channels := collection(t, app, "channels")
 	catalogs := core.NewBaseCollection("channel_catalogs", "pbc_2591226406")
@@ -146,8 +148,9 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	neverFetched := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "neverfetched", "expires_at": "1970-01-01 00:00:00.000Z"})
 	stream := saveRecord(t, app, "videos", map[string]any{"platform": "twitch", "platform_id": "stream", "live": true})
 
-	curated := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Curated", "curated": true, "videos": []string{fetched.Id}})
-	history := saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": fetched.Id, "series": curated.Id, "watched_at": "2026-03-03 00:00:00.000Z"})
+	mirrored := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Mirrored", "curated": true, "videos": []string{fetched.Id}})
+	inferred := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Inferred", "videos": []string{fetched.Id}})
+	history := saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": fetched.Id, "series": mirrored.Id, "watched_at": "2026-03-03 00:00:00.000Z"})
 	subscription := saveRecord(t, app, "subscriptions", map[string]any{"profile": first.Id, "channel": stub.Id})
 	addCompanionDevices(t, app)
 	saveRecord(t, app, "companion_devices", map[string]any{"name": "Chrome", "token_hash": "hash-reshape", "user": user.Id, "profile": first.Id})
@@ -184,11 +187,14 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 		t.Fatalf("the stream flag was lost: %s", got)
 	}
 
-	if got := reload(t, app, "watch_history", history.Id); got.GetString("series") != curated.Id {
-		t.Fatalf("history lost its series: %s", got.GetString("series"))
+	if _, err := app.FindRecordById("series", mirrored.Id); err == nil {
+		t.Fatal("the series a playlist mirrored must be deleted")
 	}
-	if !reload(t, app, "series", curated.Id).GetBool("curated") {
-		t.Fatal("a curated series stays until it is dropped")
+	if _, err := app.FindRecordById("series", inferred.Id); err != nil {
+		t.Fatalf("an inferred series must stay: %v", err)
+	}
+	if got := reload(t, app, "watch_history", history.Id); got.GetString("series") != "" {
+		t.Fatalf("history still points at the deleted series: %s", got.GetString("series"))
 	}
 	if got := reload(t, app, "subscriptions", subscription.Id); got.GetString("profile") != first.Id || got.GetString("channel") != stub.Id {
 		t.Fatalf("a subscription did not survive: %v", got)
@@ -200,6 +206,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	for collection, fields := range map[string][]string{
 		"channels": {"subscriber_count", "channel_created_at", "profile_synced_at", "expires_at", "owners"},
 		"videos":   {"creators", "expires_at", "live", "owners"},
+		"series":   {"curated"},
 	} {
 		for _, field := range fields {
 			if storedField(app, collection, field) {

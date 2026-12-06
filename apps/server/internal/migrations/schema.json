@@ -477,9 +477,21 @@
           "type": "text"
         },
         {
-          "id": "bool4020100070",
-          "name": "curated",
-          "type": "bool"
+          "id": "text4020100170",
+          "name": "thumbnail",
+          "type": "text"
+        },
+        {
+          "id": "date4020100171",
+          "name": "latest_published",
+          "type": "date"
+        },
+        {
+          "id": "select4020100172",
+          "maxSelect": 1,
+          "name": "order",
+          "type": "select",
+          "values": ["episode", "publication"]
         },
         {
           "collectionId": "pbc_3009067695",

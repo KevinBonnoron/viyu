@@ -378,6 +378,8 @@ export const en = {
   'playlists.empty': 'No playlists found for this channel.',
   'playlists.noSearchResults': 'No playlists match your search.',
   'playlists.play': 'Play playlist {name}',
+  'playlists.open': 'Open the playlists',
+  'playlists.notFound': 'This playlist is no longer available.',
   'sources.description':
     'Connect your own account to browse its feeds. Your connected sources stay separate from Viyu recommendations, subscriptions and history.',
   'sources.loading': 'Loading sources…',

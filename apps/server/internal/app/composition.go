@@ -111,6 +111,9 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	catalogs := jobs.NewCatalogs(app, platforms, store, accountSources, group.Go, opts.Jobs.Catalogs)
 	parser := series.NewParser(platformNames(platforms))
 	seriesStore := series.NewStore(app, store, platforms, parser)
+	if err := seriesStore.FillSummaries(); err != nil {
+		return err
+	}
 	reader := opts.OCR
 	if reader == nil {
 		reader = ocr.New(ocr.Options{})

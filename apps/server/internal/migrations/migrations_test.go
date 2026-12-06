@@ -151,6 +151,9 @@ func TestFinalSchemaShape(t *testing.T) {
 	if got := strings.Join(collection(t, app, "channels").Fields.FieldNames(), ","); got != "id,platform,platform_id,name,thumbnail,description,platform_created_at,country,totals,synced,created,updated" {
 		t.Errorf("channels fields: %s", got)
 	}
+	if got := strings.Join(collection(t, app, "series").Fields.FieldNames(), ","); got != "id,name,thumbnail,latest_published,order,channel,videos,created,updated" {
+		t.Errorf("series fields: %s", got)
+	}
 	for _, name := range []string{"profiles", "settings", "source_connections", "source_activations"} {
 		f, ok := collection(t, app, name).Fields.GetByName("user").(*core.RelationField)
 		if !ok || !f.CascadeDelete {
