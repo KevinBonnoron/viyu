@@ -35,7 +35,7 @@ func TestFeedKeepsEligibleCacheWhenPublicDiscoveryFails(t *testing.T) {
 	}
 	// With no eligible cache, the outage must remain an error rather than a fabricated successful empty feed.
 	f.save("watch_history", map[string]any{"profile": profile.Id, "video": ids["galaxy-available"], "watched": true, "watched_at": time.Now()})
-	if _, err := f.svc.Feed(context.Background(), user.Id, profile.Id); err == nil {
+	if _, err := f.svc.Feed(context.Background(), user.Id, profile.Id, ""); err == nil {
 		t.Fatal("an outage with no eligible cached videos was reported as successful discovery")
 	}
 }
@@ -57,7 +57,7 @@ func TestFeedCancellationDoesNotFallBackToCache(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	go func() {
-		_, err := f.svc.Feed(ctx, user.Id, profile.Id)
+		_, err := f.svc.Feed(ctx, user.Id, profile.Id, "")
 		result <- err
 	}()
 	select {
@@ -174,7 +174,7 @@ func TestFeedPutsStoredStreamsFirstAndMarksOnlyThemLive(t *testing.T) {
 		return platform.SearchPage{}, nil
 	})
 
-	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id)
+	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id, "")
 	if err != nil {
 		t.Fatal(err)
 	}

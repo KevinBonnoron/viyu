@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 
@@ -201,7 +202,7 @@ func TestGroupCreatesOneStableCreatorAcrossTwoPlatforms(t *testing.T) {
 	profile := f.profile(t, owner, "Grouping")
 	first := f.subscribe(t, profile, alpha, "zerator-a", "ZeratoR")
 	second := f.subscribe(t, profile, beta, "zerator-b", "")
-	records, err := f.service.Group(owner.Id, profile.Id, []string{first.Id, second.Id})
+	records, err := f.service.Group(owner.Id, profile.Id, []string{first.Id, second.Id}, "")
 	if err != nil || len(records) != 2 {
 		t.Fatalf("group: %v %v", records, err)
 	}
@@ -217,7 +218,7 @@ func TestGroupCreatesOneStableCreatorAcrossTwoPlatforms(t *testing.T) {
 			t.Fatalf("returned record %s has creator %q, want %q", record.Id, record.GetString("creator"), creator)
 		}
 	}
-	if _, err := f.service.Group(owner.Id, profile.Id, []string{second.Id, first.Id}); err != nil || f.creator(t, first.Id) != creator || f.creator(t, second.Id) != creator {
+	if _, err := f.service.Group(owner.Id, profile.Id, []string{second.Id, first.Id}, ""); err != nil || f.creator(t, first.Id) != creator || f.creator(t, second.Id) != creator {
 		t.Fatalf("regrouping changed the stable creator: %v", err)
 	}
 	if n := f.count(t, creatorsCollection); n != 1 {
@@ -241,7 +242,7 @@ func TestGroupReusesExistingCreatorAndPullsItsMembers(t *testing.T) {
 	third := f.subscribe(t, profile, strict, "ok-existing", "")
 	existing := f.link(t, profile, "Existing", first, second)
 	// Naming the lone subscription and one member brings the whole creator.
-	records, err := f.service.Group(owner.Id, profile.Id, []string{third.Id, first.Id})
+	records, err := f.service.Group(owner.Id, profile.Id, []string{third.Id, first.Id}, "")
 	if err != nil || len(records) != 3 {
 		t.Fatalf("group: %v %v", records, err)
 	}
@@ -274,7 +275,7 @@ func TestGroupRefusesWhatCannotBeLinked(t *testing.T) {
 		"missing subscription": {[]string{first.Id, "missingsubscr0"}, http.StatusNotFound},
 		"two creators":         {[]string{first.Id, second.Id}, http.StatusConflict},
 	} {
-		if _, err := f.service.Group(owner.Id, profile.Id, test.ids); err == nil {
+		if _, err := f.service.Group(owner.Id, profile.Id, test.ids, ""); err == nil {
 			t.Errorf("%s: grouped", name)
 		} else {
 			requireCode(t, err, test.status, "")
@@ -282,7 +283,7 @@ func TestGroupRefusesWhatCannotBeLinked(t *testing.T) {
 	}
 	lonely := f.subscribe(t, profile, alpha, "third", "")
 	// Same platform as a member of the creator it would join.
-	_, err := f.service.Group(owner.Id, profile.Id, []string{lonely.Id, other.Id})
+	_, err := f.service.Group(owner.Id, profile.Id, []string{lonely.Id, other.Id}, "")
 	requireCode(t, err, http.StatusBadRequest, apierr.CodeInvalidRequest)
 	if f.creator(t, lonely.Id) != "" || f.creator(t, first.Id) != one || f.creator(t, second.Id) != two {
 		t.Fatal("rejected grouping modified subscriptions")
@@ -309,7 +310,7 @@ func TestGroupRejectsOtherAccountsAndProfiles(t *testing.T) {
 		"the owner cannot group another account's":    {owner.Id, ownerProfile.Id, []string{first.Id, foreign.Id}},
 		"another account with its own profile":        {other.Id, otherProfile.Id, []string{first.Id, foreign.Id}},
 	} {
-		_, err := f.service.Group(test.user, test.profile, test.ids)
+		_, err := f.service.Group(test.user, test.profile, test.ids, "")
 		if err == nil {
 			t.Errorf("%s: grouped", name)
 			continue
@@ -357,6 +358,158 @@ func TestUngroupClearsTheCreatorMarksEachMemberAndIsScopedToTheOwner(t *testing.
 	if n := f.count(t, creatorsCollection); n != 0 {
 		t.Fatalf("the emptied creator was kept: %d", n)
 	}
+}
+
+func TestGroupWithANameNamesTheNewCreatorAndRenamesAReusedOne(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	owner := f.user(t, "group-name@example.test")
+	profile := f.profile(t, owner, "Named")
+	first := f.subscribe(t, profile, alpha, "named-a", "Channel A")
+	second := f.subscribe(t, profile, beta, "named-b", "Channel B")
+	third := f.subscribe(t, profile, strict, "ok-named", "Channel C")
+
+	if _, err := f.service.Group(owner.Id, profile.Id, []string{first.Id, second.Id}, "  Zerator  "); err != nil {
+		t.Fatal(err)
+	}
+	creator := f.creator(t, first.Id)
+	if got := f.creatorName(t, creator); got != "Zerator" {
+		t.Fatalf("a named group must take the trimmed name, got %q", got)
+	}
+
+	// A blank name keeps the creator as it is when the group is reused.
+	if _, err := f.service.Group(owner.Id, profile.Id, []string{first.Id, third.Id}, " "); err != nil {
+		t.Fatal(err)
+	}
+	if f.creator(t, third.Id) != creator || f.creatorName(t, creator) != "Zerator" {
+		t.Fatalf("a blank name must keep the reused creator: %q", f.creatorName(t, creator))
+	}
+
+	// A name given when a creator is reused renames it.
+	if _, err := f.service.Group(owner.Id, profile.Id, []string{first.Id, second.Id}, "ZeratoR"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.creatorName(t, creator); got != "ZeratoR" || f.count(t, creatorsCollection) != 1 {
+		t.Fatalf("the reused creator must be renamed in place: %q", got)
+	}
+
+	// Without a name a new creator is named after the first channel, and the name is cut to the schema.
+	other := f.profile(t, owner, "Other")
+	x := f.subscribe(t, other, alpha, "unnamed-a", "Channel X")
+	y := f.subscribe(t, other, beta, "unnamed-b", "Channel Y")
+	if _, err := f.service.Group(owner.Id, other.Id, []string{x.Id, y.Id}, ""); err != nil || f.creatorName(t, f.creator(t, x.Id)) != "Channel X" {
+		t.Fatalf("an unnamed group takes the first channel's name: %v", err)
+	}
+	long := f.profile(t, owner, "Long")
+	p := f.subscribe(t, long, alpha, "long-a", "")
+	q := f.subscribe(t, long, beta, "long-b", "")
+	if _, err := f.service.Group(owner.Id, long.Id, []string{p.Id, q.Id}, strings.Repeat("é", maxCreatorNameLength+20)); err != nil {
+		t.Fatal(err)
+	}
+	if got := []rune(f.creatorName(t, f.creator(t, p.Id))); len(got) != maxCreatorNameLength {
+		t.Fatalf("the name must be cut to %d runes, got %d", maxCreatorNameLength, len(got))
+	}
+}
+
+func TestRenameGroupRenamesTheCreatorAndIsScopedToItsOwner(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	owner, stranger := f.user(t, "rename-owner@example.test"), f.user(t, "rename-stranger@example.test")
+	profile, sibling := f.profile(t, owner, "Mine"), f.profile(t, owner, "Sibling")
+	creator := f.link(t, profile, "Old", f.subscribe(t, profile, alpha, "rename-a", ""), f.subscribe(t, profile, beta, "rename-b", ""))
+
+	record, err := f.service.RenameGroup(owner.Id, profile.Id, " "+creator+" ", "  New name  ")
+	if err != nil || record.Id != creator || record.GetString("name") != "New name" || record.GetString("profile") != profile.Id {
+		t.Fatalf("rename: %v %v", record, err)
+	}
+	if got := f.creatorName(t, creator); got != "New name" {
+		t.Fatalf("the name was not stored: %q", got)
+	}
+
+	for name, test := range map[string]struct {
+		user, profile, creator, name string
+		status                       int
+		code                         string
+	}{
+		"blank name":          {owner.Id, profile.Id, creator, "   ", http.StatusBadRequest, apierr.CodeInvalidRequest},
+		"blank creator":       {owner.Id, profile.Id, " ", "Name", http.StatusBadRequest, apierr.CodeInvalidRequest},
+		"unknown creator":     {owner.Id, profile.Id, "nobody", "Name", http.StatusNotFound, apierr.CodeNotFound},
+		"another account":     {stranger.Id, profile.Id, creator, "Name", http.StatusNotFound, apierr.CodeNotFound},
+		"another own profile": {owner.Id, sibling.Id, creator, "Name", http.StatusNotFound, apierr.CodeNotFound},
+		"unknown profile":     {owner.Id, "nobody", creator, "Name", http.StatusNotFound, apierr.CodeNotFound},
+	} {
+		_, err := f.service.RenameGroup(test.user, test.profile, test.creator, test.name)
+		if err == nil {
+			t.Errorf("%s: renamed", name)
+			continue
+		}
+		requireCode(t, err, test.status, test.code)
+	}
+	if got := f.creatorName(t, creator); got != "New name" {
+		t.Fatalf("a rejected rename changed the name: %q", got)
+	}
+}
+
+func TestDetachTakesOneMemberOutAndPrunesWhatIsLeftBelowTwo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	owner, stranger := f.user(t, "detach-owner@example.test"), f.user(t, "detach-stranger@example.test")
+	profile, sibling := f.profile(t, owner, "Mine"), f.profile(t, owner, "Sibling")
+	first := f.subscribe(t, profile, alpha, "detach-a", "")
+	second := f.subscribe(t, profile, beta, "detach-b", "")
+	third := f.subscribe(t, profile, strict, "ok-detach", "")
+	creator := f.link(t, profile, "Trio", first, second, third)
+
+	// Of three members, the creator keeps the other two.
+	records, err := f.service.Detach(owner.Id, profile.Id, " "+third.Id+" ")
+	if err != nil || len(records) != 3 || records[0].Id != third.Id {
+		t.Fatalf("detach: %v %v", records, err)
+	}
+	if records[0].GetString("creator") != "" || !records[0].GetBool("ungrouped") || f.creator(t, third.Id) != "" || !f.ungrouped(t, third.Id) {
+		t.Fatal("the detached subscription must have no creator and be ungrouped")
+	}
+	for _, record := range records[1:] {
+		if record.GetString("creator") != creator || record.Id == third.Id {
+			t.Fatalf("the remaining members must still be in the creator: %v", record)
+		}
+	}
+	if f.creator(t, first.Id) != creator || f.creator(t, second.Id) != creator || f.count(t, creatorsCollection) != 1 {
+		t.Fatal("a creator left with two members must be kept")
+	}
+
+	// Of two members, the creator is deleted and the other one is released too (but not marked ungrouped).
+	records, err = f.service.Detach(owner.Id, profile.Id, second.Id)
+	if err != nil || len(records) != 2 || records[0].Id != second.Id || records[1].Id != first.Id || records[1].GetString("creator") != "" {
+		t.Fatalf("detach: %v %v", records, err)
+	}
+	if f.count(t, creatorsCollection) != 0 || f.creator(t, first.Id) != "" || f.ungrouped(t, first.Id) {
+		t.Fatal("a creator left with one member must be deleted and release it")
+	}
+
+	// No creator, another account's, another profile's and unknown subscriptions are all refused.
+	_, err = f.service.Detach(owner.Id, profile.Id, first.Id)
+	requireCode(t, err, http.StatusBadRequest, apierr.CodeInvalidRequest)
+	foreign := f.subscribe(t, sibling, alpha, "detach-foreign", "")
+	foreignB := f.subscribe(t, sibling, beta, "detach-foreign", "")
+	foreignCreator := f.link(t, sibling, "Foreign", foreign, foreignB)
+	for name, test := range map[string]struct{ user, profile, subscription string }{
+		"another account": {stranger.Id, sibling.Id, foreign.Id},
+		"another profile": {owner.Id, profile.Id, foreign.Id},
+		"unknown":         {owner.Id, profile.Id, "nobody"},
+		"unknown profile": {owner.Id, "nobody", foreign.Id},
+	} {
+		_, err := f.service.Detach(test.user, test.profile, test.subscription)
+		if err == nil {
+			t.Errorf("%s: detached", name)
+			continue
+		}
+		requireCode(t, err, http.StatusNotFound, apierr.CodeNotFound)
+	}
+	if f.creator(t, foreign.Id) != foreignCreator || f.ungrouped(t, foreign.Id) {
+		t.Fatal("a rejected detach modified a subscription")
+	}
+	_, err = f.service.Detach(owner.Id, profile.Id, " ")
+	requireCode(t, err, http.StatusBadRequest, apierr.CodeInvalidRequest)
 }
 
 func TestPruneCreatorsDeletesCreatorsBelowTwoSubscriptions(t *testing.T) {
@@ -411,5 +564,35 @@ func TestSubscribedListsTheChannelsOfOneProfileInOneQuery(t *testing.T) {
 	}
 	if n := f.count(t, subscriptionsCollection, dbx.HashExp{"profile": mine.Id}); n != 2 {
 		t.Fatalf("fixture: %d", n)
+	}
+}
+
+func TestNewSubscriptionsGetTheirDefaultsFromTheCreateHook(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	RegisterHooks(f.app)
+	owner := f.user(t, "defaults@example.test")
+	profile := f.profile(t, owner, "Defaults")
+
+	before := time.Now().UTC().Add(-time.Second)
+	bare := f.record(t, subscriptionsCollection, map[string]any{"profile": profile.Id, "channel": f.channel(t, alpha, "bare", "Bare").Id})
+	if bare.GetString("notify") != NotifyAll {
+		t.Fatalf("default notify %q", bare.GetString("notify"))
+	}
+	if seen := bare.GetDateTime("seen_at").Time(); seen.Before(before) || seen.After(time.Now().Add(time.Second)) {
+		t.Fatalf("a new subscription is seen at its creation: %v", seen)
+	}
+
+	chosen := f.record(t, subscriptionsCollection, map[string]any{"profile": profile.Id, "channel": f.channel(t, alpha, "chosen", "Chosen").Id, "notify": NotifyLive, "seen_at": "2026-01-02 03:04:05.000Z"})
+	if chosen.GetString("notify") != NotifyLive || chosen.GetString("seen_at") != "2026-01-02 03:04:05.000Z" {
+		t.Fatalf("explicit values were overwritten: %q %q", chosen.GetString("notify"), chosen.GetString("seen_at"))
+	}
+
+	subscribed, err := f.service.Create(owner.Id, profile.Id, f.channel(t, beta, "service", "Service").Id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if subscribed.GetString("notify") != NotifyAll || subscribed.GetDateTime("seen_at").IsZero() {
+		t.Fatalf("a subscription made by the service: %q %v", subscribed.GetString("notify"), subscribed.GetDateTime("seen_at"))
 	}
 }

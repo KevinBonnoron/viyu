@@ -17,6 +17,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
@@ -28,10 +29,17 @@ import (
 const (
 	profilesCollection      = "profiles"
 	channelsCollection      = "channels"
+	collectionsCollection   = "collections"
 	creatorsCollection      = "creators"
 	subscriptionsCollection = "subscriptions"
-	seenCollection          = "notification_seen"
 	historyCollection       = "watch_history"
+)
+
+// What a subscription notifies about. A subscription with no value notifies about everything.
+const (
+	NotifyAll  = "all"
+	NotifyNone = "none"
+	NotifyLive = "live"
 )
 
 // maxCreatorNameLength is the longest creator name the schema accepts.
@@ -175,8 +183,10 @@ func (s *Service) Create(userID, profileID, channelRecordID, creatorID string) (
 // Group links the profile's subscriptions, which must be on distinct platforms, into one creator and returns
 // every member of it. A creator that already exists among them is reused (the members of it that were not
 // named join too). Subscriptions of two creators, or two channels of one platform, cannot be linked. Grouping
-// by hand lifts the "kept apart" mark of the members, which AutoGroup honours.
-func (s *Service) Group(userID, profileID string, subscriptionIDs []string) ([]*core.Record, error) {
+// by hand lifts the "kept apart" mark of the members, which AutoGroup honours. A non-blank name is given to
+// the creator, which renames a reused one; without a name a new creator is named after the first channel and
+// a reused one keeps its name. Renaming saves all members so subscription realtime clients receive the name.
+func (s *Service) Group(userID, profileID string, subscriptionIDs []string, name string) ([]*core.Record, error) {
 	profile, err := s.OwnedProfile(userID, profileID)
 	if err != nil {
 		return nil, err
@@ -241,15 +251,26 @@ func (s *Service) Group(userID, profileID string, subscriptionIDs []string) ([]*
 		if !distinctPlatforms(platforms) {
 			return apierr.Invalid("Grouped subscriptions must be on distinct platforms")
 		}
-		if creator == "" {
-			record, err := newCreator(tx, profile.Id, selected[0])
+		renamed := false
+		switch {
+		case creator == "":
+			record, err := newCreator(tx, profile.Id, selected[0], name)
 			if err != nil {
 				return err
 			}
 			creator = record.Id
+		case strings.TrimSpace(name) != "":
+			record, err := tx.FindRecordById(creatorsCollection, creator)
+			if err != nil {
+				return err
+			}
+			if err := renameCreator(tx, record, name); err != nil {
+				return err
+			}
+			renamed = true
 		}
 		for _, member := range members {
-			if member.GetString("creator") == creator && !member.GetBool("ungrouped") {
+			if !renamed && member.GetString("creator") == creator && !member.GetBool("ungrouped") {
 				continue
 			}
 			member.Set("creator", creator)
@@ -302,18 +323,127 @@ func (s *Service) Ungroup(userID, profileID, creatorID string) ([]*core.Record, 
 	return members, nil
 }
 
+// RenameGroup renames a creator of the profile and returns it. The name is trimmed and cut to what the schema
+// accepts; a blank one is refused. A creator that does not exist, or that belongs to another profile, is not
+// found. Members are saved in the same transaction so subscription realtime clients receive the new name.
+func (s *Service) RenameGroup(userID, profileID, creatorID, name string) (*core.Record, error) {
+	creatorID = strings.TrimSpace(creatorID)
+	if creatorID == "" {
+		return nil, apierr.Invalid("Invalid creator")
+	}
+	if strings.TrimSpace(name) == "" {
+		return nil, apierr.Invalid("A name is required")
+	}
+	profile, err := s.OwnedProfile(userID, profileID)
+	if err != nil {
+		return nil, err
+	}
+	var creator *core.Record
+	err = s.app.RunInTransaction(func(tx core.App) error {
+		record, err := tx.FindFirstRecordByFilter(creatorsCollection, "id = {:id} && profile = {:profile}", dbx.Params{"id": creatorID, "profile": profile.Id})
+		if errors.Is(err, sql.ErrNoRows) {
+			return apierr.NotFound("Creator")
+		}
+		if err != nil {
+			return err
+		}
+		if err := renameCreator(tx, record, name); err != nil {
+			return err
+		}
+		members, err := creatorMembers(tx, profile.Id, record.Id)
+		if err != nil {
+			return err
+		}
+		for _, member := range members {
+			if err := tx.Save(member); err != nil {
+				return err
+			}
+		}
+		creator = record
+		return nil
+	})
+	if err != nil {
+		return nil, internalError("Failed to rename the creator", err)
+	}
+	return creator, nil
+}
+
+// Detach removes one subscription from its creator and marks it ungrouped, so AutoGroup does not link it again.
+// The creator is pruned when it is left with fewer than two members. It returns the detached subscription
+// followed by the other former members, refreshed after pruning.
+func (s *Service) Detach(userID, profileID, subscriptionID string) ([]*core.Record, error) {
+	subscriptionID = strings.TrimSpace(subscriptionID)
+	if subscriptionID == "" {
+		return nil, apierr.Invalid("Invalid subscription")
+	}
+	profile, err := s.OwnedProfile(userID, profileID)
+	if err != nil {
+		return nil, err
+	}
+	var records []*core.Record
+	err = s.app.RunInTransaction(func(tx core.App) error {
+		subscription, err := tx.FindFirstRecordByFilter(subscriptionsCollection, "id = {:id} && profile = {:profile}", dbx.Params{"id": subscriptionID, "profile": profile.Id})
+		if errors.Is(err, sql.ErrNoRows) {
+			return apierr.NotFound("Subscription")
+		}
+		if err != nil {
+			return err
+		}
+		creator := subscription.GetString("creator")
+		if creator == "" {
+			return apierr.Invalid("Subscription has no creator")
+		}
+		remaining, err := creatorMembers(tx, profile.Id, creator)
+		if err != nil {
+			return err
+		}
+		subscription.Set("creator", "")
+		subscription.Set("ungrouped", true)
+		if err := tx.Save(subscription); err != nil {
+			return err
+		}
+		if err := PruneCreators(tx, profile.Id); err != nil {
+			return err
+		}
+		records = []*core.Record{subscription}
+		for _, member := range remaining {
+			if member.Id == subscription.Id {
+				continue
+			}
+			fresh, err := tx.FindRecordById(subscriptionsCollection, member.Id)
+			if err != nil {
+				return err
+			}
+			records = append(records, fresh)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, internalError("Failed to detach the subscription", err)
+	}
+	return records, nil
+}
+
 // creatorMembers returns the profile's subscriptions that belong to the creator, oldest first.
 func creatorMembers(app core.App, profileID, creatorID string) ([]*core.Record, error) {
 	return app.FindRecordsByFilter(subscriptionsCollection, "profile = {:profile} && creator = {:creator}", "created", 0, 0, dbx.Params{"profile": profileID, "creator": creatorID})
 }
 
-// newCreator stores a creator of the profile named after the channel of the subscription.
-func newCreator(app core.App, profileID string, subscription *core.Record) (*core.Record, error) {
-	name := ""
-	if channel, err := app.FindRecordById(channelsCollection, subscription.GetString("channel")); err == nil {
-		name = channel.GetString("name")
+// newCreator stores a creator of the profile, named name when it is not blank and after the channel of the
+// subscription otherwise.
+func newCreator(app core.App, profileID string, subscription *core.Record, name string) (*core.Record, error) {
+	if strings.TrimSpace(name) == "" {
+		if channel, err := app.FindRecordById(channelsCollection, subscription.GetString("channel")); err == nil {
+			name = channel.GetString("name")
+		}
 	}
 	return StoreCreator(app, profileID, name)
+}
+
+// renameCreator saves the creator under name, trimmed and cut to what the schema accepts.
+func renameCreator(app core.App, creator *core.Record, name string) error {
+	creator.Set("name", truncateRunes(strings.TrimSpace(name), maxCreatorNameLength))
+	return app.Save(creator)
 }
 
 // StoreCreator stores a creator of the profile; the name is cut to what the schema accepts.
@@ -366,10 +496,38 @@ func PruneCreators(app core.App, profileID string) error {
 	return nil
 }
 
-// RegisterHooks groups a created subscription with the profile's obvious cross-platform duplicates, and so the profiles subscribed
-// to a renamed channel (a refresh often brings the name another platform's channel already has). Deleting a subscription through
-// the records API prunes the creators it leaves with a single member.
+// RegisterHooks keeps the subscriptions consistent when a client writes them through the records API: a new
+// subscription gets its defaults and is grouped with the profile's obvious cross-platform duplicates, so are
+// the profiles subscribed to a renamed channel (a refresh often brings the name another platform's channel
+// already has), an update may file it only in collections of its own profile, and deleting one prunes the
+// creators it leaves with a single member.
 func RegisterHooks(app core.App) {
+	app.OnRecordCreate(subscriptionsCollection).BindFunc(func(e *core.RecordEvent) error {
+		if e.Record.GetString("notify") == "" {
+			e.Record.Set("notify", NotifyAll)
+		}
+		if e.Record.GetDateTime("seen_at").IsZero() {
+			e.Record.Set("seen_at", types.NowDateTime())
+		}
+		return e.Next()
+	})
+	app.OnRecordUpdateRequest(subscriptionsCollection).BindFunc(func(e *core.RecordRequestEvent) error {
+		named := e.Record.GetStringSlice("collections")
+		if len(named) > 0 && !slices.Equal(named, e.Record.Original().GetStringSlice("collections")) {
+			ids := make([]any, len(named))
+			for i, id := range named {
+				ids[i] = id
+			}
+			own, err := e.App.CountRecords(collectionsCollection, dbx.In("id", ids...), dbx.HashExp{"profile": e.Record.GetString("profile")})
+			if err != nil {
+				return err
+			}
+			if int(own) != len(named) {
+				return e.BadRequestError("A subscription can only be in the collections of its own profile.", nil)
+			}
+		}
+		return e.Next()
+	})
 	app.OnRecordAfterCreateSuccess(subscriptionsCollection).BindFunc(func(e *core.RecordEvent) error {
 		autoGroupProfiles(e.App, e.Record.GetString("profile"))
 		return e.Next()

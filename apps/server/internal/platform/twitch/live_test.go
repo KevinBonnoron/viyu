@@ -38,7 +38,7 @@ func TestLiveStream(t *testing.T) {
 	var requests atomic.Int32
 	p := graphQLPlatform(t, liveHandler(map[string]bool{"zerator": true, "xqc": false}, &requests), Options{})
 	stream, err := p.LiveStream(context.Background(), "zerator")
-	if err != nil || !stream.Live || stream.VideoID != "zerator" || stream.Title != "Speedrun" || stream.Viewers != 321 || stream.Category != "World of Warcraft" {
+	if err != nil || !stream.Live || stream.VideoID != "zerator" || stream.SessionID != "1" || stream.Title != "Speedrun" || stream.Viewers != 321 || stream.Category != "World of Warcraft" {
 		t.Fatalf("live channel: %+v %v", stream, err)
 	}
 	for _, login := range []string{"xqc", "nobody"} {

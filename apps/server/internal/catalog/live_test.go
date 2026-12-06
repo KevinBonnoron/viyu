@@ -125,6 +125,9 @@ func TestFinishedStubStreamIsDeletedUnlessSomethingReferencesIt(t *testing.T) {
 		if record, err := s.FindVideo(solo, login); err != nil || !MetadataOf(record).Live {
 			t.Fatalf("%s: a referenced stream's record must survive, marked: %v", login, err)
 		}
+		if meta := MetadataOf(mustFindVideo(t, s, solo, login)); meta.LiveStartedAt != "" {
+			t.Fatalf("%s: an ended stub still has an active session: %+v", login, meta)
+		}
 	}
 	if count, err := app.CountRecords("video_reactions"); err != nil || count != 1 {
 		t.Fatalf("the like was lost: %d %v", count, err)
@@ -141,6 +144,36 @@ func TestFinishedStubStreamIsDeletedUnlessSomethingReferencesIt(t *testing.T) {
 	}
 	if _, err := s.FindVideo(solo, "replay"); err != nil {
 		t.Fatalf("a video that was never marked live was deleted: %v", err)
+	}
+}
+
+func TestStreamSessionDoesNotRestartOnEveryObservation(t *testing.T) {
+	t.Parallel()
+	s, app, _ := newStore(t)
+	stream := platform.Video{ID: "caster", Platform: solo, ChannelID: "caster", ChannelName: "Caster", Title: "Live", Live: true, LiveSessionID: "first"}
+	mustStore(t, s, stream)
+	record := mustFindVideo(t, s, solo, stream.ID)
+	meta := MetadataOf(record)
+	if meta.LiveStartedAt == "" {
+		t.Fatal("the first observation did not start a session")
+	}
+	meta.LiveStartedAt = "2026-01-01 00:00:00.000Z"
+	SetMetadata(record, meta)
+	if err := app.Save(record); err != nil {
+		t.Fatal(err)
+	}
+
+	stream.ViewCount = 100
+	mustStore(t, s, stream)
+	if got := MetadataOf(mustFindVideo(t, s, solo, stream.ID)); got.LiveStartedAt != meta.LiveStartedAt {
+		t.Fatalf("the same session got a newer notification timestamp: %+v", got)
+	}
+	stream.LiveSessionID = "second"
+	mustStore(t, s, stream)
+	next := mustFindVideo(t, s, solo, stream.ID)
+	got := MetadataOf(next)
+	if next.Id != record.Id || got.LiveSessionID != "second" || got.LiveStartedAt <= meta.LiveStartedAt {
+		t.Fatalf("the next session did not replace the first on the same record: %+v", got)
 	}
 }
 

@@ -157,10 +157,12 @@ func (o ListingObservation) invalidates(v *platform.Video, r *core.Record, chann
 
 func (s *Store) upsertVideo(v *platform.Video, channelID string, observation *ListingObservation) (*core.Record, bool, error) {
 	return s.upsert(videos, v.Platform, v.ID, func(r *core.Record) error {
-		if observation != nil && observation.invalidates(v, r, channelID) {
+		meta := MetadataOf(r)
+		invalidated := observation != nil && observation.invalidates(v, r, channelID)
+		if invalidated {
 			// The remote answer predates an EndLive for this video or channel. Keep the value read inside
 			// this transaction: a newer direct live lookup or listing may already have replaced it again.
-			v.Live = MetadataOf(r).Live
+			v.Live = meta.Live
 		}
 		if len(v.Thumbnails) == 0 && v.Thumbnail != "" {
 			v.Thumbnails = []string{v.Thumbnail}
@@ -200,12 +202,21 @@ func (s *Store) upsertVideo(v *platform.Video, channelID string, observation *Li
 		if len(v.Credits) > 0 || r.IsNew() {
 			r.Set("credits", v.Credits)
 		}
-		meta := MetadataOf(r)
 		meta.OriginalLanguage = v.OriginalLanguage
 		meta.OriginalTitleVerified = v.OriginalTitleVerified
 		meta.LikeCount = v.LikeCount
 		meta.DislikeCount = v.DislikeCount
 		meta.Live = v.Live
+		if !v.Live {
+			meta.LiveSessionID, meta.LiveStartedAt = "", ""
+		} else if !invalidated {
+			if meta.LiveStartedAt == "" || (v.LiveSessionID != "" && meta.LiveSessionID != "" && v.LiveSessionID != meta.LiveSessionID) {
+				meta.LiveStartedAt = now.UTC().Format(platform.StoredLayout)
+			}
+			if v.LiveSessionID != "" {
+				meta.LiveSessionID = v.LiveSessionID
+			}
+		}
 		if v.SubscriberChecked {
 			r.Set("subscriber_only", v.SubscriberOnly)
 		}

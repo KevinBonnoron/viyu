@@ -1,7 +1,9 @@
 package migrations
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -20,6 +22,7 @@ func reshapeData(app core.App) error {
 		{"channels", reshapeChannels},
 		{"videos", reshapeVideos},
 		{"series", dropCuratedSeries},
+		{"notification markers", dropNotificationSeen},
 		{"companion devices", dropCompanionDevices},
 	}
 	for _, step := range steps {
@@ -143,4 +146,29 @@ func dropCuratedSeries(app core.App) error {
 		}
 	}
 	return nil
+}
+
+// Capture the original markers before any subscription is moved to another profile.
+func reshapeSubscriptions(app core.App) error {
+	if !storedField(app, "profiles", "notifications_seen_at") {
+		return nil
+	}
+	seenAt := `COALESCE([[created]], ''), COALESCE((SELECT p.[[notifications_seen_at]] FROM {{profiles}} p WHERE p.[[id]] = {{subscriptions}}.[[profile]]), '')`
+	if _, err := app.FindCollectionByNameOrId("notification_seen"); err == nil {
+		seenAt += `, COALESCE((SELECT n.[[seen_at]] FROM {{notification_seen}} n WHERE n.[[profile]] = {{subscriptions}}.[[profile]] AND n.[[channel]] = {{subscriptions}}.[[channel]]), '')`
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	return exec(app, `UPDATE {{subscriptions}} SET [[notify]] = 'all', [[seen_at]] = MAX(`+seenAt+`, '')`)
+}
+
+func dropNotificationSeen(app core.App) error {
+	collection, err := app.FindCollectionByNameOrId("notification_seen")
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return app.Delete(collection)
 }

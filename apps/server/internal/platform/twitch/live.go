@@ -18,6 +18,7 @@ func (p *Platform) LiveStream(ctx context.Context, login string) (platform.LiveS
 		Data *struct {
 			User *struct {
 				Stream *struct {
+					ID           string  `json:"id"`
 					Title        string  `json:"title"`
 					ViewersCount float64 `json:"viewersCount"`
 					Game         *struct {
@@ -39,7 +40,7 @@ func (p *Platform) LiveStream(ctx context.Context, login string) (platform.LiveS
 		return platform.LiveStream{}, nil
 	}
 	stream := response.Data.User.Stream
-	live := platform.LiveStream{Live: true, VideoID: login, Title: stream.Title, Viewers: stream.ViewersCount}
+	live := platform.LiveStream{Live: true, VideoID: login, SessionID: stream.ID, Title: stream.Title, Viewers: stream.ViewersCount}
 	if stream.Game != nil {
 		live.Category = platform.First(stream.Game.DisplayName, stream.Game.Name)
 	}

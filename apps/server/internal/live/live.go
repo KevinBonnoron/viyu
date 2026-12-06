@@ -109,7 +109,7 @@ func (s *Service) refresh(ctx context.Context, p platform.Platform, channelID st
 	}
 	if stream.VideoID != "" {
 		// A live stream is a video like any other once stored: the player addresses it by record id.
-		video := platform.Video{ID: stream.VideoID, Platform: p.ID(), Title: stream.Title, Live: true, ChannelID: channelID, Category: stream.Category, Thumbnail: stream.Thumbnail, ViewCount: stream.Viewers}
+		video := platform.Video{ID: stream.VideoID, Platform: p.ID(), Title: stream.Title, Live: true, LiveSessionID: stream.SessionID, ChannelID: channelID, Category: stream.Category, Thumbnail: stream.Thumbnail, ViewCount: stream.Viewers}
 		if channel, err := s.store.FindChannel(p.ID(), channelID); err == nil {
 			video.ChannelName = channel.GetString("name")
 			video.ChannelRecordID = channel.Id

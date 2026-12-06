@@ -37,7 +37,8 @@ type Video struct {
 	// SubscriberOnly marks a VOD that only an account subscribed to the channel can watch.
 	SubscriberOnly bool `json:"subscriberOnly,omitempty"`
 	// Live marks a stream in progress: it has a live edge to go back to and no fixed duration.
-	Live bool `json:"live,omitempty"`
+	Live          bool   `json:"live,omitempty"`
+	LiveSessionID string `json:"-"`
 	// Comments says how the platform offers the conversation about this video (CommentsList or
 	// CommentsChat); it is set when a single video is answered, and absent when there is none.
 	Comments string `json:"comments,omitempty"`
@@ -124,7 +125,8 @@ type LiveStream struct {
 	Live bool `json:"live"`
 	// VideoID is the stream's native video ID (the channel login on Twitch). It stays server-side: clients
 	// open the stream through RecordID instead.
-	VideoID string `json:"-"`
+	VideoID   string `json:"-"`
+	SessionID string `json:"-"`
 	// RecordID is the PocketBase id of the stored stream video.
 	RecordID string  `json:"recordId,omitempty"`
 	Title    string  `json:"title,omitempty"`

@@ -134,7 +134,13 @@ func (s *Store) dropStub(stub *core.Record) error {
 			return fmt.Errorf("check the references of the stream video %s: %w", stub.Id, err)
 		}
 		if len(rows) > 0 {
-			return nil
+			meta := MetadataOf(stub)
+			if meta.LiveStartedAt == "" && meta.LiveSessionID == "" {
+				return nil
+			}
+			meta.LiveSessionID, meta.LiveStartedAt = "", ""
+			SetMetadata(stub, meta)
+			return s.app.Save(stub)
 		}
 	}
 	if err := s.app.Delete(stub); err != nil {

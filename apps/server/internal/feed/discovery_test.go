@@ -134,7 +134,7 @@ func TestDiscoverySeedsAreProfileScopedAndNeedNoPlatformConnection(t *testing.T)
 		{cold.Id, nil},
 	} {
 		queries = nil
-		if _, err := f.svc.Feed(context.Background(), user.Id, test.profileID); err != nil {
+		if _, err := f.svc.Feed(context.Background(), user.Id, test.profileID, ""); err != nil {
 			t.Fatal(err)
 		}
 		if !sameSet(queries, test.want) {
@@ -190,7 +190,7 @@ func TestWatchedSubscriptionsStillSeedDiscovery(t *testing.T) {
 			ID: "geology-discovery", Platform: alpha, Title: "Volcanoes", ChannelID: "UCvolcanoes", ChannelName: "Volcanoes",
 		}}}}, nil
 	})
-	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id)
+	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestDiscoveryDoesNotTurnDescriptiveTagsIntoInterests(t *testing.T) {
 				}
 				return platform.SearchPage{Results: []platform.Result{{Video: &v}}}, nil
 			})
-			videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id)
+			videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -268,7 +268,7 @@ func TestDiscoveryKeepsExplicitLanguageLearningInterests(t *testing.T) {
 			ID: "language-discovery", Platform: alpha, Title: "Les temps du français", ChannelID: "UCgrammar",
 		}}}}, nil
 	})
-	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id)
+	videos, err := f.svc.Feed(context.Background(), user.Id, profile.Id, "")
 	if err != nil || len(videos) != 1 || videos[0].ID != "language-discovery" {
 		t.Fatalf("a genuine language-learning interest was suppressed: %+v, %v", videos, err)
 	}
