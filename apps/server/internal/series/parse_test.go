@@ -230,6 +230,7 @@ var parseMatrix = []themed{
 		{"Un chapitre additionnel PROMETTEUR ! (Let's play découverte XENOBLADE CHRONICLES - BONUS #1)", "Let's play découverte XENOBLADE CHRONICLES - BONUS", 1, 0},
 		{"La FIN PARFAITE pour un JEU D'EXCEPTION ! (Let's play découverte XENOBLADE CHRONICLES - BONUS #3) [FR]", "Let's play découverte XENOBLADE CHRONICLES - BONUS", 3, 0},
 		{"Un chapitre additionnel [Let's play - BONUS #2]", "Let's play - BONUS", 2, 0},
+		{futureRedeemedIntro, "Let's play FUTURE REDEEMED", 1, 0},
 	}},
 	{"decimal episodes", []parseCase{
 		{showName + " Ep 1.5", showName, 1.5, 0},

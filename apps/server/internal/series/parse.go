@@ -122,15 +122,15 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 	return Parsed{Name: name, Episode: episode, Season: season}, true
 }
 
-// groupLabel takes a trailing group holding a spaced dash or bullet and a numbered name as the whole label:
-// "Episode title (Let's play Game - BONUS #1)". The dash is part of the name.
+// groupLabel takes a trailing group holding a numbered name as the whole label, dashes included:
+// "Episode title (Let's play Game - BONUS #1)".
 func (p *Parser) groupLabel(title string) (string, bool) {
 	group := trailingGroup.FindStringSubmatch(stripNotes(title))
-	if group == nil || !titleSeparator.MatchString(group[1]) {
+	if group == nil {
 		return "", false
 	}
 	label := strings.TrimSpace(group[1])
-	if rest, number, _ := p.Number(label); number == nil || trimName(rest) == "" {
+	if rest, number, _ := p.Number(label); number == nil || !p.validName(trimName(rest)) {
 		return "", false
 	}
 	return label, true

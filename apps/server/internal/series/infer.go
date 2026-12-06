@@ -60,7 +60,8 @@ func groupID(platformID, channelID, name string) string {
 func episodeKey(v platform.Video) string { return v.Platform + ":" + v.ID }
 
 // Infer groups the videos by the series their titles name, per platform and channel, and summarizes them.
-// Only series of at least two videos are kept. Videos with no id or platform, and those a connected source
+// Only series of at least two videos are kept; a series whose name only lacks words of another's (see
+// joinNames) is counted with it. Videos with no id or platform, and those a connected source
 // fetched privately (Source is set), never enter a public series. episodes are the numbers read from
 // thumbnails, keyed platform+":"+native id; they only fill a number the title does not give. The result is
 // sorted (see Sort); Series.ID is a hash that identifies the series until Store.Save replaces it with the
@@ -101,6 +102,7 @@ func (p *Parser) Infer(videos []platform.Video, episodes map[string]int) []Serie
 		}
 		group.Items = append(group.Items, Item{Video: video, Episode: parsed.Episode, Season: parsed.Season})
 	}
+	joinNames(groups, episodes)
 	list := make([]Series, 0, len(groups))
 	for _, group := range groups {
 		if len(group.Items) < 2 {
