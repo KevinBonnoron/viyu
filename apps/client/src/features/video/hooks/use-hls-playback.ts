@@ -1,16 +1,29 @@
 import Hls, { type ErrorData, type Level } from 'hls.js';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { type AudioOption, audioTrackIndex, audioTrackOptions, originalAudioTrackIndex } from '@/features/video/utils/audio-tracks';
+import { expiredResource, HlsRecovery, type StreamFailure } from '@/features/video/utils/hls-recovery';
 import { type ApiError, apiErrorFrom } from '@/lib/api-error';
 import { apiUrl, pb } from '@/lib/pocketbase';
+
+// The body a failed request answered with. hls.js does not hand it over (a failed response carries only the status), so it
+// is read from the request, whose body is text or, for media segments, an ArrayBuffer: reading `responseText` of the
+// latter throws.
+function responseText(details: unknown): string {
+  if (!(details instanceof XMLHttpRequest)) {
+    return '';
+  }
+  if (details.responseType === '' || details.responseType === 'text') {
+    return details.responseText;
+  }
+  return details.response instanceof ArrayBuffer ? new TextDecoder().decode(details.response.slice(0, 4096)) : '';
+}
 
 function streamFailure(data: ErrorData): ApiError | undefined {
   const status = data.response?.code;
   if (!status || status < 400) {
     return undefined;
   }
-  const details: unknown = data.networkDetails;
-  const text = details instanceof XMLHttpRequest && typeof details.responseText === 'string' ? details.responseText : '';
+  const text = responseText(data.networkDetails);
   let body: unknown = null;
   try {
     body = text ? JSON.parse(text) : null;
@@ -22,6 +35,10 @@ function streamFailure(data: ErrorData): ApiError | undefined {
 
 function isStreamRequest(url: string): boolean {
   return url.startsWith(apiUrl('/api/stream/'));
+}
+
+function failureKind(type: string): StreamFailure['kind'] {
+  return type === Hls.ErrorTypes.MEDIA_ERROR ? 'media' : type === Hls.ErrorTypes.NETWORK_ERROR ? 'network' : 'other';
 }
 
 function resolution(level: Level): number {
@@ -46,6 +63,7 @@ export function useHlsPlayback({
   originalLanguage,
   resumeAt,
   onFatal,
+  onReload,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   url: string | undefined;
@@ -55,12 +73,16 @@ export function useHlsPlayback({
   originalLanguage: string;
   resumeAt: RefObject<number>;
   onFatal: (failure?: ApiError) => void;
+  onReload: () => void;
 }) {
   const engine = useRef<Hls | null>(null);
   const selectedQuality = useRef(quality);
   const selectedAudio = useRef(audioLanguage);
   const original = useRef(originalLanguage);
   const fatal = useRef(onFatal);
+  const reload = useRef(onReload);
+  const recovery = useRef(new HlsRecovery());
+  const reloadedStream = useRef(false);
   const [qualities, setQualities] = useState<number[]>([]);
   const [actualQuality, setActualQuality] = useState<number | null>(null);
   const [audioTracks, setAudioTracks] = useState<AudioOption[]>([]);
@@ -68,7 +90,8 @@ export function useHlsPlayback({
 
   useEffect(() => {
     fatal.current = onFatal;
-  }, [onFatal]);
+    reload.current = onReload;
+  }, [onFatal, onReload]);
   useEffect(() => {
     selectedQuality.current = quality;
     const hls = engine.current;
@@ -100,6 +123,10 @@ export function useHlsPlayback({
     if (!url || !video) {
       return;
     }
+    if (!reloadedStream.current) {
+      recovery.current.reset();
+    }
+    reloadedStream.current = false;
     let active = true;
     setLoading(true);
     // hls.js (MSE) is the only path: a native HLS player (Safari) loads its manifest and segments without any way to set an
@@ -171,48 +198,69 @@ export function useHlsPlayback({
         setActualQuality(height > 0 ? height : null);
       }
     });
-    // A fatal error is recovered from once per kind before giving up; playback progressing again re-arms the recovery.
-    const recovery = { media: false, network: false, at: -1 };
-    const recovered = () => {
-      recovery.at = video.currentTime;
-    };
-    const rearm = () => {
-      if (recovery.at >= 0 && video.currentTime - recovery.at >= 1) {
-        recovery.media = false;
-        recovery.network = false;
-        recovery.at = -1;
-      }
-    };
-    video.addEventListener('timeupdate', rearm);
-    hls.on(Hls.Events.ERROR, (_, data) => {
-      if (!active || !data.fatal) {
-        return;
-      }
-      if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovery.media) {
-        recovery.media = true;
-        recovered();
-        hls.recoverMediaError();
-        return;
-      }
-      if (data.type === Hls.ErrorTypes.NETWORK_ERROR && !recovery.network) {
-        recovery.network = true;
-        recovered();
-        if (hls.levels.length === 0) {
-          hls.loadSource(url);
-        } else {
-          hls.startLoad();
+    // Outlives the engine: a reload makes a new one for the same viewing, and an engine that failed again right after
+    // would otherwise start over with every step available.
+    const failures = recovery.current;
+    const progress = () => failures.progress(video.currentTime);
+    video.addEventListener('timeupdate', progress);
+    let reloading = false;
+    let timer: number | undefined;
+    const later = (delay: number, action: () => void) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (active) {
+          action();
         }
+      }, delay);
+    };
+    hls.on(Hls.Events.ERROR, (_, data) => {
+      if (!active || reloading) {
         return;
       }
-      setLoading(false);
-      video.pause();
-      fatal.current(streamFailure(data));
+      const failure = streamFailure(data);
+      const expired = expiredResource({
+        status: data.response?.code,
+        url: data.frag?.url ?? data.context?.url ?? data.url,
+        code: failure?.code,
+      });
+      const { step, delay } = failures.next({ kind: failureKind(data.type), fatal: data.fatal, expired }, video.currentTime);
+      switch (step) {
+        case 'ignore':
+          return;
+        case 'media':
+          hls.recoverMediaError();
+          return;
+        case 'resume':
+          later(delay, () => {
+            if (hls.levels.length === 0) {
+              hls.loadSource(url);
+            } else {
+              hls.startLoad();
+            }
+          });
+          return;
+        case 'reload':
+          // What this engine still reports is of no use once a new stream is asked for.
+          reloading = true;
+          hls.stopLoad();
+          later(delay, () => {
+            reloadedStream.current = true;
+            reload.current();
+          });
+          return;
+        case 'fail':
+          window.clearTimeout(timer);
+          setLoading(false);
+          video.pause();
+          fatal.current(failure);
+      }
     });
     hls.attachMedia(video);
     hls.loadSource(url);
     return () => {
       active = false;
-      video.removeEventListener('timeupdate', rearm);
+      window.clearTimeout(timer);
+      video.removeEventListener('timeupdate', progress);
       if (engine.current === hls) {
         engine.current = null;
       }

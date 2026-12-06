@@ -2,6 +2,8 @@ package media
 
 import (
 	"container/list"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/url"
 	"strconv"
 	"strings"
@@ -24,25 +26,46 @@ type entry struct {
 	validUntil time.Time
 	resources  *resourceSet
 	generation *generation
+	// A token outlives the entry that issued it: any entry of the same key (scope) accepts it.
+	tokens     *resourceTokens
+	scope      string
 	playlistMu sync.Mutex
 	playlists  map[string]*playlistIndex
 }
 
-func newEntry(manifest platform.Manifest, maxResources int) *entry {
-	return &entry{manifest: manifest, validUntil: manifestExpiry(manifest.URL), resources: newResourceSet(maxResources), generation: &generation{id: nextGeneration.Add(1)}}
+func newEntry(manifest platform.Manifest, maxResources int, tokens *resourceTokens, scope string) *entry {
+	return &entry{
+		manifest: manifest, validUntil: manifestExpiry(manifest.URL), resources: newResourceSet(maxResources),
+		generation: &generation{id: nextGeneration.Add(1)}, tokens: tokens, scope: scope,
+	}
+}
+
+func scopeOf(key Key) string {
+	digest := sha256.Sum256([]byte(strings.Join([]string{key.UserID, key.Revision, key.Platform, key.VideoID, key.RecordID}, "\x00")))
+	return hex.EncodeToString(digest[:16])
 }
 
 func (e *entry) expired(now time.Time) bool {
 	return !e.validUntil.IsZero() && !now.Before(e.validUntil)
 }
 
+// resource also answers an address whose manifest is gone, by opening its token; the variant it was listed in
+// is registered again so the resource can be recovered through it.
 func (e *entry) resource(id string) (resource, bool) {
 	if item, ok := e.resources.get(id); ok {
 		return item, true
 	}
-	token, ok := e.resources.tokens.open(id)
+	token, ok := e.tokens.openIn(e.scope, id)
 	if !ok {
 		return resource{}, false
+	}
+	if token.Parent != "" {
+		if _, known := e.resources.get(token.Parent); !known {
+			if token.ParentSemantic == "" {
+				return resource{}, false
+			}
+			e.resources.rememberIfAbsent(resource{id: token.Parent, semantic: token.ParentSemantic, generation: &staleGeneration, retained: true})
+		}
 	}
 	issued := &staleGeneration
 	if token.Generation == e.generation.id {
@@ -81,7 +104,6 @@ type resourceSet struct {
 	items    map[string]*list.Element
 	order    *list.List
 	boundary *list.Element
-	tokens   resourceTokens
 }
 
 type generation struct{ id uint64 }
