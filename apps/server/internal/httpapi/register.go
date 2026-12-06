@@ -23,7 +23,6 @@ func (s *Server) Register(se *core.ServeEvent) {
 	s.registerContent(api)
 	s.registerLibrary(api)
 	s.registerAccount(api)
-	s.registerCompanion(api)
 	s.registerSeries(api)
 	notFound := s.route(func(*core.RequestEvent) error { return apierr.NotFound("Route") })
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions} {

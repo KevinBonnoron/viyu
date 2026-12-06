@@ -29,8 +29,6 @@ a Viyu server you choose.
 - Global command palette (`Ctrl+Alt+P`, or `⌘+Option+P` on Mac): navigation, profile switching, theme, language and private playback; `Ctrl+K` / `⌘+K` opens content search directly.
 - New-video notifications, watch statistics, account export/import as JSON.
 - Optional connected sources (cookie import) for personalised YouTube/Twitch feeds and watch marking.
-- YouTube companion browser extension (Chrome, Firefox): syncs the subscriptions and watch history of the YouTube account
-  signed in in your browser into a profile, without sending cookies to the server (see [YouTube companion](#youtube-companion)).
 - Per-account source switches; PeerTube is off until you turn it on.
 - Administration: public registration switch, user and role management, thumbnail OCR switch.
 - English and French interface; light, dark or system theme.
@@ -165,28 +163,15 @@ Each GitHub release attaches:
   libraries. Not an AppImage. The Windows and macOS builds come from CI only.
 - **Android.** Locally: `bun run --cwd apps/client build:android`, then `./gradlew assembleDebug` in `apps/android`.
 
-## YouTube companion
-
-The YouTube companion is a Manifest V3 extension for Chrome (and Chromium browsers) and Firefox 140+, not distributed in
-this repository. It reads the subscriptions and the watch history of the YouTube account signed in in the browser, inside
-a youtube.com tab, and sends them one way to a Viyu profile. Viyu receives channel and video identifiers (plus the day and
-progress YouTube shows for each history entry), never cookies.
-
-- **Pair.** In Viyu, **Sources** → YouTube card → **Pair an extension** (for the active profile), copy the pairing string
-  (single use, 10 minutes) and paste it into the extension popup. Paired extensions are listed there and can be revoked.
-- **Sync.** Right after pairing, on **Sync now**, and automatically at most every 6 hours while a YouTube tab is open. Manual
-  syncs open YouTube in a background tab when none is open. The first sync reads up to 50 pages of history; later ones stop
-  at the first page with nothing new.
-- **Rules.** Subscriptions the extension created are removed when YouTube no longer lists them (complete lists only);
-  subscriptions made in Viyu are never removed. History entries are added, or moved forward on a later re-watch; Viyu's own
-  progress is kept. YouTube's day is kept, the time within it is approximate. See [ADR 0008](docs/adr/0008-youtube-companion-extension.md).
-
 ## Data and backups
 
 The schema is a single snapshot (`apps/server/internal/migrations/schema.json`). A new data directory is created from it;
 an existing one is synced to it once per snapshot version at startup: collections, fields, indexes and rules are brought to
 match, records are kept, a field whose type changed keeps its values, and only the values of a field the snapshot no longer
-defines are dropped. Back up before upgrading. Never run two processes against the same directory.
+defines are dropped. Back up before upgrading. Never run two processes against the same directory. Data a snapshot change
+needs more than that for is handled by Go steps of that sync, guarded so each runs once: the paired devices of the
+abandoned YouTube companion are deleted this way (`migrations/companion.go`), the subscriptions it created staying as
+ordinary ones.
 
 Back up the whole data directory (`pb_data`: `data.db`, `auxiliary.db`, `storage/`) **and** the encryption key. Without
 the key, saved sources must be reconnected. If you set `VIYU_SOURCE_KEY_FILE`, back that file up separately; keeping it off the
@@ -270,7 +255,6 @@ Stack: Go 1.27, PocketBase 0.41, Wails 3 (`v3.1.0`, GTK4 build), React 19 with T
   - `internal/catalog`: video/channel records (upsert, `owners` privacy, presentation, history identity).
   - `internal/media`: HLS proxy (manifest cache, playlist rewrite, resource type whitelist).
   - `internal/sources`: connected sessions (encrypted cookies) and per-account source activation.
-  - `internal/companion`: browser companion pairing, device tokens and the YouTube subscriptions/history sync.
   - `internal/accounts`, `subscriptions`, `feed`, `search`, `stats`, `comments`, `live`, `chat`: features.
   - `internal/jobs`: background queues and workers (catalog sync, metadata and profile backfills).
   - `internal/series`: series inference and storage; `series/ocr` is compiled only with `-tags ocr`.

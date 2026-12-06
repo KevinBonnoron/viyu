@@ -3,7 +3,6 @@ export * from './base.type';
 export * from './channel.type';
 export * from './chat.type';
 export * from './comment.type';
-export * from './companion.type';
 export * from './platform.type';
 export * from './profile.type';
 export * from './settings.type';

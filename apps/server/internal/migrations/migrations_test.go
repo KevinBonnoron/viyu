@@ -102,7 +102,7 @@ func TestSchemaFollowsFieldOrder(t *testing.T) {
 			}
 		}
 	}
-	if checked != 15 {
+	if checked != 14 {
 		t.Fatalf("%d collections checked", checked)
 	}
 }
@@ -112,7 +112,7 @@ func TestFinalSchemaShape(t *testing.T) {
 	if got := strings.Join(collection(t, app, "watch_history").Fields.FieldNames(), ","); got != "id,watched_at,duration_watched,video_duration,position,watched,profile,video,series,created,updated" {
 		t.Errorf("watch_history fields: %s", got)
 	}
-	if got := strings.Join(collection(t, app, "subscriptions").Fields.FieldNames(), ","); got != "id,ungrouped,synced,profile,channel,creator,created,updated" {
+	if got := strings.Join(collection(t, app, "subscriptions").Fields.FieldNames(), ","); got != "id,ungrouped,profile,channel,creator,created,updated" {
 		t.Errorf("subscription fields: %s", got)
 	}
 	if got := strings.Join(collection(t, app, "creators").Fields.FieldNames(), ","); got != "id,name,profile,created,updated" {
@@ -138,7 +138,7 @@ func TestFinalSchemaShape(t *testing.T) {
 	if collection(t, app, "channels").Fields.GetByName("owners") == nil {
 		t.Error("channels lacks owners")
 	}
-	for _, name := range []string{"profiles", "settings", "source_connections", "source_activations", "companion_devices"} {
+	for _, name := range []string{"profiles", "settings", "source_connections", "source_activations"} {
 		f, ok := collection(t, app, name).Fields.GetByName("user").(*core.RelationField)
 		if !ok || !f.CascadeDelete {
 			t.Errorf("%s.user must cascade on account deletion", name)
@@ -197,7 +197,6 @@ func TestRuleStrings(t *testing.T) {
 		{"notification_seen", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 		{"source_activations", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 		{"source_connections", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
-		{"companion_devices", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 	} {
 		c := collection(t, app, tc.name)
 		if got := ruleOf(c.ListRule); got != tc.list {
@@ -295,10 +294,6 @@ func TestUniqueIndexes(t *testing.T) {
 
 	saveRecord(t, app, "source_activations", map[string]any{"user": user.Id, "platform": "twitch", "enabled": false})
 	saveFails(t, app, "source_activations", map[string]any{"user": user.Id, "platform": "twitch", "enabled": true}, "one choice per account and platform")
-
-	device := map[string]any{"name": "Chrome", "token_hash": "hash", "user": user.Id, "profile": p1.Id}
-	saveRecord(t, app, "companion_devices", device)
-	saveFails(t, app, "companion_devices", device, "a device token hash must be unique")
 
 	catalog := saveRecord(t, app, "channel_catalogs", map[string]any{"platform": "youtube", "platform_id": "channel", "status": "complete"})
 	entry := map[string]any{"catalog": catalog.Id, "video": video.Id, "generation": "generation"}

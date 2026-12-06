@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	m "ganigeorgiev.com/pocketbase/pocketbase/migrations"
@@ -188,11 +189,16 @@ func syncSnapshot(app core.App) error {
 	return importExact(app, definitions)
 }
 
-// importExact imports the snapshot, then drops the stored fields it does not define: PocketBase's import
-// keeps fields that are missing from a definition, so without this a removed field would stay forever.
+// importExact imports the snapshot, runs the data migrations, then drops the stored fields the snapshot does
+// not define: PocketBase's import keeps fields that are missing from a definition, so without this a removed
+// field would stay forever. The data migrations run in between because they need both the new tables and the
+// old fields and tables.
 func importExact(app core.App, definitions []map[string]any) error {
 	if err := app.ImportCollections(definitions, false); err != nil {
 		return err
+	}
+	if err := dropCompanionDevices(app); err != nil {
+		return fmt.Errorf("drop the companion devices: %w", err)
 	}
 	for _, definition := range definitions {
 		id, _ := definition["id"].(string)

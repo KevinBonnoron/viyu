@@ -7,7 +7,6 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/chat"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/comments"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/companion"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/feed"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/live"
@@ -34,7 +33,6 @@ type Deps struct {
 	Search        *search.Service
 	Accounts      *accounts.Service
 	Subscriptions *subscriptions.Service
-	Companion     *companion.Service
 	Feed          *feed.Service
 	Stats         *stats.Service
 	Refresher     *jobs.Refresher
