@@ -275,7 +275,8 @@ export function SearchDialog({
       aria-labelledby={`${id}-title`}
       className={cn(
         'max-w-2xl overflow-hidden bg-popover p-0 text-popover-foreground sm:p-0',
-        mode === 'search' && 'h-[min(44rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col open:flex',
+        mode === 'search' &&
+          'h-[min(44rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col open:flex [@media(max-height:32rem)]:overflow-y-auto [@media(max-height:32rem)]:open:block',
       )}
     >
       <h2 id={`${id}-title`} className="sr-only">
@@ -360,7 +361,7 @@ export function SearchDialog({
           <div className="h-14 shrink-0 overflow-x-auto px-4 pt-3 [scrollbar-width:thin] [&>section]:w-max [&>section]:flex-nowrap">
             <PlatformFilters platforms={platforms} selected={activePlatform} onChange={setPlatformFilter} />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-gutter:stable]">
+          <div className="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-gutter:stable] [@media(max-height:32rem)]:overflow-y-visible">
             <div id={`${id}-results`} role="listbox" aria-label={t('search.quick.results')}>
               {localChoices.length > 0 && (
                 <div className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('search.localSection')}</div>
