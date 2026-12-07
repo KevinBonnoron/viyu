@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { subscriptionCollection } from '@/collections/subscription.collection';
 import { api } from '@/lib/api';
+import { writeMembership } from '@/lib/membership-writes';
 import { useAuth } from '@/providers/auth-provider';
 import { useOpenFiling } from '@/providers/filing-provider';
 import { useI18n } from '@/providers/i18n-provider';
@@ -25,7 +26,7 @@ export function useChannelSubscription(channel: { id: string; platform: string; 
     setError(false);
     try {
       if (existing) {
-        await subscriptionCollection.delete(existing.id).isPersisted.promise;
+        await writeMembership(() => subscriptionCollection.delete(existing.id).isPersisted.promise);
       } else {
         // The server links the creator to a same-name channel on another platform on its own; the new row reaches the collection through realtime.
         await api.subscriptions.create(channel.id);

@@ -15,3 +15,5 @@ export interface WatchHistoryRecord extends PocketBaseRecord {
     video?: VideoRecord;
   };
 }
+
+export type WatchStatusRecord = Pick<WatchHistoryRecord, 'id' | 'user' | 'video' | 'watched' | 'position'>;

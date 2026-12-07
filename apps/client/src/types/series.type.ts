@@ -8,6 +8,10 @@ export interface SeriesRecord extends PocketBaseRecord {
   channel: string;
   /** Ordered member `videos` record ids. */
   videos: string[];
+  thumbnail: string;
+  /** The newest publication date among the videos (a PocketBase date), empty when none is dated. */
+  latest_published: string;
+  order: 'episode' | 'publication';
 }
 
 export interface SeriesSummary {
@@ -40,26 +44,6 @@ export type Series = SeriesSummary & PlaybackList;
 export interface SeriesSync {
   status: 'pending' | 'running' | 'complete';
   loaded: number;
-}
-
-export interface SeriesAnalysisStage {
-  total: number;
-  complete: number;
-  running: number;
-  pending: number;
-  error: number;
-}
-
-export interface SeriesAnalysis {
-  channels: (SeriesSync & { channelId: string; channelName: string; platform: string })[];
-  metadata: SeriesAnalysisStage;
-  ocr: SeriesAnalysisStage;
-}
-
-export interface SeriesResponse {
-  series: SeriesSummary[];
-  sync: SeriesSync;
-  analysis: SeriesAnalysis;
 }
 
 export interface SeriesDetailResponse {

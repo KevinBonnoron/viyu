@@ -37,7 +37,7 @@ export function CollectionFilters({
   return (
     <section
       aria-label={t('collections.filter')}
-      className="min-w-0 max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="relative min-w-0 max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
     >
       <div className="flex w-max gap-2 py-1">
         {chips.map(({ scope, label, collection, count }) => (

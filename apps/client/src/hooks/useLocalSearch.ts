@@ -46,7 +46,8 @@ export function useLocalSearch(query: string, platform?: string): LocalSearchRes
     [subscriptions, platform],
   );
   const channelIds = useMemo(() => (active ? followed.map((channel) => channel.id) : NO_IDS), [active, followed]);
-  const videos = useChunkedRows<VideoRecord>(channelIds, `${pattern}|${ascii}`, (chunk) =>
+  // Each chunk keeps only its newest matches: narrowed to one platform, it must be queried again, not filtered after the limit.
+  const videos = useChunkedRows<VideoRecord>(channelIds, `${pattern}|${ascii}|${platform ?? ''}`, (chunk) =>
     asRowSource(
       createLiveQueryCollection({
         query: (q) =>

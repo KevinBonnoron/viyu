@@ -11,3 +11,5 @@ export interface VideoReactionRecord extends PocketBaseRecord {
     video?: VideoRecord;
   };
 }
+
+export type ReactionStatusRecord = Pick<VideoReactionRecord, 'id' | 'user' | 'video' | 'reaction' | 'created'>;

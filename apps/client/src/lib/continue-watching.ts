@@ -6,7 +6,8 @@ export type ResumableRow = WatchHistoryRecord & { expand: { video: VideoRecord }
 /**
  * The rows, among unfinished history rows (already newest first), that may be offered for resuming: the video must be
  * known (a row the server could not expand has nothing to draw), on a platform that is turned on, not finished, started
- * (a position to resume from), allowed by the subscriber-only preference, and within `channelIds` when given. Order is kept.
+ * (a position to resume from), allowed by the subscriber-only preference, and within `channelIds` when given (a scope
+ * PocketBase could not filter). Order is kept.
  */
 export function pickResumable(
   rows: readonly WatchHistoryRecord[],

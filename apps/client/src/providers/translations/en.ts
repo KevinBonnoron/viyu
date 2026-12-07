@@ -33,6 +33,8 @@ export const en = {
   'notifications.markSeen': 'Mark all as seen',
   'notifications.markSeenFailed': 'Could not mark them as seen.',
   'series.syncing': 'Scanning subscribed channels in the background. {count} catalog videos available so far; more series may appear.',
+  'series.pending': 'Some subscribed channels are not fully scanned yet; more series may appear.',
+  'series.channelPending': 'This channel is not fully scanned yet; more series may appear.',
   'series.noChannelSeries': 'No series found for this channel yet.',
   'series.count': '{count} series',
   'series.emptyTitle': 'No series found yet',

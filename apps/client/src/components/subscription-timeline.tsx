@@ -1,6 +1,6 @@
-import { and, eq, gt, ilike, inArray, like, or, useLiveInfiniteQuery } from '@tanstack/react-db';
+import { eq, gt, ilike, inArray, like, or, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { videoCollection } from '@/collections/video.collection';
+import type { VideoCollection } from '@/collections/video.collection';
 import type { ChronologicalOrder } from '@/components/chronological-order-select';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
@@ -13,8 +13,6 @@ import { useI18n } from '@/providers/i18n-provider';
 import type { ChannelRecord, VideoRecord, VideoResult } from '@/types';
 
 const TIMELINE_PAGE_SIZE = 36;
-/** A feed filters on at most this many channel ids, so the filter PocketBase receives stays short whatever the number of subscriptions. */
-const CHANNELS_PER_FEED = 40;
 
 interface FeedState {
   rows: VideoRecord[];
@@ -25,9 +23,13 @@ interface FeedState {
   fetchNextPage: () => Promise<void>;
 }
 
-/** The pages of one slice of the subscribed channels. It renders nothing: it reports its state to the timeline, which merges the slices. */
+/**
+ * The pages of one part of the timeline: the videos matching the search (all of them without one) or, beside it, the videos of
+ * the channels whose name matches. It renders nothing: it reports its state to the timeline, which merges the parts.
+ */
 function ChannelFeed({
   index,
+  collection,
   channelIds,
   term,
   matchingChannelIds,
@@ -37,9 +39,10 @@ function ChannelFeed({
   report,
 }: {
   index: number;
-  channelIds: string[];
+  collection: VideoCollection;
+  channelIds: readonly string[] | undefined;
   term: string;
-  matchingChannelIds: string[];
+  matchingChannelIds: readonly string[] | undefined;
   hideSubscriberOnly: boolean;
   order: ChronologicalOrder;
   unknown: boolean;
@@ -50,15 +53,17 @@ function ChannelFeed({
   const pattern = `%${term.replace(/[%_]/g, '_')}%`;
   const feed = useLiveInfiniteQuery(
     (q) => {
-      const channelVideos = q.from({ videos: videoCollection }).where(({ videos }) => and(inArray(videos.channel, channelIds), eq(videos.delisted_at, '')));
-      const searched = term
-        ? channelVideos.where(({ videos }) => {
-            const byTitle = ascii
-              ? or(ilike(videos.titles?.original, pattern), ilike(videos.titles?.[TRANSLATION_LANGUAGE], pattern))
-              : or(like(videos.titles?.original, pattern), like(videos.titles?.[TRANSLATION_LANGUAGE], pattern));
-            return matchingChannelIds.length > 0 ? or(byTitle, inArray(videos.channel, matchingChannelIds)) : byTitle;
-          })
-        : channelVideos;
+      const listed = q.from({ videos: collection }).where(({ videos }) => eq(videos.delisted_at, ''));
+      const narrowed = channelIds ? listed.where(({ videos }) => inArray(videos.channel, [...channelIds])) : listed;
+      const searched = matchingChannelIds
+        ? narrowed.where(({ videos }) => inArray(videos.channel, [...matchingChannelIds]))
+        : term
+          ? narrowed.where(({ videos }) =>
+              ascii
+                ? or(ilike(videos.titles?.original, pattern), ilike(videos.titles?.[TRANSLATION_LANGUAGE], pattern))
+                : or(like(videos.titles?.original, pattern), like(videos.titles?.[TRANSLATION_LANGUAGE], pattern)),
+            )
+          : narrowed;
       const visible = hideSubscriberOnly ? searched.where(({ videos }) => eq(videos.subscriber_only, false)) : searched;
       return unknown
         ? visible.where(({ videos }) => eq(videos.published, '')).orderBy(({ videos }) => videos.id)
@@ -78,13 +83,22 @@ function ChannelFeed({
   return null;
 }
 
+function distinct(rows: readonly VideoRecord[]): VideoRecord[] {
+  const seen = new Set<string>();
+  return rows.filter((row) => !seen.has(row.id) && seen.add(row.id));
+}
+
 /**
- * Timeline of the subscribed channels, read page by page from the `videos` collection (no filter is ever
- * built over more than `CHANNELS_PER_FEED` channels: the channels are cut into slices, each slice pages on its own,
- * and the timeline merges them by publication, showing only what no unloaded page of any slice could precede). The
- * page is the same timeline over one channel, with `matchChannelNames` off (a search only matches titles there).
+ * Timeline of a `videos` collection, read page by page (`SubscriptionVideoPages` is the subscriptions' own timeline over the
+ * collection of the subscribed channels, or of one account collection: PocketBase scopes it, so a page is one request whatever
+ * the number of subscriptions; a channel page is the same timeline over the whole collection narrowed to one channel). `channelIds`
+ * narrows the collection further, and a search by channel name adds a second part (the videos of the channels whose name
+ * matches) that the timeline merges with the first, showing only what no unloaded page of either could precede. The next pages
+ * load when the end of the grid scrolls into view. Streams in progress (`liveVideos`) come first. A channel page has
+ * `matchChannelNames` off (a search only matches titles there).
  */
 export function SubscriptionVideoPages({
+  collection,
   channelIds,
   channels,
   query,
@@ -100,8 +114,10 @@ export function SubscriptionVideoPages({
   decorate,
   excludedPlatformId,
 }: {
-  channelIds: string[];
-  /** The subscribed channel records by id: the cards' channel names, and the channels a search by name selects. */
+  collection: VideoCollection;
+  /** Narrows the collection to these `channels` record ids; absent, the whole collection is shown. */
+  channelIds?: readonly string[];
+  /** The channel records by id: the cards' channel names, and the channels a search by name selects. */
   channels: ReadonlyMap<string, ChannelRecord>;
   query: string;
   hideSubscriberOnly: boolean;
@@ -118,21 +134,18 @@ export function SubscriptionVideoPages({
   excludedPlatformId?: string;
 }) {
   const { t } = useI18n();
-  const [scope] = useState(channelIds);
+  const [narrowing] = useState(channelIds);
   const [feeds, setFeeds] = useState<Record<number, FeedState>>({});
   const [unknownFeeds, setUnknownFeeds] = useState<Record<number, FeedState>>({});
   const [retry, setRetry] = useState(0);
-  const slices = useMemo(() => {
-    const result: string[][] = [];
-    for (let offset = 0; offset < scope.length; offset += CHANNELS_PER_FEED) {
-      result.push(scope.slice(offset, offset + CHANNELS_PER_FEED));
-    }
-    return result;
-  }, [scope]);
   const matching = useMemo(() => {
     const needle = foldSearch(query);
-    return matchChannelNames && needle ? scope.filter((id) => foldSearch(channels.get(id)?.name ?? '').includes(needle)) : [];
-  }, [scope, channels, query, matchChannelNames]);
+    if (!matchChannelNames || !needle) {
+      return [];
+    }
+    return (narrowing ?? [...channels.keys()]).filter((id) => foldSearch(channels.get(id)?.name ?? '').includes(needle));
+  }, [narrowing, channels, query, matchChannelNames]);
+  const parts = useMemo(() => (matching.length > 0 ? [false, true] : [false]), [matching]);
   const report = useCallback(
     (index: number, state: FeedState) => setFeeds((previous) => (previous[index] === state ? previous : { ...previous, [index]: state })),
     [],
@@ -142,15 +155,15 @@ export function SubscriptionVideoPages({
     [],
   );
 
-  const datedComplete = slices.every((_, index) => feeds[index]?.ready && !feeds[index]?.hasNextPage);
+  const datedComplete = parts.every((_, index) => feeds[index]?.ready && !feeds[index]?.hasNextPage);
 
   const { videos, frontier, complete, ready, failed, fetching } = useMemo(() => {
-    const states = slices.map((_, index) => feeds[index]);
+    const states = parts.map((_, index) => feeds[index]);
     const dated = mergeTimeline(
       states.map((state) => state && { rows: state.rows, hasNextPage: state.hasNextPage }),
       order,
     );
-    const unknownStates = datedComplete ? slices.map((_, index) => unknownFeeds[index]) : [];
+    const unknownStates = datedComplete ? parts.map((_, index) => unknownFeeds[index]) : [];
     const unknown = mergeTimeline(
       unknownStates.map((state) => state && { rows: state.rows, hasNextPage: state.hasNextPage }),
       order,
@@ -159,7 +172,7 @@ export function SubscriptionVideoPages({
     const activeStates = datedComplete ? unknownStates : states;
     const active = datedComplete ? unknown : dated;
     return {
-      videos: [...dated.rows, ...unknown.rows]
+      videos: distinct([...dated.rows, ...unknown.rows])
         .filter((row) => {
           if (row.platform_id === excludedPlatformId) {
             return false;
@@ -185,32 +198,34 @@ export function SubscriptionVideoPages({
       failed: [...states, ...unknownStates].some((state) => state?.error),
       fetching: [...states, ...unknownStates].some((state) => state?.fetching),
     };
-  }, [feeds, unknownFeeds, slices, channels, order, datedComplete, decorate, query, matching, excludedPlatformId]);
-  const count = scope.length === 0 ? 0 : failed ? null : ready && complete ? videos.length : null;
+  }, [feeds, unknownFeeds, parts, channels, order, datedComplete, decorate, query, matching, excludedPlatformId]);
+  const count = narrowing?.length === 0 ? 0 : failed ? null : ready && complete ? videos.length : null;
 
   useEffect(() => onCountChange?.(count), [count, onCountChange]);
 
-  const feedsOfSlices = slices.map((slice, index) => (
+  const feedsOfParts = parts.map((names, index) => (
     <ChannelFeed
-      key={`${slice.join(',')}:${retry}`}
+      key={`${names}:${retry}`}
       index={index}
-      channelIds={slice}
+      collection={collection}
+      channelIds={narrowing}
       term={query}
-      matchingChannelIds={matching}
+      matchingChannelIds={names ? matching : undefined}
       hideSubscriberOnly={hideSubscriberOnly}
       order={order}
       unknown={false}
       report={report}
     />
   ));
-  const unknownFeedsOfSlices = datedComplete
-    ? slices.map((slice, index) => (
+  const unknownFeedsOfParts = datedComplete
+    ? parts.map((names, index) => (
         <ChannelFeed
-          key={`unknown:${slice.join(',')}:${retry}`}
+          key={`unknown:${names}:${retry}`}
           index={index}
-          channelIds={slice}
+          collection={collection}
+          channelIds={narrowing}
           term={query}
-          matchingChannelIds={matching}
+          matchingChannelIds={names ? matching : undefined}
           hideSubscriberOnly={hideSubscriberOnly}
           order={order}
           unknown
@@ -230,8 +245,8 @@ export function SubscriptionVideoPages({
   }, [visible, shown.length, frontier, fetching, failed]);
   return (
     <div hidden={!visible} className="space-y-4">
-      {feedsOfSlices}
-      {unknownFeedsOfSlices}
+      {feedsOfParts}
+      {unknownFeedsOfParts}
       {shown.length > 0 && (
         <VideoGrid
           videos={shown}
