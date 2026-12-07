@@ -311,13 +311,14 @@ func TestSeriesOfAStoredFailedCatalogAreRetriedInTheBackgroundNeverReportedAsAnE
 	}
 	serSubscribe(t, app, profile, channel)
 	// Whatever the poll catches, the stored failure is never an error: the answers are pending until the
-	// synchronization the background started is done. The fixture channel lists one video, so the catalog is
-	// complete at last and the series that no longer exist are removed.
+	// synchronization the background started is done. The catalog reads complete a moment before the
+	// analysis it wakes has removed the series that no longer exist, so the poll waits for both. The fixture
+	// channel lists one video, so the catalog is complete at last.
 	done := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
 		if a.Sync.Status == jobs.Failed || len(a.Analysis.Channels) == 1 && a.Analysis.Channels[0].Status == jobs.Failed {
 			t.Fatalf("a stored failure was reported as an error: %+v", a)
 		}
-		return serComplete(a)
+		return serComplete(a) && len(a.Series) == 0
 	})
 	if done.Sync.Loaded != 1 || len(done.Series) != 0 {
 		t.Fatalf("completed retry=%+v", done)
