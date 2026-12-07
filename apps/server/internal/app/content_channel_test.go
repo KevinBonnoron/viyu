@@ -101,6 +101,9 @@ func TestChannelAvatarIsIndependentOfVideoArtworkAndNameChanges(t *testing.T) {
 		t.Fatalf("the channel used video or banner artwork, or trusted a partial owner cache: %+v", page)
 	}
 
+	// The catalog synchronization the page started stores the channel with the avatar of its listing: it
+	// must be done before the avatar changes, or it could store the old one over the new.
+	waitFor(t, "the catalog synchronization the page started", func() bool { return serJobStatus(app, "UCfixture") == "complete" })
 	const updated = "https://yt3.googleusercontent.com/updated-avatar=s0"
 	storedVideo(t, app, platform.Video{ID: "fixture-video", Title: "Flat listing", ChannelID: "UCfixture", ChannelName: "Fixture channel", ChannelThumbnail: updated})
 	answer := contentDecode[platform.Video](t, request(t, handler, "/api/video/"+video, ""))
