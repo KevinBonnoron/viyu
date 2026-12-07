@@ -114,6 +114,12 @@ func TestChannelPageServesTheStoredChannelWhenOnlyTheMetadataLookupFails(t *test
 	if stored, err := app.FindRecordById("channels", record.Id); err != nil || !catalog.SyncedOf(stored).MetadataAt.IsZero() {
 		t.Fatalf("a failed lookup must leave the metadata unfetched: %v", err)
 	}
+	// The catalog synchronization the page started runs in the background. Its attempt must fail while the
+	// platform is down: late, it would succeed once the platform is back and store the channel's metadata
+	// behind the steps below.
+	waitFor(t, "the catalog synchronization to fail while the platform is down", func() bool {
+		return calls.count("/channel/UCfixture/videos", "--playlist-end 7") > 0 && serJobStatus(app, "UCfixture") != "running"
+	})
 	if err := os.Remove(down); err != nil {
 		t.Fatal(err)
 	}

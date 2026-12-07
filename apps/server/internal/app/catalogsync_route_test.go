@@ -276,7 +276,9 @@ func TestChannelRouteRefusals(t *testing.T) {
 
 func TestChannelSeriesAreScopedToTheChannel(t *testing.T) {
 	t.Parallel()
-	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t))
+	// The series are seeded by hand and are what the route must scope: an analysis running meanwhile would
+	// replace them with the ones it infers from the seeded titles.
+	app, handler := newApp(t, func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour }, serNoDownloader(t))
 	channelID, videos := serSeedCatalog(t, app, serChannel("catalog"), "Visible #1", "Visible #2")
 	otherChannel, otherVideos := serSeedCatalog(t, app, serChannel("other"), "Other #1", "Other #2")
 	mine := acctRecord(t, app, "series", map[string]any{"channel": channelID, "name": "Visible series", "videos": videos})
