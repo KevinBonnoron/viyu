@@ -44,6 +44,10 @@ type JobOptions struct {
 // janitorEvery is how often the in-memory caches drop what expired.
 const janitorEvery = time.Minute
 
+// analysisEvery is how often the analysis looks at every subscribed channel again: no read of the series wakes
+// the catalogs that came due any more.
+const analysisEvery = time.Hour
+
 // upkeepEvery is longer than the refresher's retry delay (10 minutes), so a channel whose refresh failed is
 // tried again at the next pass rather than on every one.
 const upkeepEvery = time.Hour
@@ -161,6 +165,9 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	}
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, janitorEvery, mediaProxy.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
+	})
+	group.Go(func(ctx context.Context) {
+		janitor(ctx, analysisEvery, analysis.WakeAll)
 	})
 	upkeep := jobs.NewUpkeep(app, accountSources, refresher, liveService)
 	group.Go(func(ctx context.Context) {

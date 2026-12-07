@@ -122,26 +122,33 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 	record := storedChannel(t, app, "twitch", "streamer", "Streamer")
 	serSubscribe(t, app, owner, record)
 
-	before := serWaitList(t, handler, token, func(a serAnswer) bool {
-		return serComplete(a) && len(a.Series) == 2 && a.Sync.Loaded == 6
-	})
-	counts := map[string]int{}
-	for _, s := range before.Series {
-		if s.Platform != "twitch" || s.ChannelID != record {
-			t.Fatalf("a Twitch series is not addressed by its channel record: %+v", s)
+	before := serWaitSeries(t, handler, token, record, func(records []serRecord) bool {
+		if len(records) != 2 {
+			return false
 		}
-		counts[s.Title] = s.VideoCount
-	}
-	if counts["Outer Wilds"] != 3 || counts["Balatro"] != 2 {
-		t.Fatalf("series=%v", counts)
-	}
+		counts := map[string]int{}
+		for _, s := range records {
+			counts[s.Name] = len(s.Videos)
+		}
+		return counts["Outer Wilds"] == 3 && counts["Balatro"] == 2
+	})
 	var outerWilds string
-	for _, s := range before.Series {
-		if s.Title == "Outer Wilds" {
+	for _, s := range before {
+		if s.Channel != record {
+			t.Fatalf("a Twitch series is not stored under its channel record: %+v", s)
+		}
+		if s.Name == "Outer Wilds" {
 			outerWilds = s.ID
 		}
 	}
-	detail := serGet(t, handler, token, outerWilds)
+	var detail serDetail
+	waitFor(t, "the catalog of the Twitch channel", func() bool {
+		detail = serGet(t, handler, token, outerWilds)
+		return detail.Sync.Status == jobs.Complete && detail.Sync.Loaded == 6
+	})
+	if detail.Series.Platform != "twitch" || detail.Series.ChannelID != record {
+		t.Fatalf("a Twitch series is not addressed by its channel record: %+v", detail.Series.Summary)
+	}
 	var episodes []float64
 	for _, item := range detail.Series.Items {
 		if item.Episode == nil || item.Video.Published == "" || item.Video.Thumbnail == "" || item.Video.Duration != 3600 {
@@ -160,18 +167,18 @@ func TestTwitchSeriesAreInferredFromTheCatalogAndShrinkWhenVODsExpire(t *testing
 	channel.set(serTwitchVOD{"1005", "Balatro #2"}, serTwitchVOD{"1003", "Outer Wilds #3"}, serTwitchVOD{"1002", "Outer Wilds #2"}, serTwitchVOD{"1000", "Just chatting tonight"})
 	serSetListing(t, app, "streamer", time.Now().Add(-48*time.Hour))
 	serSubscribe(t, app, testUser(t, app, "series-twitch-vods-other@example.test"), record)
-	after := serWaitList(t, handler, token, func(a serAnswer) bool {
-		return serComplete(a) && a.Sync.Loaded == 4 && len(a.Series) == 1
+	after := serWaitSeries(t, handler, token, record, func(records []serRecord) bool {
+		return len(records) == 1 && records[0].Name == "Outer Wilds" && len(records[0].Videos) == 2
 	})
-	if after.Series[0].Title != "Outer Wilds" || after.Series[0].VideoCount != 2 || after.Series[0].ID != outerWilds {
-		t.Fatalf("the series did not shrink with the catalog: %+v", after.Series)
+	if after[0].ID != outerWilds {
+		t.Fatalf("the series did not keep its record while it shrank: %+v", after)
 	}
-	// The series left with one video is gone from storage, not just from the answer.
+	waitFor(t, "the shrunk catalog", func() bool {
+		detail = serGet(t, handler, token, outerWilds)
+		return detail.Sync.Status == jobs.Complete && detail.Sync.Loaded == 4
+	})
 	if left, err := app.FindRecordsByFilter("series", "channel = {:channel}", "", 0, 0, map[string]any{"channel": record}); err != nil || len(left) != 1 {
 		t.Fatalf("stored series after the expiry: %d %v", len(left), err)
-	}
-	if status := after.Sync.Status; status != jobs.Complete {
-		t.Fatalf("sync status %s", status)
 	}
 }
 
@@ -192,15 +199,14 @@ func TestTwitchCollectionsArePlaylistsAndNameNoSeries(t *testing.T) {
 	record := storedChannel(t, app, "twitch", "streamer", "Streamer")
 	serSubscribe(t, app, owner, record)
 
-	answer := serWaitList(t, handler, token, func(a serAnswer) bool {
-		return serComplete(a) && a.Sync.Loaded == 6 && len(a.Series) == 2
-	})
-	for _, s := range answer.Series {
+	waitFor(t, "the catalog of the Twitch channel", func() bool { return serJobStatus(app, "streamer") == "complete" })
+	records := serWaitSeries(t, handler, token, record, func(records []serRecord) bool { return len(records) == 2 })
+	for _, s := range records {
 		if s.Order != "episode" && s.Order != "publication" {
 			t.Fatalf("a series ordered %q: %+v", s.Order, s)
 		}
-		if s.Title == "Marathon" {
-			t.Fatalf("a collection named a series: %+v", answer.Series)
+		if s.Name == "Marathon" {
+			t.Fatalf("a collection named a series: %+v", records)
 		}
 	}
 	playlists, err := app.FindRecordsByFilter("playlists", "channel = {:channel}", "position", 0, 0, map[string]any{"channel": record})

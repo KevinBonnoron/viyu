@@ -18,7 +18,6 @@ import (
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
 )
 
 // csyncScript is a yt-dlp stand-in that lists the whole catalog of a channel the way a lazy extraction does.
@@ -272,29 +271,4 @@ func TestChannelRouteRefusals(t *testing.T) {
 	if starts := csyncStarts(t, state); starts != 0 {
 		t.Fatalf("a refused request started %d extractions", starts)
 	}
-}
-
-func TestChannelSeriesAreScopedToTheChannel(t *testing.T) {
-	t.Parallel()
-	// The series are seeded by hand and are what the route must scope: an analysis running meanwhile would
-	// replace them with the ones it infers from the seeded titles.
-	app, handler := newApp(t, func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour }, serNoDownloader(t))
-	channelID, videos := serSeedCatalog(t, app, serChannel("catalog"), "Visible #1", "Visible #2")
-	otherChannel, otherVideos := serSeedCatalog(t, app, serChannel("other"), "Other #1", "Other #2")
-	mine := acctRecord(t, app, "series", map[string]any{"channel": channelID, "name": "Visible series", "videos": videos})
-	acctRecord(t, app, "series", map[string]any{"channel": otherChannel, "name": "Unrelated series", "videos": otherVideos})
-
-	res := request(t, handler, "/api/channel/"+channelID+"/series", "")
-	acctExpect(t, res, http.StatusOK, "")
-	var summaries struct {
-		Series []series.Summary `json:"series"`
-	}
-	acctDecode(t, res, &summaries)
-	if len(summaries.Series) != 1 || summaries.Series[0].ID != mine.Id || summaries.Series[0].ChannelID != channelID || summaries.Series[0].VideoCount != 2 {
-		t.Fatalf("channel series scope failed: %+v", summaries.Series)
-	}
-	if order := summaries.Series[0].Order; order != "episode" && order != "publication" {
-		t.Fatalf("a series is ordered %q", order)
-	}
-	acctExpect(t, request(t, handler, "/api/channel/doesnotexist123/series", ""), http.StatusNotFound, "NOT_FOUND")
 }

@@ -425,7 +425,8 @@
       "indexes": [
         "CREATE UNIQUE INDEX idx_unique_video ON videos (platform_id, platform)",
         "CREATE INDEX idx_videos_channel_published ON videos (channel, published)",
-        "CREATE INDEX idx_videos_channel_delisted ON videos (channel, delisted_at, published)"
+        "CREATE INDEX idx_videos_channel_delisted ON videos (channel, delisted_at, published)",
+        "CREATE INDEX idx_videos_timeline ON videos (delisted_at, published, id)"
       ],
       "listRule": "@request.auth.id != ''",
       "viewRule": "@request.auth.id != ''",

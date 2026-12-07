@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-
-	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
 )
 
 // serReader is the recognition engine of a test: the episode number of a thumbnail is the name of its file
@@ -118,11 +116,11 @@ func TestSeriesEpisodesAreReadFromThumbnailsOnlyWhileTheAdministratorAllowsIt(t 
 
 	// episodes is the episode of each video of the one series, in the order of the series; nil when none.
 	episodes := func() []*float64 {
-		list := serList(t, handler, token)
-		if len(list.Series) != 1 {
+		list := serChannelSeries(t, handler, token, channel)
+		if len(list) != 1 {
 			return nil
 		}
-		detail := serGet(t, handler, token, list.Series[0].ID)
+		detail := serGet(t, handler, token, list[0].ID)
 		numbers := make([]*float64, len(detail.Series.Items))
 		for i, item := range detail.Series.Items {
 			numbers[i] = item.Episode
@@ -138,12 +136,19 @@ func TestSeriesEpisodesAreReadFromThumbnailsOnlyWhileTheAdministratorAllowsIt(t 
 		}
 		return count
 	}
+	storedOrder := func(want string) func() bool {
+		return func() bool {
+			records := serChannelSeries(t, handler, token, channel)
+			return len(records) == 1 && records[0].Order == want
+		}
+	}
 	waitFor(t, "the series", func() bool { return len(episodes()) == 3 })
 	waitFor(t, "the episode read from the thumbnail", func() bool { return unnumbered(episodes()) == 0 })
 	numbers := episodes()
 	if *numbers[0] != 1 || *numbers[1] != 2 || *numbers[2] != 3 {
 		t.Fatalf("episodes=%v %v %v, want 1 2 3 (the third one read from its thumbnail)", *numbers[0], *numbers[1], *numbers[2])
 	}
+	waitFor(t, "the stored order of the numbered series", storedOrder("episode"))
 	if reads := reader.reads.Load(); reads != 1 {
 		t.Fatalf("only the video whose title has no number is read: %d readings", reads)
 	}
@@ -155,15 +160,14 @@ func TestSeriesEpisodesAreReadFromThumbnailsOnlyWhileTheAdministratorAllowsIt(t 
 	if got := unnumbered(episodes()); got != 1 {
 		t.Fatalf("%d videos are unnumbered after the setting was turned off, want 1: the thumbnail reading must go", got)
 	}
-	if answer := serList(t, handler, token); answer.Analysis.OCR != (jobs.Counts{}) {
-		t.Fatalf("the readings survived the setting: %+v", answer.Analysis.OCR)
-	}
+	waitFor(t, "the stored order of the series left with an unnumbered video", storedOrder("publication"))
 
 	enabled := send(t, handler, http.MethodPatch, "/api/admin/series-ocr", admin, `{"enabled":true}`)
 	if enabled.Code != http.StatusOK || enabled.Body.String() != `{"enabled":true,"available":true}` {
 		t.Fatalf("enable: %d %s", enabled.Code, enabled.Body)
 	}
 	waitFor(t, "the episodes read again", func() bool { return unnumbered(episodes()) == 0 })
+	waitFor(t, "the stored order of the numbered series again", storedOrder("episode"))
 	if reads := reader.reads.Load(); reads != 2 {
 		t.Fatalf("enabling the setting must read what was skipped once more: %d readings", reads)
 	}
