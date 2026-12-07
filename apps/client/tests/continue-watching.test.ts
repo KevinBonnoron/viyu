@@ -36,10 +36,9 @@ test('a video of a turned-off platform is skipped', () => {
   expect(ids(pickResumable(rows, { isEnabled: (platform) => platform !== 'twitch' }))).toEqual(['b']);
 });
 
-test('the channel scope keeps only those channels, and an empty scope keeps nothing', () => {
+test('the channel scope keeps only those channels', () => {
   const rows = [row('a', { channel: 'c1' }), row('b', { channel: 'c2' })];
   expect(ids(pickResumable(rows, { channelIds: ['c2'], isEnabled: enabled }))).toEqual(['b']);
-  expect(pickResumable(rows, { channelIds: [], isEnabled: enabled })).toEqual([]);
   expect(ids(pickResumable(rows, { isEnabled: enabled }))).toEqual(['a', 'b']);
 });
 

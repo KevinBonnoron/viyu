@@ -1,4 +1,4 @@
-import type { VideoReaction, VideoReactionRecord, WatchHistoryRecord } from '@/types';
+import type { ReactionStatusRecord, VideoReaction, WatchStatusRecord } from '@/types';
 
 /** What the account's history and reactions say about one video. */
 export interface VideoStatus {
@@ -14,8 +14,8 @@ export function playbackProgress(position = 0, duration = 0): number | undefined
 
 /** The statuses of the videos the given history rows and reactions mention, keyed by `videos` record id. */
 export function buildVideoStatuses(
-  histories: readonly Pick<WatchHistoryRecord, 'video' | 'watched' | 'position'>[],
-  reactions: readonly Pick<VideoReactionRecord, 'video' | 'reaction'>[],
+  histories: readonly Pick<WatchStatusRecord, 'video' | 'watched' | 'position'>[],
+  reactions: readonly Pick<ReactionStatusRecord, 'video' | 'reaction'>[],
 ): Map<string, VideoStatus> {
   const statuses = new Map<string, VideoStatus>();
   for (const entry of histories) {

@@ -34,6 +34,8 @@ export const fr = {
   'notifications.markSeen': 'Tout marquer comme vu',
   'notifications.markSeenFailed': 'Impossible de les marquer comme vues.',
   'series.syncing': 'Analyse des chaînes suivies en arrière-plan. {count} vidéos du catalogue disponibles pour le moment ; d’autres séries peuvent apparaître.',
+  'series.pending': 'Certaines chaînes suivies ne sont pas encore entièrement analysées ; d’autres séries peuvent apparaître.',
+  'series.channelPending': 'Cette chaîne n’est pas encore entièrement analysée ; d’autres séries peuvent apparaître.',
   'series.noChannelSeries': 'Aucune série détectée pour cette chaîne pour le moment.',
   'series.count': '{count} séries',
   'series.emptyTitle': 'Aucune série détectée pour le moment',

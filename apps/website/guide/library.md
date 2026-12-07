@@ -51,6 +51,8 @@ already knows first, under **Your library**: your subscribed and cached channels
 instantly and without a request. Results from the server follow. Cards show whether a video is watched, liked or can be
 resumed. A platform filter narrows mixed results. Channel results have their own **Subscribe** button.
 The whole channel card opens the channel, while **Subscribe** stays an independent action.
+The quick-search window keeps its size as results arrive, with scrolling inside the results list. Items in **Your library**
+stay in place while online results load, so a result cannot move underneath your pointer.
 On desktop, hovering a truncated title shows the full text in a tooltip that wraps long titles and unbroken words within the viewport. Tooltips are disabled on mobile and touch interfaces.
 
 Pasting a video link (YouTube, a Twitch VOD, a PeerTube video of a listed instance) in the search field opens it after you

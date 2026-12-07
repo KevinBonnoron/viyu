@@ -7,6 +7,8 @@ import { RecordNotFound } from '@/components/record-not-found';
 import { SeriesItemLabel, SeriesSyncStatus } from '@/components/series';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useThumbnail } from '@/features/video/hooks/use-thumbnail';
+import { thumbnailCandidates } from '@/features/video/utils/video-presentation';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
 import { useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { ChannelLink, VideoLink } from '@/lib/links';
@@ -171,7 +173,7 @@ function SeriesEpisodeRow({
   return (
     <VideoLink video={item.video} series={seriesId} className="flex items-center gap-4 border-b p-4 last:border-b-0 hover:bg-muted/50">
       <span className="w-8 shrink-0 text-right text-sm text-muted-foreground">{number}</span>
-      <EpisodeThumbnail src={item.video.thumbnail} watched={watched} progress={progress} />
+      <EpisodeThumbnail candidates={thumbnailCandidates(item.video)} watched={watched} progress={progress} />
       <span className="min-w-0 flex-1">
         <span className={`block font-medium ${watched ? 'text-muted-foreground' : ''}`}>{item.video.title}</span>
         <span className="mt-1 block text-sm text-muted-foreground">
@@ -182,14 +184,18 @@ function SeriesEpisodeRow({
   );
 }
 
-/** The thumbnail's place is always held, so the row does not change shape: a pulse while the image loads, a plain block when there is none. */
-function EpisodeThumbnail({ src, watched = false, progress }: { src: string; watched?: boolean; progress?: number }) {
+/** The thumbnail's place is always held, so the row does not change shape: a pulse while the image loads, a plain block when none loads. */
+function EpisodeThumbnail({ candidates, watched = false, progress }: { candidates: string[]; watched?: boolean; progress?: number }) {
   const { t } = useI18n();
-  const [state, setState] = useState<'loading' | 'loaded' | 'failed'>(src ? 'loading' : 'failed');
+  const thumbnail = useThumbnail(candidates);
+  const [loaded, setLoaded] = useState<string>();
   return (
-    <span aria-hidden="true" className={cn('relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-muted', state === 'loading' && 'animate-pulse')}>
-      {src && state !== 'failed' && (
-        <img src={src} alt="" loading="lazy" onLoad={() => setState('loaded')} onError={() => setState('failed')} className="size-full object-cover" />
+    <span
+      aria-hidden="true"
+      className={cn('relative aspect-video w-32 shrink-0 overflow-hidden rounded-lg bg-muted', thumbnail.src && loaded !== thumbnail.src && 'animate-pulse')}
+    >
+      {thumbnail.src && (
+        <img src={thumbnail.src} alt="" loading="lazy" onLoad={() => setLoaded(thumbnail.src)} onError={thumbnail.onError} className="size-full object-cover" />
       )}
       {watched && <span className="absolute inset-0 bg-black/45" />}
       {watched && (

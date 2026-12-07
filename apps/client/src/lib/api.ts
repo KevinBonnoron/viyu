@@ -16,7 +16,6 @@ import type {
   VideoCommentsPage,
   VideoResult,
 } from '@/types';
-import type { SeriesSummary, SeriesSync } from '@/types/series.type';
 import { type ApiError, apiErrorFrom } from './api-error';
 import { path, queryString, type RequestOptions, readResponse, requestInit } from './api-request';
 import { apiUrl, pb } from './pocketbase';
@@ -30,7 +29,7 @@ export interface ResolvedLink {
   channel?: ChannelResult;
 }
 
-/** The answer carries the channel only: asking also makes the server fetch what is due, and the videos are read from the `videos` collection. */
+/** What a channel page is told: its identity. Asking also makes the server fetch whatever is due (the channel's details, its listing, the connected session's listing); the videos themselves are read from the `videos` collection. */
 export interface ChannelAnswer {
   channel: ChannelInfo;
 }
@@ -113,8 +112,6 @@ export const api = {
   channels: {
     get: (channelId: string, { source, retry, signal }: Aborts & { source?: string; retry?: boolean } = {}) =>
       request<ChannelAnswer>(path`/channel/${channelId}`, { query: { source, retry }, signal, cache: 'no-store' }),
-    series: (channelId: string, { signal }: Aborts = {}) =>
-      request<{ series: SeriesSummary[]; sync: SeriesSync }>(path`/channel/${channelId}/series`, { signal, cache: 'no-store' }),
     live: (channelId: string, { signal }: Aborts = {}) => request<ChannelLive>(path`/channel/${channelId}/live`, { signal }),
   },
 

@@ -11,8 +11,11 @@ export interface ChannelRecord extends PocketBaseRecord {
   /** The provider's channel creation date, never the record's own; empty when unknown. */
   platform_created_at: string;
   totals: { subscribers?: number; videos?: number; views?: number } | null;
-  /** What the server has fetched: no `metadata_at` means the channel was never fetched, no `listing_at` that its public listing never completed. */
-  synced: { metadata_at?: string; listing_at?: string } | null;
+  /**
+   * What the server has fetched: no `metadata_at` means the channel was never fetched, no `listing_at` that its public listing never completed.
+   * `series_at` is the `listing_at` the stored series were last inferred from.
+   */
+  synced: { metadata_at?: string; listing_at?: string; series_at?: string } | null;
 }
 
 /** Several subscribed channels of one creator on different platforms, shown as one filter entry. */
