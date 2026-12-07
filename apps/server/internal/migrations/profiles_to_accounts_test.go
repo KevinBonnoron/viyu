@@ -502,6 +502,31 @@ func TestMigrationNamesAndOrdersCollectionsDeterministically(t *testing.T) {
 
 func truncateName(s string, n int) string { return string([]rune(s)[:n]) }
 
+// An account on the previous schema already has collections: the profiles' own names meet in the unique
+// (profile, name) index while they are renamed, so no rename may land on a name another row still holds.
+func TestMigrationRenamesCollectionsThatShareANameWithoutCollidingOnTheInterimIndex(t *testing.T) {
+	app := freshApp(t)
+	profileApp(t, app)
+	user := saveRecord(t, app, "users", map[string]any{"email": "clash@example.test", "role": "user"})
+	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Alpha", "position": 0})
+	second := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Beta", "position": 1})
+	saveRecord(t, app, "collections", map[string]any{"profile": first.Id, "name": "News", "position": 0})
+	saveRecord(t, app, "collections", map[string]any{"profile": second.Id, "name": "News", "position": 0})
+	saveRecord(t, app, "collections", map[string]any{"profile": second.Id, "name": "News (2)", "position": 1})
+
+	sync(t, app)
+
+	collections := collectionsOfUser(t, app, user.Id)
+	if got := names(collections); !slices.Equal(got, []string{"News", "News (3)", "News (2)", "Alpha", "Beta"}) {
+		t.Fatalf("collection names: %q", got)
+	}
+	for i, c := range collections {
+		if c.GetInt("position") != i {
+			t.Fatalf("collection %q at position %d, want %d", c.GetString("name"), c.GetInt("position"), i)
+		}
+	}
+}
+
 func TestMigrationOfSingleProfileAccountsKeepsTheirRowsAndAccents(t *testing.T) {
 	app := previousApp(t)
 	themed := saveRecord(t, app, "users", map[string]any{"email": "themed@example.test", "role": "user"})

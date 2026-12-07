@@ -132,26 +132,36 @@ func mergeProfiles(app core.App, user string, group []*core.Record) error {
 	taken := map[string]bool{}
 	position := 0
 	// The collections the profiles already had, in the order of the profiles, are renamed when two share a
-	// name: the account has one collection per name.
+	// name: the account has one collection per name. The first holder of a name keeps it and every name is
+	// reserved before a duplicate is suffixed, so no rename lands on a name another row still holds.
 	if profileField {
+		var rows []*core.Record
 		for _, profile := range group {
 			existing, err := app.FindRecordsByFilter("collections", "profile = {:profile}", "position,created,id", 0, 0, dbx.Params{"profile": profile.Id})
 			if err != nil {
 				return err
 			}
-			for _, row := range existing {
-				name := uniqueCollectionName(row.GetString("name"), taken)
-				if name == row.GetString("name") && row.GetInt("position") == position {
-					position++
-					continue
-				}
-				row.Set("name", name)
+			rows = append(rows, existing...)
+		}
+		names := make([]string, len(rows))
+		for i, row := range rows {
+			if name := collectionName(row.GetString("name")); !taken[strings.ToLower(name)] {
+				taken[strings.ToLower(name)] = true
+				names[i] = name
+			}
+		}
+		for i, row := range rows {
+			if names[i] == "" {
+				names[i] = uniqueCollectionName(row.GetString("name"), taken)
+			}
+			if names[i] != row.GetString("name") || row.GetInt("position") != position {
+				row.Set("name", names[i])
 				row.Set("position", position)
 				if err := app.Save(row); err != nil {
 					return err
 				}
-				position++
 			}
+			position++
 		}
 	}
 	collectionOf := make(map[string]string, len(group))
@@ -386,13 +396,19 @@ func pruneCreators(app core.App, userID string) error {
 	return nil
 }
 
+// collectionName is name trimmed and cut to the schema's length limit; a blank name becomes "Profile".
+func collectionName(name string) string {
+	name = truncate(strings.TrimSpace(name), collectionNameMax)
+	if name == "" {
+		return "Profile"
+	}
+	return name
+}
+
 // uniqueCollectionName returns name, suffixed " (2)", " (3)"… when taken already holds it (case-insensitive),
 // cut to the schema's length limit. The returned name is added to taken.
 func uniqueCollectionName(name string, taken map[string]bool) string {
-	name = truncate(strings.TrimSpace(name), collectionNameMax)
-	if name == "" {
-		name = "Profile"
-	}
+	name = collectionName(name)
 	candidate := name
 	for n := 2; taken[strings.ToLower(candidate)]; n++ {
 		suffix := fmt.Sprintf(" (%d)", n)

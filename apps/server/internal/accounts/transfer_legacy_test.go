@@ -251,6 +251,7 @@ func TestImportAppliesTheAccentOfAnEarlierFileOnlyToAnAccountWithNone(t *testing
 		},
 		{name: "version 4 replaces the account's", version: 4, data: ExportData{Settings: &ExportSettings{Accent: "amber"}}, existing: "lime", want: "amber"},
 		{name: "version 4 unknown accent", version: 4, data: ExportData{Settings: &ExportSettings{Accent: "neon"}}, existing: "lime", want: "lime"},
+		{name: "version 4 default colour clears the account's", version: 4, data: ExportData{Settings: &ExportSettings{}}, existing: "rose"},
 	}
 	for i, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -265,6 +266,20 @@ func TestImportAppliesTheAccentOfAnEarlierFileOnlyToAnAccountWithNone(t *testing
 				t.Fatalf("accent = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestImportOfAnAccentWithoutSettingsCreatesTheRowWithTheDefaultSettings(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	user, _ := e.user(t, "accent-defaults@example.test", "")
+	data := ExportData{Profiles: []string{"Ada"}, ProfileAppearance: map[string]ExportAppearance{"Ada": {Theme: "amber"}}}
+	if _, err := e.svc.Import(user.Id, versionedData(3, data)); err != nil {
+		t.Fatal(err)
+	}
+	settings := e.settingsOf(t, user.Id)
+	if settings.GetString("accent") != "amber" || !settings.GetBool("autoplay") || !settings.GetBool("use_original_titles") || settings.GetString("playback_quality") != "auto" {
+		t.Fatalf("settings: accent=%q autoplay=%v original titles=%v quality=%q", settings.GetString("accent"), settings.GetBool("autoplay"), settings.GetBool("use_original_titles"), settings.GetString("playback_quality"))
 	}
 }
 
