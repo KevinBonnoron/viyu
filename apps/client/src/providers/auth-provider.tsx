@@ -2,7 +2,7 @@ import type { RecordModel } from 'pocketbase';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { pb } from '@/lib/pocketbase';
 import { clearRemoteSession } from '@/lib/server';
-import { keepSessionFresh } from '@/lib/session';
+import { keepSessionFresh, signedInHere } from '@/lib/session';
 
 interface AuthContextValue {
   user: RecordModel | null;
@@ -60,12 +60,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => (signedIn ? keepSessionFresh() : undefined), [signedIn]);
 
   const login = useCallback(async (email: string, password: string) => {
-    await pb.collection('users').authWithPassword(email, password);
+    const { record } = await pb.collection('users').authWithPassword(email, password);
+    signedInHere(record.id);
   }, []);
 
   const register = useCallback(async (email: string, password: string, passwordConfirm: string) => {
     await pb.collection('users').create({ email, password, passwordConfirm });
-    await pb.collection('users').authWithPassword(email, password);
+    const { record } = await pb.collection('users').authWithPassword(email, password);
+    signedInHere(record.id);
   }, []);
 
   const logout = useCallback(() => {

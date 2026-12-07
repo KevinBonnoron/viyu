@@ -1,6 +1,7 @@
 import { isTokenExpired } from 'pocketbase';
 import { pb } from '@/lib/pocketbase';
 import { clearRemoteSession } from '@/lib/server';
+import { reloadsForSessionChange } from '@/lib/session-change';
 
 const ANONYMOUS_PATHS = new Set(['/login', '/register', '/setup']);
 const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -21,7 +22,18 @@ export function handleUnauthorized(): void {
   }
 }
 
-/** Makes every PocketBase request that the server answers with 401 end the session. Call once at boot. */
+/** The account this page is signed in as: the one it booted with, then the one this tab signed in as. */
+let pageUser: string | undefined;
+
+/** Records that this tab signed in as `userId`, so a later change of the shared session is measured against it. */
+export function signedInHere(userId: string): void {
+  pageUser = userId;
+}
+
+/**
+ * Makes every PocketBase request that the server answers with 401 end the session, and reloads the page when another
+ * tab changes the shared session to another account or to nobody. Call once at boot.
+ */
 export function installSessionHandlers(): void {
   pb.afterSend = (response: Response, data: unknown) => {
     if (response.status === 401) {
@@ -29,6 +41,16 @@ export function installSessionHandlers(): void {
     }
     return data;
   };
+  pageUser = pb.authStore.isValid ? pb.authStore.record?.id : undefined;
+  // Only other tabs raise `storage`, so what this tab does itself (logout, switching account) never lands here. The
+  // auth store has applied the change by the next task.
+  window.addEventListener('storage', () => {
+    window.setTimeout(() => {
+      if (reloadsForSessionChange(pageUser, pb.authStore.isValid ? pb.authStore.record?.id : undefined)) {
+        window.location.reload();
+      }
+    }, 0);
+  });
 }
 
 function refresh(): void {
