@@ -561,6 +561,9 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, version in
 			}
 			settings = core.NewRecord(settingsCollection)
 			settings.Set("user", userID)
+			settings.Set("use_original_titles", true)
+			settings.Set("playback_quality", "auto")
+			settings.Set("autoplay", true)
 		}
 		if data.Settings != nil {
 			settings.Set("hide_shorts", data.Settings.HideShorts)
@@ -572,8 +575,11 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, version in
 			settings.Set("autoplay", data.Settings.Autoplay)
 		}
 		// A file written when the account's accent was spread over profiles only gives it to an account
-		// that has none; a version 4 file is the account's accent.
-		if accent != "" && (version == ExportVersion || settings.GetString("accent") == "") {
+		// that has none; a version 4 file is the account's accent, the default colour (empty) included.
+		switch {
+		case version == ExportVersion && data.Settings != nil && data.Settings.Accent == "":
+			settings.Set("accent", "")
+		case accent != "" && (version == ExportVersion || settings.GetString("accent") == ""):
 			settings.Set("accent", accent)
 		}
 		if err := tx.Save(settings); err != nil {
