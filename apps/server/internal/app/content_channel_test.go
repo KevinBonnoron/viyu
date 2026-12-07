@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -24,10 +26,14 @@ func contentFreshChannel(t *testing.T, app core.App, nativeID, name string) {
 
 // A platform with a catalog sync has the series analysis woken by every subscription, and the analysis
 // synchronizes the channel's catalog. Hold analysis back so only the listing refresh fills the subscription;
-// public discovery answers with no extra videos in this fixture.
+// public discovery answers with no extra videos in this fixture. The downloader answers about the channel
+// only once the gate file exists: the feed schedules a refresh of the stale channel in the background, and
+// without the gate that refresh could store the listing before the same request reads the store.
 func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
 	t.Parallel()
+	gate := filepath.Join(t.TempDir(), "open")
 	option, _ := contentDownloader(t, `case "$*" in *ytsearch*|*search_query*) exit 0 ;; esac
+n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); done
 `+contentTwitchDownloader)
 	quiet := func(o *Options) { o.Jobs.Analysis.Debounce = time.Hour }
 	app, handler := newApp(t, quiet, option)
@@ -39,6 +45,9 @@ func TestFeedAnswersFromTheStoreAndTheRefreshFillsIt(t *testing.T) {
 	// Nothing is stored yet: the feed says so at once instead of running the downloader for the page.
 	if videos := contentDecode[[]platform.Video](t, request(t, handler, feedPath, token)); len(videos) != 0 {
 		t.Fatalf("the feed fetched in the request: %+v", videos)
+	}
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 	res := send(t, handler, http.MethodPost, "/api/subscriptions/refresh?profile="+profile.Id, token, "")
 	if refreshed := contentDecode[map[string]int](t, res); refreshed["failed"] != 0 {
