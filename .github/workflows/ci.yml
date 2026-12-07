@@ -1,11 +1,10 @@
 name: CI
 
-# Checks a pull request before it reaches main: lint, tests and the builds that could break (web UI, Go,
-# Docker image for amd64, Android APK, docs). It publishes nothing: a push to main runs release-please.yml
-# only, and release.yml builds and publishes a release from its tag.
+# Checks a pull request before it reaches main, stacked ones included: lint, tests and the builds that could
+# break (web UI, Go, Docker image for amd64, Android APK, docs). It publishes nothing: a push to main runs
+# release-please.yml only, and release.yml builds and publishes a release from its tag.
 on:
   pull_request:
-    branches: [main]
 
 # Least privilege: nothing here writes.
 permissions:
