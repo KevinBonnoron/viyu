@@ -8,7 +8,6 @@ import { useAuth } from '@/providers/auth-provider';
 import { useI18n } from '@/providers/i18n-provider';
 import { ACCENTS, type Accent, DEFAULT_ACCENT } from '@/providers/theme-provider';
 
-/** The account's accent colour: saved in its settings, so every device the account signs in on shows it. */
 export function AccentPicker() {
   const { t } = useI18n();
   const { user } = useAuth();
