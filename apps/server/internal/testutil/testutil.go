@@ -6,8 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
@@ -84,7 +86,39 @@ func NewApp(t testing.TB) core.App {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = app.ResetBootstrapState() })
+	SettleFileDeletes(t, app)
 	return app
+}
+
+// SettleFileDeletes makes the cleanup of a test wait for what PocketBase does in the background after a
+// record with files is deleted: it opens the storage directory, creating it, to delete the record's files.
+// That goroutine is not awaitable, so without this the data directory could get a storage entry while the
+// temporary directory is being removed ("directory not empty"). Once the directory exists the goroutine
+// only reads. Call it right after the application is built.
+func SettleFileDeletes(t testing.TB, app core.App) {
+	t.Helper()
+	var deleted atomic.Bool
+	app.OnModelAfterDeleteSuccess().BindFunc(func(e *core.ModelEvent) error {
+		if record, ok := e.Model.(*core.Record); ok {
+			for _, field := range record.Collection().Fields {
+				if field.Type() == core.FieldTypeFile {
+					deleted.Store(true)
+				}
+			}
+		}
+		return e.Next()
+	})
+	t.Cleanup(func() {
+		if !deleted.Load() {
+			return
+		}
+		storage := filepath.Join(app.DataDir(), core.LocalStorageDirName)
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			if _, err := os.Stat(storage); err == nil {
+				return
+			}
+		}
+	})
 }
 
 // Script writes an executable shell script named name (a fake yt-dlp, say) in a new temporary directory
