@@ -26,7 +26,7 @@ func TestHealthAndUnknownAPIPaths(t *testing.T) {
 func TestEveryNetworkRouteNeedsAnAccount(t *testing.T) {
 	t.Parallel()
 	_, handler := newApp(t)
-	for _, path := range []string{"/api/search?q=x", "/api/video/x", "/api/channel/x", "/api/feed", "/api/series", "/api/sources", "/api/stats", "/api/account"} {
+	for _, path := range []string{"/api/search?q=x", "/api/video/x", "/api/channel/x", "/api/feed", "/api/series/x", "/api/sources", "/api/stats", "/api/account"} {
 		if res := anonymousRequest(t, handler, path); res.Code != http.StatusUnauthorized {
 			t.Fatalf("%s answered an anonymous request: %d %s", path, res.Code, res.Body)
 		}

@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -122,41 +123,46 @@ func serSubscribe(t *testing.T, app core.App, user *core.Record, channelRecordID
 	return acctRecord(t, app, "subscriptions", map[string]any{"user": user.Id, "channel": channelRecordID})
 }
 
-// serAnswer is the answer of GET /api/series.
-type serAnswer struct {
-	Series   []series.Summary `json:"series"`
-	Sync     jobs.Sync        `json:"sync"`
-	Analysis jobs.Overview    `json:"analysis"`
-}
-
 // serDetail is the answer of GET /api/series/{id}.
 type serDetail struct {
 	Series series.Series `json:"series"`
 	Sync   jobs.Sync     `json:"sync"`
 }
 
-func serList(t *testing.T, handler http.Handler, token string) serAnswer {
+func serChannelSeries(t *testing.T, handler http.Handler, token, channelID string) []serRecord {
 	t.Helper()
-	res := request(t, handler, "/api/series", token)
-	acctExpect(t, res, http.StatusOK, "")
-	if res.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("a series answer is cacheable")
-	}
-	var answer serAnswer
-	acctDecode(t, res, &answer)
-	return answer
+	return serRecords(t, handler, token, "channel='"+channelID+"'")
 }
 
-// serWaitList polls the series list until ready holds: the analysis is asynchronous, a test waits for its
-// effect.
-func serWaitList(t *testing.T, handler http.Handler, token string, ready func(serAnswer) bool) serAnswer {
+func serWaitSeries(t *testing.T, handler http.Handler, token, channelID string, ready func([]serRecord) bool) []serRecord {
 	t.Helper()
-	var answer serAnswer
+	var records []serRecord
 	waitFor(t, "the series analysis", func() bool {
-		answer = serList(t, handler, token)
-		return ready(answer)
+		records = serChannelSeries(t, handler, token, channelID)
+		return ready(records)
 	})
-	return answer
+	return records
+}
+
+type serRecord struct {
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Channel         string   `json:"channel"`
+	Videos          []string `json:"videos"`
+	Thumbnail       string   `json:"thumbnail"`
+	LatestPublished string   `json:"latest_published"`
+	Order           string   `json:"order"`
+}
+
+func serRecords(t *testing.T, handler http.Handler, token, filter string) []serRecord {
+	t.Helper()
+	res := request(t, handler, "/api/collections/series/records?sort=-latest_published,name&perPage=500&filter="+url.QueryEscape(filter), token)
+	acctExpect(t, res, http.StatusOK, "")
+	var page struct {
+		Items []serRecord `json:"items"`
+	}
+	acctDecode(t, res, &page)
+	return page.Items
 }
 
 func serGet(t *testing.T, handler http.Handler, token, id string) serDetail {
@@ -167,9 +173,6 @@ func serGet(t *testing.T, handler http.Handler, token, id string) serDetail {
 	acctDecode(t, res, &detail)
 	return detail
 }
-
-// serComplete is the state of an analysis that has finished: nothing is pending or failed.
-func serComplete(a serAnswer) bool { return a.Sync.Status == jobs.Complete }
 
 // serStarted builds an application whose services are not running yet, bootstraps it with the real schema
 // and hands it to prepare to store what the instance already held before the server started; the server is

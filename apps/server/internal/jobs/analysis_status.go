@@ -6,33 +6,30 @@ import (
 
 // ChannelStatus is where the series analysis of one channel stands. ChannelID is the channel's record id.
 type ChannelStatus struct {
-	ChannelID   string `json:"channelId"`
-	ChannelName string `json:"channelName"`
-	Platform    string `json:"platform"`
-	Status      Status `json:"status"`
-	Loaded      int    `json:"loaded"`
+	ChannelID   string
+	ChannelName string
+	Platform    string
+	Status      Status
+	Loaded      int
 	// Episodes is the part of Status that can still add episodes (the catalog and the analysis worker);
 	// Dates is the part that can still fill publication dates (the metadata jobs).
-	Episodes Status `json:"-"`
-	Dates    Status `json:"-"`
+	Episodes Status
+	Dates    Status
 }
 
 // Overview is where the series analysis of a set of channels stands: the channels, the jobs they wait for,
 // and the one status that tells whether anything is still going on. Serialized, it is the "analysis" of the
 // series answer; Sync is its "sync".
 type Overview struct {
-	Channels []ChannelStatus `json:"channels"`
-	Metadata Counts          `json:"metadata"`
-	OCR      Counts          `json:"ocr"`
+	Channels []ChannelStatus
+	Metadata Counts
+	OCR      Counts
 	// Status is the status of the channels merged: running outranks pending, which outranks complete. It is
 	// never an error: what failed is tried again (pending) or failed for good (nothing to wait for).
-	Status Status `json:"-"`
+	Status Status
 	// Loaded is the number of catalog videos loaded across the channels.
-	Loaded int `json:"-"`
+	Loaded int
 }
-
-// Sync is the overall state of an Overview.
-func (o Overview) Sync() Sync { return Sync{Status: o.Status, Loaded: o.Loaded} }
 
 // Overview reports the analysis of channels, given by their records. A channel whose platform lists no
 // catalog is not part of the answer: it has nothing to analyse. A channel analysed twice under two ids of the

@@ -12,9 +12,11 @@ import (
 )
 
 // Synced is the synced field of a channels record: no zero date was ever fetched (metadata) or completely listed (catalog).
+// SeriesAt is the ListingAt the stored series were last inferred from: the series are settled when it equals ListingAt.
 type Synced struct {
 	MetadataAt types.DateTime `json:"metadata_at"`
 	ListingAt  types.DateTime `json:"listing_at"`
+	SeriesAt   types.DateTime `json:"series_at"`
 }
 
 func SyncedOf(r *core.Record) Synced {

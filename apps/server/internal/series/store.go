@@ -46,8 +46,9 @@ func NewStore(app core.App, store *catalog.Store, platforms *platform.Registry, 
 // The videos of a series are stored by record id, found with batched queries; a video that is not stored is
 // left out. A series record is written only when its set of videos or its summary changed, since every save
 // is a realtime event pushed to all clients. catalogComplete says whether list was inferred from the channel's whole
-// catalog: only then does the list tell which series no longer exist and which videos left one. An
-// incomplete catalog only adds: it never removes a stored member nor a stored series.
+// catalog: only then does the list tell which series no longer exist and which videos left one, and the channel's
+// synced.series_at records the listing they come from. An incomplete catalog only adds: it never removes a stored
+// member nor a stored series.
 func (s *Store) Save(channelRecordID string, catalogComplete bool, list []Series) error {
 	ids := make([]string, len(list))
 	err := s.app.RunInTransaction(func(tx core.App) error {
@@ -126,16 +127,23 @@ func (s *Store) save(tx core.App, channelRecordID string, catalogComplete bool, 
 		byName[name] = record
 		ids[i] = record.Id
 	}
-	if catalogComplete {
-		for name, record := range byName {
-			if !kept[name] {
-				if err := tx.Delete(record); err != nil {
-					return err
-				}
+	if !catalogComplete {
+		return nil
+	}
+	for name, record := range byName {
+		if !kept[name] {
+			if err := tx.Delete(record); err != nil {
+				return err
 			}
 		}
 	}
-	return nil
+	synced := catalog.SyncedOf(channel)
+	if synced.ListingAt.IsZero() || synced.SeriesAt.Time().Equal(synced.ListingAt.Time()) {
+		return nil
+	}
+	synced.SeriesAt = synced.ListingAt
+	catalog.SetSynced(channel, synced)
+	return tx.Save(channel)
 }
 
 // MembershipMatches tells whether the stored series of a channel are exactly the expected ones, with the
@@ -163,41 +171,6 @@ func (s *Store) MembershipMatches(channelRecordID string, expected []Series) (bo
 		}
 	}
 	return true, nil
-}
-
-// ForChannels reads the stored series of the channels, by channel record id, with their videos presented and
-// ordered. Membership comes only from storage (one query for the series, one batch of queries for the
-// channels and one for the videos of all of them). Episode numbers read from thumbnails are not part of
-// storage: apply them with Parser.WithEpisodes.
-func (s *Store) ForChannels(channelRecordIDs []string) (map[string][]Series, error) {
-	out := map[string][]Series{}
-	var records []*core.Record
-	for chunk := range slices.Chunk(channelRecordIDs, queryBatch) {
-		values := make([]any, len(chunk))
-		for i, id := range chunk {
-			values[i] = id
-		}
-		var found []*core.Record
-		if err := s.app.RecordQuery(seriesCollection).AndWhere(dbx.In("channel", values...)).OrderBy("name ASC", "id ASC").All(&found); err != nil {
-			return nil, loadFailed(err)
-		}
-		records = append(records, found...)
-	}
-	if len(records) == 0 {
-		return out, nil
-	}
-	channels, err := s.channelRecords(records)
-	if err != nil {
-		return nil, loadFailed(err)
-	}
-	list, err := s.assemble(records, channels)
-	if err != nil {
-		return nil, loadFailed(err)
-	}
-	for _, entry := range list {
-		out[entry.ChannelRecordID] = append(out[entry.ChannelRecordID], entry)
-	}
-	return out, nil
 }
 
 // ChannelSummariesData reads only the fields needed to order and summarize a channel's series.
@@ -278,28 +251,6 @@ func (s *Store) Get(seriesRecordID string) (Series, *core.Record, error) {
 
 func loadFailed(err error) error {
 	return apierr.Internal("Failed to load series", err)
-}
-
-func (s *Store) channelRecords(records []*core.Record) (map[string]*core.Record, error) {
-	var ids []string
-	seen := map[string]bool{}
-	for _, record := range records {
-		if id := record.GetString("channel"); !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	channels := make(map[string]*core.Record, len(ids))
-	for chunk := range slices.Chunk(ids, queryBatch) {
-		found, err := s.app.FindRecordsByIds(channelsCollection, chunk)
-		if err != nil {
-			return nil, err
-		}
-		for _, channel := range found {
-			channels[channel.Id] = channel
-		}
-	}
-	return channels, nil
 }
 
 // assemble turns series records into series: every member video of all of them is loaded and presented

@@ -154,7 +154,7 @@ func TestOverviewAnswersFromStorageAndNeverInfers(t *testing.T) {
 		t.Fatalf("worker: %v", seriesTitles(list))
 	}
 	overview, err = w.analysis.Overview([]*core.Record{channel})
-	if err != nil || overview.Status != Complete || overview.Sync() != (Sync{Status: Complete, Loaded: 4}) {
+	if err != nil || overview.Status != Complete || overview.Loaded != 4 {
 		t.Fatalf("analysed: %+v %v", overview, err)
 	}
 }

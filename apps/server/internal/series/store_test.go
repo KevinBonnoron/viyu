@@ -83,6 +83,21 @@ func (f *fixture) records(t testing.TB, channelID string) []*core.Record {
 	return records
 }
 
+func (f *fixture) stored(t testing.TB, channelIDs ...string) map[string][]Series {
+	t.Helper()
+	out := map[string][]Series{}
+	for _, id := range channelIDs {
+		for _, record := range f.records(t, id) {
+			entry, _, err := f.store.Get(record.Id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[id] = append(out[id], entry)
+		}
+	}
+	return out
+}
+
 // countQueries counts the queries fn runs whose text contains needle.
 func countQueries(app core.App, needle string, fn func()) int {
 	var count atomic.Int32
@@ -150,9 +165,9 @@ func TestStoredSeriesKeepsTheAttachedOpenerAsEpisodeOne(t *testing.T) {
 	if err := f.store.Save(channelID, true, f.parser.Infer(videos, nil)); err != nil {
 		t.Fatal(err)
 	}
-	got, err := f.store.ForChannels([]string{channelID})
-	if err != nil || len(got[channelID]) != 1 || len(got[channelID][0].Items) != 3 {
-		t.Fatalf("series=%+v err=%v", got, err)
+	got := f.stored(t, channelID)
+	if len(got[channelID]) != 1 || len(got[channelID][0].Items) != 3 {
+		t.Fatalf("series=%+v", got)
 	}
 	for i, item := range got[channelID][0].Items {
 		if item.Episode == nil || *item.Episode != float64(i+1) {
@@ -188,15 +203,11 @@ func TestStoredJoinedSeriesRestoresAbsorbedOpener(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byChannel, err := f.store.ForChannels([]string{channelID})
-	if err != nil || len(byChannel[channelID]) != 1 {
-		t.Fatalf("ForChannels=%+v err=%v", byChannel, err)
-	}
 	summaries, err := f.store.ChannelSummariesData(channel)
 	if err != nil || len(summaries) != 1 {
 		t.Fatalf("ChannelSummariesData=%+v err=%v", summaries, err)
 	}
-	for name, entry := range map[string]Series{"Get": detail, "ForChannels": byChannel[channelID][0], "ChannelSummariesData": summaries[0]} {
+	for name, entry := range map[string]Series{"Get": detail, "ChannelSummariesData": summaries[0]} {
 		if entry.Title != "Xenoblade Future Redeemed" || !reflect.DeepEqual(ids(entry), []string{"intro", "two", "three", "four"}) {
 			t.Errorf("%s: %+v", name, entry)
 			continue
@@ -284,15 +295,11 @@ func TestStoredJoinedSeriesRestoresOpenerAfterThumbnailNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byChannel, err := f.store.ForChannels([]string{channelID})
-	if err != nil || len(byChannel[channelID]) != 1 {
-		t.Fatalf("ForChannels=%+v err=%v", byChannel, err)
-	}
 	summaries, err := f.store.ChannelSummariesData(channel)
 	if err != nil || len(summaries) != 1 {
 		t.Fatalf("ChannelSummariesData=%+v err=%v", summaries, err)
 	}
-	for name, entry := range map[string]Series{"Get": stored, "ForChannels": byChannel[channelID][0], "ChannelSummariesData": summaries[0]} {
+	for name, entry := range map[string]Series{"Get": stored, "ChannelSummariesData": summaries[0]} {
 		list := []Series{entry}
 		f.parser.WithEpisodes(list, episodes)
 		if !reflect.DeepEqual(ids(list[0]), []string{"intro", "two", "three", "four"}) {
@@ -320,9 +327,9 @@ func TestStoredSeriesAreOrderedByEpisodeOrPublicationOnly(t *testing.T) {
 	if err := f.store.Save(channelID, true, list); err != nil {
 		t.Fatal(err)
 	}
-	byChannel, err := f.store.ForChannels([]string{channelID})
-	if err != nil || len(byChannel[channelID]) == 0 {
-		t.Fatalf("series=%+v err=%v", byChannel, err)
+	byChannel := f.stored(t, channelID)
+	if len(byChannel[channelID]) == 0 {
+		t.Fatalf("series=%+v", byChannel)
 	}
 	for _, entry := range byChannel[channelID] {
 		if entry.Order != OrderEpisode && entry.Order != OrderPublication {
@@ -480,9 +487,10 @@ func TestSaveResolvesVideosInBatches(t *testing.T) {
 	if queries < 1 || queries > 4 {
 		t.Fatalf("matching %d videos ran %d video queries: not batched", count, queries)
 	}
+	record := f.records(t, channelID)[0]
 	queries = countQueries(f.app, "FROM `videos`", func() {
-		got, err := f.store.ForChannels([]string{channelID})
-		if err != nil || len(got[channelID]) != 1 || got[channelID][0].VideoCount != count {
+		got, _, err := f.store.Get(record.Id)
+		if err != nil || got.VideoCount != count {
 			t.Errorf("read=%v %v", got, err)
 		}
 	})
@@ -562,7 +570,7 @@ func TestMembershipMatchesFollowsTheStoredSeries(t *testing.T) {
 	}
 }
 
-func TestForChannelsAndGetReadStoredSeriesOrdered(t *testing.T) {
+func TestGetReadsStoredSeriesOrdered(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	first, firstChannel := f.seed(t, "UCfirst", balatroVideos()...)
@@ -579,10 +587,7 @@ func TestForChannelsAndGetReadStoredSeriesOrdered(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := f.store.ForChannels([]string{firstChannel, secondChannel, emptyChannel})
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := f.stored(t, firstChannel, secondChannel, emptyChannel)
 	if len(got) != 2 || len(got[emptyChannel]) != 0 {
 		t.Fatalf("read=%+v", got)
 	}
@@ -616,7 +621,7 @@ func TestForChannelsAndGetReadStoredSeriesOrdered(t *testing.T) {
 	}
 }
 
-func TestForChannelsAndGetStayOutsideInference(t *testing.T) {
+func TestGetStaysOutsideInference(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
 	videos, channelID := f.seed(t, "UCseries",
@@ -628,11 +633,8 @@ func TestForChannelsAndGetStayOutsideInference(t *testing.T) {
 	}
 	// A video that joins the catalog after the series was stored is not part of it until the analysis runs.
 	f.seed(t, "UCseries", platform.Video{ID: "three", Title: "Series #3"})
-	got, err := f.store.ForChannels([]string{channelID})
-	if err != nil || len(got[channelID]) != 1 || got[channelID][0].VideoCount != 2 {
-		t.Fatalf("a read inferred something: %+v %v", got, err)
-	}
-	if got, err := f.store.ForChannels(nil); err != nil || len(got) != 0 {
-		t.Fatalf("no channels: %v %v", got, err)
+	got := f.stored(t, channelID)
+	if len(got[channelID]) != 1 || got[channelID][0].VideoCount != 2 {
+		t.Fatalf("a read inferred something: %+v", got)
 	}
 }
