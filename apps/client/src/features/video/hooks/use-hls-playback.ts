@@ -201,7 +201,15 @@ export function useHlsPlayback({
     // Outlives the engine: a reload makes a new one for the same viewing, and an engine that failed again right after
     // would otherwise start over with every step available.
     const failures = recovery.current;
-    const progress = () => failures.progress(video.currentTime);
+    const seeking = () => failures.seek(video.currentTime);
+    const progress = () => {
+      if (video.seeking || video.paused || video.ended) {
+        seeking();
+      } else {
+        failures.progress(video.currentTime);
+      }
+    };
+    video.addEventListener('seeking', seeking);
     video.addEventListener('timeupdate', progress);
     let reloading = false;
     let timer: number | undefined;
@@ -261,6 +269,7 @@ export function useHlsPlayback({
       active = false;
       window.clearTimeout(timer);
       video.removeEventListener('timeupdate', progress);
+      video.removeEventListener('seeking', seeking);
       if (engine.current === hls) {
         engine.current = null;
       }

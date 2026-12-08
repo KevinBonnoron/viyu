@@ -69,6 +69,12 @@ export class HlsRecovery {
     }
   }
 
+  public seek(position: number) {
+    if (this.at >= 0) {
+      this.at = position;
+    }
+  }
+
   public reset() {
     this.media = false;
     this.resumes = 0;
