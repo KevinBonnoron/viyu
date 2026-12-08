@@ -1,4 +1,4 @@
-import { expiredResource, HlsRecovery, type StreamFailure } from '../src/features/video/utils/hls-recovery';
+import { expiredResource, HlsRecovery, type StreamFailure, streamRestartPosition } from '../src/features/video/utils/hls-recovery';
 import { expect, test } from 'bun:test';
 
 const expired: StreamFailure = { kind: 'network', fatal: false, expired: true };
@@ -120,4 +120,20 @@ test('a new video starts with every step available', () => {
   steps(recovery, expiredFatal, 10, 5);
   recovery.reset();
   expect(recovery.next(expired, 0)).toEqual({ step: 'reload', delay: 0 });
+});
+
+test('consecutive VOD reloads keep the position until it has been restored', () => {
+  let pending = streamRestartPosition(false, 0, 120);
+  for (let reload = 0; reload < 5; reload++) {
+    pending = streamRestartPosition(false, pending, 0);
+    expect(pending).toBe(120);
+  }
+});
+
+test('a VOD reload after restoration uses the current playback position', () => {
+  expect(streamRestartPosition(false, 0, 180)).toBe(180);
+});
+
+test('live reloads discard both pending and current playback positions', () => {
+  expect(streamRestartPosition(true, 120, 180)).toBe(0);
 });

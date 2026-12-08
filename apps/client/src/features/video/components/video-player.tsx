@@ -27,6 +27,7 @@ import { useResumePosition } from '@/features/video/hooks/use-resume-position';
 import { useSponsorSkip } from '@/features/video/hooks/use-skip-notice';
 import { useSourceWatch } from '@/features/video/hooks/use-source-watch';
 import { useSponsorSegments } from '@/features/video/hooks/use-sponsor-segments';
+import { streamRestartPosition } from '@/features/video/utils/hls-recovery';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelProfile } from '@/hooks/useChannelProfile';
@@ -316,7 +317,7 @@ function VideoPlayer({
 
   // A live stream has no position to return to: it restarts at its live edge.
   const restartStream = () => {
-    moveResumeTo(videoMeta?.live ? 0 : (videoRef.current?.currentTime ?? 0));
+    moveResumeTo(streamRestartPosition(!!videoMeta?.live, resume.resumeAt.current, videoRef.current?.currentTime ?? 0));
     startStream();
   };
 
