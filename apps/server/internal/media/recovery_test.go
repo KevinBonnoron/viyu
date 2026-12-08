@@ -228,7 +228,11 @@ func TestRecoveryRefusesUnrelatedOrPermanentlyForbiddenResources(t *testing.T) {
 			}
 			generation.Store(2)
 			r := get(t, handler, paths[0])
-			if r.Code != http.StatusBadGateway || errorCode(t, r) != apierr.CodeStreamUpstream || plat.calls.Load() != 2 {
+			wantStatus, wantCode := http.StatusBadGateway, apierr.CodeStreamUpstream
+			if changed {
+				wantStatus, wantCode = http.StatusNotFound, apierr.CodeResourceExpired
+			}
+			if r.Code != wantStatus || errorCode(t, r) != wantCode || plat.calls.Load() != 2 {
 				t.Fatalf("failure: %d %s (%d lookups)", r.Code, r.Body, plat.calls.Load())
 			}
 			if otherRequests.Load() != 0 {

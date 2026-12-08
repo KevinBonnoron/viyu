@@ -158,6 +158,88 @@ func TestRestartAsksToRestartPlayback(t *testing.T) {
 	expectSegment(t, after, watch(t, after, "record1")[1], "high-2.ts")
 }
 
+func TestResourceParentIsRequiredOnlyForRecovery(t *testing.T) {
+	var tokens resourceTokens
+	manifest := platform.Manifest{URL: "https://example.com/master.m3u8"}
+	current := newEntry(manifest, 1, &tokens, "scope")
+	id, err := tokens.seal(resourceToken{
+		URL: "https://example.com/segment.ts", Parent: "audio", Scope: "scope", Generation: current.generation.id,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.resources.rememberChild("audio", "https://example.com/audio.m3u8", "", "", current.generation, true)
+	current.resources.remember("pressure", "https://example.com/other.m3u8")
+	if _, ok := current.resources.get("audio"); ok {
+		t.Fatal("the test did not evict the parent")
+	}
+	if item, ok := current.resource(id, time.Now()); !ok || item.url != "https://example.com/segment.ts" {
+		t.Fatalf("current resource with an evicted parent: %+v, %t", item, ok)
+	}
+	stale := newEntry(manifest, 1, &tokens, "scope")
+	if _, ok := stale.resource(id, time.Now()); ok {
+		t.Fatal("stale resource recovered without its parent")
+	}
+	expired := newEntry(platform.Manifest{URL: "https://example.com/master.m3u8?expire=1"}, 1, &tokens, "scope")
+	expired.generation = current.generation
+	if _, ok := expired.resource(id, time.Now()); ok {
+		t.Fatal("expired resource recovered without its parent")
+	}
+}
+
+func TestEvictedLiveLeafDistinguishesExpiryFromUpstreamOutage(t *testing.T) {
+	for _, outage := range []bool{false, true} {
+		t.Run(fmt.Sprintf("outage=%t", outage), func(t *testing.T) {
+			var generation, mediaRequests atomic.Int32
+			generation.Store(1)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/master.m3u8" {
+					mediaRequests.Add(1)
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				sig := r.URL.Query().Get("sig")
+				if outage && sig == "2" {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				name, sequence, date := "old", "1", "2026-12-08T00:00:00Z"
+				if sig == "2" {
+					name, sequence, date = "new", "2", "2026-12-08T00:00:06Z"
+				}
+				w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
+				fmt.Fprintf(w, "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:%s\n#EXT-X-PROGRAM-DATE-TIME:%s\n#EXTINF:6,\n%s.ts?sig=%s\n", sequence, date, name, sig)
+			}))
+			defer upstream.Close()
+			plat := &fakePlatform{id: defaultID, manifest: func(context.Context, string, string) (platform.Manifest, error) {
+				return platform.Manifest{URL: fmt.Sprintf("%s/master.m3u8?sig=%d", upstream.URL, generation.Load())}, nil
+			}}
+			proxy := newProxy(t, []*fakePlatform{plat}, func(o *Options) { o.MaxEntries = 1 })
+			handler := api(proxy)
+			master := get(t, handler, "/api/stream/record1")
+			segments := resources(master.Body.String())
+			if master.Code != http.StatusOK || len(segments) != 1 {
+				t.Fatalf("master: %d %s", master.Code, master.Body)
+			}
+			if other := get(t, handler, "/api/stream/record2"); other.Code != http.StatusOK {
+				t.Fatalf("other video: %d %s", other.Code, other.Body)
+			}
+			generation.Store(2)
+			response := get(t, handler, segments[0])
+			wantStatus, wantCode := http.StatusNotFound, apierr.CodeResourceExpired
+			if outage {
+				wantStatus, wantCode = http.StatusBadGateway, apierr.CodeStreamUpstream
+			}
+			if response.Code != wantStatus || errorCode(t, response) != wantCode {
+				t.Fatalf("old live leaf: %d %s; want %d %s", response.Code, response.Body, wantStatus, wantCode)
+			}
+			if plat.calls.Load() != 3 || mediaRequests.Load() != 0 {
+				t.Fatalf("lookups %d, media requests %d", plat.calls.Load(), mediaRequests.Load())
+			}
+		})
+	}
+}
+
 // An audio rendition is identified only by its address, so its resource expires once its manifest is gone,
 // without asking the platform anything.
 func TestEvictedResourceWithoutNamedParentExpires(t *testing.T) {
