@@ -34,6 +34,10 @@ export function expiredResource({ status, url, code }: { status?: number; url?: 
   return code === 'STREAM_RESOURCE_EXPIRED' || ((status === 404 || status === 410) && !!url && RESOURCE_ROUTE.test(url));
 }
 
+export function streamRestartPosition(live: boolean, pending: number, current: number): number {
+  return live ? 0 : pending || current;
+}
+
 /**
  * Every step is used a bounded number of times per failure episode, and an episode ends only when playback has moved
  * on after a recovery: a viewer who pauses and comes back any number of times is recovered each time, while a stream
