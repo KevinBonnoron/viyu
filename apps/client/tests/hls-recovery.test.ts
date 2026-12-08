@@ -137,3 +137,29 @@ test('a VOD reload after restoration uses the current playback position', () => 
 test('live reloads discard both pending and current playback positions', () => {
   expect(streamRestartPosition(true, 120, 180)).toBe(0);
 });
+
+test('restoring a saved position does not renew the recovery budget', () => {
+  const recovery = new HlsRecovery();
+  expect(recovery.next(network, 0)).toEqual({ step: 'resume', delay: 0 });
+  recovery.seek(120);
+  recovery.progress(120);
+  expect(recovery.next(network, 120)).toEqual({ step: 'resume', delay: 1000 });
+});
+
+test('recovery requires playback beyond the restored position before granting new retries', () => {
+  const recovery = new HlsRecovery();
+  recovery.next(network, 0);
+  recovery.seek(120);
+  recovery.progress(120.5);
+  expect(recovery.next(network, 120.5)).toEqual({ step: 'resume', delay: 1000 });
+  recovery.progress(121.5);
+  expect(recovery.next(network, 121.5)).toEqual({ step: 'resume', delay: 0 });
+});
+
+test('seeking forwards cannot revive an exhausted recovery budget', () => {
+  const recovery = new HlsRecovery();
+  steps(recovery, network, 0, 10);
+  recovery.seek(120);
+  recovery.progress(120);
+  expect(recovery.next(network, 120)).toEqual({ step: 'fail', delay: 0 });
+});
