@@ -79,7 +79,7 @@ func TestOversizedResourceUsesBoundedRoute(t *testing.T) {
 	}
 	for _, path := range paths {
 		id := strings.Split(path, "/resource/")[1]
-		if item, ok := found.resource(id); !ok || !strings.Contains(item.url, strings.Repeat("x", 25000)) {
+		if item, ok := found.resource(id, time.Now()); !ok || !strings.Contains(item.url, strings.Repeat("x", 25000)) {
 			t.Fatalf("lost oversized resource")
 		}
 	}
@@ -303,7 +303,7 @@ func TestRetainedRouteIncludesParent(t *testing.T) {
 		t.Fatalf("routes: %q %q", first, second)
 	}
 	for i, path := range []string{a[1], b[1]} {
-		item, ok := found.resource(strings.Split(path, "/resource/")[1])
+		item, ok := found.resource(strings.Split(path, "/resource/")[1], time.Now())
 		expected := []string{"first-parent", "second-parent"}[i]
 		if !ok || item.parent != expected {
 			t.Fatalf("parent %d: %+v", i, item)

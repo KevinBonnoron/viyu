@@ -51,7 +51,7 @@ func (e *entry) expired(now time.Time) bool {
 
 // resource also answers an address whose manifest is gone, by opening its token; the variant it was listed in
 // is registered again so the resource can be recovered through it.
-func (e *entry) resource(id string) (resource, bool) {
+func (e *entry) resource(id string, now time.Time) (resource, bool) {
 	if item, ok := e.resources.get(id); ok {
 		return item, true
 	}
@@ -59,7 +59,8 @@ func (e *entry) resource(id string) (resource, bool) {
 	if !ok {
 		return resource{}, false
 	}
-	if token.Parent != "" {
+	needsRecovery := e.expired(now) || token.Generation != e.generation.id
+	if needsRecovery && token.Parent != "" {
 		if _, known := e.resources.get(token.Parent); !known {
 			if token.ParentSemantic == "" {
 				return resource{}, false

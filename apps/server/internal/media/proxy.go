@@ -231,12 +231,13 @@ func (p *Proxy) ServeResource(w http.ResponseWriter, r *http.Request, key Key, r
 			return err
 		}
 	}
-	item, ok := found.resource(resourceID)
+	now := p.now()
+	item, ok := found.resource(resourceID, now)
 	if !ok {
 		return errResourceExpired()
 	}
 	remote := item.url
-	if found.expired(p.now()) || (item.generation != nil && item.generation != found.generation) {
+	if found.expired(now) || (item.generation != nil && item.generation != found.generation) {
 		var err error
 		found, remote, err = p.recoverResource(r.Context(), key, source, found, resourceID, remote)
 		if err != nil {
@@ -470,7 +471,7 @@ func (p *Proxy) recoverResource(ctx context.Context, key Key, source string, sta
 			return nil, "", upstreamUnavailable()
 		}
 		seen[current] = true
-		item, ok := stale.resource(current)
+		item, ok := stale.resource(current, p.now())
 		if !ok {
 			return nil, "", upstreamUnavailable()
 		}
@@ -508,6 +509,9 @@ func (p *Proxy) recoverResource(ctx context.Context, key Key, source string, sta
 					restart = true
 					break
 				}
+				if i == 0 && errors.Is(err, errResourceNotFound) && (refreshedRoot || chain[0].generation != fresh.generation) {
+					return nil, "", errResourceExpired()
+				}
 				return nil, "", upstreamUnavailable()
 			}
 			fresh.resources.rememberChild(chain[i].id, remote, chain[i].parent, chain[i].semantic, fresh.generation, chain[i].retained)
@@ -526,7 +530,10 @@ func (p *Proxy) recoverResource(ctx context.Context, key Key, source string, sta
 	}
 }
 
-var errPlaylistRefused = errors.New("playlist refused")
+var (
+	errPlaylistRefused  = errors.New("playlist refused")
+	errResourceNotFound = errors.New("resource not found in playlist")
+)
 
 type playlistIndex struct {
 	semantic map[string]string
@@ -637,7 +644,10 @@ func (p *Proxy) findResource(ctx context.Context, key Key, found *entry, playlis
 		}
 		found.playlists[playlist] = index
 	}
-	if match == "" || ambiguous {
+	if match == "" {
+		return "", errResourceNotFound
+	}
+	if ambiguous {
 		return "", upstreamUnavailable()
 	}
 	return match, nil
@@ -651,7 +661,7 @@ func (index *playlistIndex) match(original resource) (string, error) {
 		match = index.identity[resourceIdentity(original.url)]
 	}
 	if match == "" {
-		return "", upstreamUnavailable()
+		return "", errResourceNotFound
 	}
 	return match, nil
 }
