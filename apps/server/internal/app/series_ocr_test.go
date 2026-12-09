@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
 )
 
 // serReader is the recognition engine of a test: the episode number of a thumbnail is the name of its file
@@ -40,11 +42,12 @@ func TestSeriesJoinsAnUnnumberedVariantAfterReadingItsThumbnail(t *testing.T) {
 		"Fourth | Xenoblade Future Redeemed",
 	)
 	serSubscribe(t, app, owner, channel)
-	answer := serWaitList(t, handler, token, func(a serAnswer) bool {
-		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Xenoblade Future Redeemed" && a.Series[0].VideoCount == 4
+	records := serWaitSeries(t, handler, token, channel, func(records []serRecord) bool {
+		return len(records) == 1 && records[0].Name == "Xenoblade Future Redeemed" && len(records[0].Videos) == 4 &&
+			serGet(t, handler, token, records[0].ID).Sync.Status == jobs.Complete
 	})
 	assertEpisodes := func() {
-		detail := serGet(t, handler, token, answer.Series[0].ID)
+		detail := serGet(t, handler, token, records[0].ID)
 		if len(detail.Series.Items) != 4 {
 			t.Fatalf("items=%+v", detail.Series.Items)
 		}
@@ -72,8 +75,9 @@ func TestSeriesDoesNotReadOpenerOnlyTitlesForJoining(t *testing.T) {
 		"Future Redeemed #2", "Future Redeemed #3", "Fourth • Xenoblade Future Redeemed",
 	)
 	serSubscribe(t, app, owner, channel)
-	serWaitList(t, handler, token, func(a serAnswer) bool {
-		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Future Redeemed" && a.Series[0].VideoCount == 2
+	serWaitSeries(t, handler, token, channel, func(records []serRecord) bool {
+		return len(records) == 1 && records[0].Name == "Future Redeemed" && len(records[0].Videos) == 2 &&
+			serGet(t, handler, token, records[0].ID).Sync.Status == jobs.Complete
 	})
 	if reads := reader.reads.Load(); reads != 0 {
 		t.Fatalf("opener-only thumbnail readings=%d, want 0", reads)
@@ -94,8 +98,9 @@ func TestSeriesDoesNotReadAnUnnumberedVariantWhenOCRIsDisabled(t *testing.T) {
 		"Intro • Future Redeemed", "Future Redeemed #2", "Future Redeemed #3", "Fourth | Xenoblade Future Redeemed",
 	)
 	serSubscribe(t, app, owner, channel)
-	serWaitList(t, handler, token, func(a serAnswer) bool {
-		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Future Redeemed" && a.Series[0].VideoCount == 3
+	serWaitSeries(t, handler, token, channel, func(records []serRecord) bool {
+		return len(records) == 1 && records[0].Name == "Future Redeemed" && len(records[0].Videos) == 3 &&
+			serGet(t, handler, token, records[0].ID).Sync.Status == jobs.Complete
 	})
 	if reads := reader.reads.Load(); reads != 0 {
 		t.Fatalf("thumbnail readings=%d with OCR disabled", reads)
