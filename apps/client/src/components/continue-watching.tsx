@@ -33,7 +33,7 @@ export function ContinueWatching({ items, isError, onRetry }: { items: readonly 
               video={video}
               watched={false}
               enrichMetadata={false}
-              progress={playbackProgress(row.position, video.duration, row.video_duration)}
+              progress={playbackProgress(row.position, video.duration)}
               actions={<VideoCardMenu video={{ video: video.id, title: video.title }} canMarkWatched canDismiss />}
             />
           </li>

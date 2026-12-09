@@ -19,7 +19,6 @@ export interface SavedVideoEntry {
   record?: VideoRecord;
   watched_at?: string;
   position?: number;
-  video_duration?: number;
   series?: string;
 }
 
@@ -64,7 +63,7 @@ export function SavedVideoGrid({
                   actions={actions}
                   series={entry.series}
                   enrichMetadata={!showProgress}
-                  progress={showProgress ? playbackProgress(entry.position, video.duration, entry.video_duration) : undefined}
+                  progress={showProgress ? playbackProgress(entry.position, video.duration) : undefined}
                 />
               ) : (
                 <div className="relative">
