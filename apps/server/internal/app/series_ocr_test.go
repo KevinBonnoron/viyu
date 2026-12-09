@@ -29,6 +29,65 @@ func (r *serReader) Episode(_ context.Context, thumbnails []string) (int, error)
 	return episode, nil
 }
 
+func TestSeriesJoinsAnUnnumberedVariantAfterReadingItsThumbnail(t *testing.T) {
+	t.Parallel()
+	reader := &serReader{}
+	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t), func(o *Options) { o.OCR = reader })
+	owner := testUser(t, app, "series-ocr-join@example.test")
+	token := tokenOf(t, owner)
+	profile := profileOf(t, app, owner)
+	channel, _ := serSeedCatalog(t, app, serChannel("ocr-join"),
+		"Intro • Future Redeemed",
+		"Future Redeemed #2",
+		"Future Redeemed #3",
+		"Fourth | Xenoblade Future Redeemed",
+	)
+	serSubscribe(t, app, profile, channel)
+	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Xenoblade Future Redeemed" && a.Series[0].VideoCount == 4
+	})
+	assertEpisodes := func() {
+		detail := serGet(t, handler, token, answer.Series[0].ID, profile.Id)
+		if len(detail.Series.Items) != 4 {
+			t.Fatalf("items=%+v", detail.Series.Items)
+		}
+		for i, item := range detail.Series.Items {
+			if item.Episode == nil || *item.Episode != float64(i+1) {
+				t.Fatalf("item %d = %+v", i, item)
+			}
+		}
+	}
+	assertEpisodes()
+	// The stored membership is read again, with the cached thumbnail number applied by the request.
+	assertEpisodes()
+	if reads := reader.reads.Load(); reads != 1 {
+		t.Fatalf("thumbnail readings=%d, want only the unnumbered variant", reads)
+	}
+}
+
+func TestSeriesDoesNotReadAnUnnumberedVariantWhenOCRIsDisabled(t *testing.T) {
+	t.Parallel()
+	reader := &serReader{}
+	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t), func(o *Options) { o.OCR = reader })
+	_, admin := admUser(t, app, "series-ocr-join-admin@example.test", "admin")
+	if res := send(t, handler, http.MethodPatch, "/api/admin/series-ocr", admin, `{"enabled":false}`); res.Code != http.StatusOK {
+		t.Fatalf("disable: %d %s", res.Code, res.Body)
+	}
+	owner := testUser(t, app, "series-ocr-join-off@example.test")
+	token := tokenOf(t, owner)
+	profile := profileOf(t, app, owner)
+	channel, _ := serSeedCatalog(t, app, serChannel("ocr-off"),
+		"Intro • Future Redeemed", "Future Redeemed #2", "Future Redeemed #3", "Fourth | Xenoblade Future Redeemed",
+	)
+	serSubscribe(t, app, profile, channel)
+	serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Future Redeemed" && a.Series[0].VideoCount == 3
+	})
+	if reads := reader.reads.Load(); reads != 0 {
+		t.Fatalf("thumbnail readings=%d with OCR disabled", reads)
+	}
+}
+
 // Episode numbers read from thumbnails are part of the series answers only while an administrator allows it:
 // turning the setting off drops them at once, turning it on reads them again.
 func TestSeriesEpisodesAreReadFromThumbnailsOnlyWhileTheAdministratorAllowsIt(t *testing.T) {

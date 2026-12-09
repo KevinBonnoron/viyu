@@ -65,7 +65,9 @@ func (a *Analysis) infer(ctx context.Context, channel *core.Record, key CatalogK
 	if catalogComplete {
 		named, videos = series.FromCollections(videos, collectionsOf(row))
 	}
-	list := a.parser.Infer(videos, nil)
+	episodes := a.cachedEpisodes(channel.Id, videos)
+	list := a.parser.Infer(videos, episodes)
+	a.queueJoinCandidates(channel.Id, videos)
 	a.applyThumbnails(channel.Id, list)
 	a.requestPublications(channel.Id, list, records)
 	if ctx.Err() != nil {

@@ -190,6 +190,7 @@ func TestGroupLabelAllowsPunctuationButNotTrailingWords(t *testing.T) {
 	for _, title := range []string{
 		"First chapter (Let's play Game - BONUS #1)...",
 		"First chapter (Let's play Game - BONUS #1) (Let's Play)! 🔥",
+		"First chapter (Let's play Game - BONUS #1) #lets_play",
 	} {
 		if got, ok := p.Parse(title); !ok || got.Name != "Let's play Game - BONUS" || got.Episode == nil || *got.Episode != 1 {
 			t.Errorf("%q: %+v, %v", title, got, ok)
