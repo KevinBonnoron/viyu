@@ -540,12 +540,14 @@ type playlistIndex struct {
 	identity map[string]string
 }
 
+const ambiguousCandidate = "\x00"
+
 func addCandidate(index map[string]string, key, candidate string) {
 	if key == "" {
 		return
 	}
 	if previous, ok := index[key]; ok && previous != candidate {
-		index[key] = ""
+		index[key] = ambiguousCandidate
 	} else if !ok {
 		index[key] = candidate
 	}
@@ -659,6 +661,9 @@ func (index *playlistIndex) match(original resource) (string, error) {
 		match = index.semantic[original.semantic]
 	} else {
 		match = index.identity[resourceIdentity(original.url)]
+	}
+	if match == ambiguousCandidate {
+		return "", upstreamUnavailable()
 	}
 	if match == "" {
 		return "", errResourceNotFound
