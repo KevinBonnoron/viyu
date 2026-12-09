@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"slices"
+	"sort"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -168,10 +169,30 @@ func (r *Refresher) stale(channels []*core.Record) []*core.Record {
 // running is not queued twice, one refreshed or failed a moment ago is left alone (see
 // RefresherOptions.Retry), and what the queue cannot hold is dropped: the next read asks again.
 func (r *Refresher) Schedule(channels []*core.Record) {
-	for _, channel := range r.stale(channels) {
+	r.scheduleFrom(channels, "")
+}
+
+// Upkeep supplies id-ordered channels and starts each pass at the first id refused by the previous one.
+func (r *Refresher) scheduleFrom(channels []*core.Record, first string) string {
+	stale := r.stale(channels)
+	start := 0
+	if first != "" {
+		start = sort.Search(len(stale), func(i int) bool { return stale[i].Id >= first })
+	}
+	var next string
+	for offset := range stale {
+		i := start + offset
+		if i >= len(stale) {
+			i -= len(stale)
+		}
+		channel := stale[i]
 		if entry, known := r.queue.Get(channel.Id); known && entry.Status.Terminal() && r.now().Sub(entry.Updated) < r.opts.Retry {
 			continue
 		}
-		r.queue.Restart(channel.Id, refreshTarget{platform: channel.GetString("platform"), id: channel.GetString("platform_id")})
+		_, admission := r.queue.Restart(channel.Id, refreshTarget{platform: channel.GetString("platform"), id: channel.GetString("platform_id")})
+		if admission == Refused && next == "" {
+			next = channel.Id
+		}
 	}
+	return next
 }
