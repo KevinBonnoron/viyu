@@ -6,7 +6,7 @@ import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { comparePublicationsNewestFirst } from '@/features/video/utils/publication';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { useVisibleVideos } from '@/hooks/useVisibleVideos';
-import type { VideoStatus } from '@/lib/video-status';
+import { resumeProgress, type VideoStatus } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import type { VideoResult } from '@/types';
 import { VideoCard } from './video-card';
@@ -95,7 +95,7 @@ export function VideoGrid({
               <VideoCard
                 video={video}
                 watched={isWatched}
-                progress={video.live ? undefined : status?.progress}
+                progress={video.live ? undefined : resumeProgress(status, video.duration)}
                 actions={
                   historyActions ? (
                     <VideoCardMenu

@@ -8,7 +8,6 @@ export interface WatchHistoryRecord extends PocketBaseRecord {
   series?: string;
   watched_at: string;
   duration_watched: number;
-  video_duration: number;
   position: number;
   /** The single source of the watched status: raised by a playback checkpoint past 90 % or by marking watched, removed with the row. */
   watched: boolean;

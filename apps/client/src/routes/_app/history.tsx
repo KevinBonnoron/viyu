@@ -76,7 +76,6 @@ function LocalHistory() {
           record: row.expand?.video,
           watched_at: row.watched_at,
           position: row.position,
-          video_duration: row.video_duration,
           series: row.series || undefined,
         })),
     [data, isEnabled],

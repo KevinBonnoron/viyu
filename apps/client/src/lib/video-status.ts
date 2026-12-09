@@ -3,29 +3,32 @@ import type { VideoReaction, VideoReactionRecord, WatchHistoryRecord } from '@/t
 /** What the account's history and reactions say about one video. */
 export interface VideoStatus {
   watched: boolean;
-  /** The fraction of an unfinished playback, when it can be resumed. */
-  progress?: number;
+  /** Seconds into an unfinished playback, when it can be resumed. */
+  position?: number;
   reaction?: VideoReaction;
 }
 
-export function playbackProgress(position = 0, videoDuration = 0, historyDuration = 0): number | undefined {
-  const duration = videoDuration > 0 ? videoDuration : historyDuration;
+export function playbackProgress(position = 0, duration = 0): number | undefined {
   return duration > 0 && Number.isFinite(position) && position > 0 ? Math.min(1, position / duration) : undefined;
 }
 
 /** The statuses of the videos the given history rows and reactions mention, keyed by `videos` record id. */
 export function buildVideoStatuses(
-  histories: readonly Pick<WatchHistoryRecord, 'video' | 'video_duration' | 'watched' | 'position'>[],
+  histories: readonly Pick<WatchHistoryRecord, 'video' | 'watched' | 'position'>[],
   reactions: readonly Pick<VideoReactionRecord, 'video' | 'reaction'>[],
 ): Map<string, VideoStatus> {
   const statuses = new Map<string, VideoStatus>();
   for (const entry of histories) {
     const watched = entry.watched;
-    const progress = watched ? undefined : playbackProgress(entry.position, entry.video_duration);
-    statuses.set(entry.video, { watched, progress });
+    statuses.set(entry.video, { watched, position: !watched && Number.isFinite(entry.position) && entry.position > 0 ? entry.position : undefined });
   }
   for (const entry of reactions) {
     statuses.set(entry.video, { ...(statuses.get(entry.video) ?? { watched: false }), reaction: entry.reaction });
   }
   return statuses;
+}
+
+/** The fraction of a video of `duration` seconds an unfinished playback reached; nothing when there is nothing to resume or the duration is unknown. */
+export function resumeProgress(status: VideoStatus | undefined, duration: number): number | undefined {
+  return playbackProgress(status?.position, duration);
 }
