@@ -144,7 +144,7 @@ func endGroups(title string) []endGroup {
 func tailNoise(tail string) bool {
 	tail = closedGroup.ReplaceAllString(tail, " ")
 	tail = strings.Map(func(r rune) rune {
-		if decoration(r) {
+		if decoration(r) || (unicode.IsPunct(r) && r != '#' && r != '!') {
 			return ' '
 		}
 		return r

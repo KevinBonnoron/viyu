@@ -168,10 +168,9 @@ func (s *Store) MembershipMatches(channelRecordID string, expected []Series) (bo
 }
 
 // ForChannels reads the stored series of the channels, by channel record id, with their videos presented and
-// ordered. It never infers anything: what was stored is what is answered, so reading is cheap however many
-// channels there are (one query for the series, one batch of queries for the channels and one for the
-// videos of all of them). A channel with no series has no entry. Episode numbers read from thumbnails are
-// not part of storage: apply them with Parser.WithEpisodes.
+// ordered. Membership comes only from storage (one query for the series, one batch of queries for the
+// channels and one for the videos of all of them). Episode numbers read from thumbnails are not part of
+// storage: apply them with Parser.WithEpisodes.
 func (s *Store) ForChannels(channelRecordIDs []string) (map[string][]Series, error) {
 	out := map[string][]Series{}
 	var records []*core.Record
@@ -243,15 +242,11 @@ func (s *Store) ChannelSummariesData(channel *core.Record) ([]Series, error) {
 	for _, record := range records {
 		entry := Series{Summary: Summary{ID: record.Id, Title: record.GetString("name"), ChannelID: s.nativeChannelID(channel), ChannelRecordID: channel.Id, ChannelName: channel.GetString("name"), Platform: channel.GetString("platform")}, Items: []Item{}}
 		for _, m := range bySeries[record.Id] {
-			video := platform.Video{RecordID: m.ID, ID: m.NativeID, Platform: entry.Platform, Title: m.Title, OriginalTitle: m.Original, OriginalTitleVerified: m.Verified, Thumbnail: m.Thumbnail, Published: platform.PublishedFromStored(platform.ParsePublished(m.Published))}
+			video := platform.Video{RecordID: m.ID, ID: m.NativeID, Platform: entry.Platform, ChannelID: entry.ChannelID, Title: m.Title, OriginalTitle: m.Original, OriginalTitleVerified: m.Verified, Thumbnail: m.Thumbnail, Published: platform.PublishedFromStored(platform.ParsePublished(m.Published))}
 			item := Item{Video: video}
 			if !record.GetBool("curated") {
-				title := TitleOf(video)
-				if parsed, ok := s.parser.Parse(title); ok {
+				if parsed, ok := s.parser.Parse(TitleOf(video)); ok {
 					item.Episode, item.Season = parsed.Episode, parsed.Season
-				} else if label := s.parser.openerLabel(title); label != "" && normalizedName(label) == normalizedName(entry.Title) {
-					first := 1.0
-					item.Episode = &first
 				}
 			}
 			entry.Items = append(entry.Items, item)
@@ -259,6 +254,7 @@ func (s *Store) ChannelSummariesData(channel *core.Record) ([]Series, error) {
 		if record.GetBool("curated") {
 			entry.Order = OrderCollection
 		} else {
+			s.parser.restoreOpener(&entry, nil)
 			order(&entry)
 		}
 		summarize(&entry)
@@ -364,13 +360,8 @@ func (s *Store) assemble(records []*core.Record, channels map[string]*core.Recor
 			}
 			item := Item{Video: video}
 			if !record.GetBool("curated") {
-				title := TitleOf(video)
-				if parsed, ok := s.parser.Parse(title); ok {
+				if parsed, ok := s.parser.Parse(TitleOf(video)); ok {
 					item.Episode, item.Season = parsed.Episode, parsed.Season
-				} else if label := s.parser.openerLabel(title); label != "" && normalizedName(label) == normalizedName(entry.Title) {
-					// The unmarked first video Infer attached to the series.
-					first := 1.0
-					item.Episode = &first
 				}
 			}
 			entry.Items = append(entry.Items, item)
@@ -379,12 +370,50 @@ func (s *Store) assemble(records []*core.Record, channels map[string]*core.Recor
 			// The order a collection gave is the stored order of the videos.
 			entry.Order = OrderCollection
 		} else {
+			s.parser.restoreOpener(&entry, nil)
 			order(&entry)
 		}
 		summarize(&entry)
 		list = append(list, entry)
 	}
 	return list, nil
+}
+
+// Storage keeps membership but not inferred episode numbers. Re-run inference only on the stored members,
+// and restore an opener only when the entire membership still forms the same series.
+func (p *Parser) restoreOpener(entry *Series, episodes map[string]int) {
+	candidate := -1
+	for i, item := range entry.Items {
+		video := item.Video
+		if item.Episode == nil && item.Season == nil {
+			if _, ok := p.Parse(TitleOf(video)); !ok && p.openerLabel(TitleOf(video)) != "" {
+				if candidate >= 0 {
+					return
+				}
+				candidate = i
+			}
+		}
+	}
+	if candidate < 0 {
+		return
+	}
+	videos := make([]platform.Video, 0, len(entry.Items))
+	for _, item := range entry.Items {
+		video := item.Video
+		video.ChannelID = entry.ChannelID
+		videos = append(videos, video)
+	}
+	inferred := p.Infer(videos, episodes)
+	if len(inferred) != 1 || normalizedName(inferred[0].Title) != normalizedName(entry.Title) || len(inferred[0].Items) != len(entry.Items) {
+		return
+	}
+	key := episodeKey(entry.Items[candidate].Video)
+	for _, item := range inferred[0].Items {
+		if episodeKey(item.Video) == key && item.Episode != nil && *item.Episode == 1 {
+			entry.Items[candidate].Episode = item.Episode
+			return
+		}
+	}
 }
 
 // nativeChannelID is the canonical form of the channel's native id.
