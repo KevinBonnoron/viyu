@@ -96,12 +96,14 @@ func (r *Refresher) Channel(ctx context.Context, platformID, nativeID string) (p
 	if !ok {
 		return platform.Channel{}, nil, apierr.InvalidInput("Unknown video platform.")
 	}
+	observation := r.store.ObserveListing()
+	defer observation.Done()
 	info, videos, err := p.ChannelListing(ctx, nativeID, r.opts.ListingSize, "")
 	if err != nil {
 		return platform.Channel{}, nil, apierr.From(err)
 	}
 	p.EnrichListing(ctx, info.ID, videos)
-	if err := r.store.StoreVideos(videos, ""); err != nil {
+	if err := r.store.StoreListing(videos, "", observation); err != nil {
 		logging.Of(r.app).Warn("Failed to cache channel videos", "id", nativeID, "platform", platformID, "error", err)
 	}
 	platform.SortByPublication(videos)

@@ -14,6 +14,10 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
+type reconcileFunc func(context.Context, []*core.Record)
+
+func (f reconcileFunc) Reconcile(ctx context.Context, channels []*core.Record) { f(ctx, channels) }
+
 type reconciled struct {
 	mu     sync.Mutex
 	passes [][]string
@@ -127,6 +131,66 @@ func TestUpkeepReconcilesOnlySubscribedChannelsThatStillHaveAStoredStream(t *tes
 	upkeep.Run(context.Background())
 	if got := live.all(); len(got) != 1 || !slices.Equal(got[0], []string{"UCstreaming"}) {
 		t.Fatalf("reconciled %v, want only the followed channel that still has a stream", got)
+	}
+}
+
+func TestUpkeepDoesNotLetAnOlderQueuedListingRestoreLive(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	r, _ := w.refresher(t, RefresherOptions{})
+	channel := w.staleChannel(t, "UCrace")
+	w.video(t, platform.Video{ID: "replay", Platform: alpha, Title: "On air", Live: true, ChannelID: "UCrace", ChannelName: "Race"})
+	w.follow(t, w.user(t), channel)
+
+	listingRead := make(chan struct{})
+	releaseListing := make(chan struct{})
+	var calls atomic.Int32
+	w.alpha.listing = func(ctx context.Context, id string, _ int) (platform.Channel, []platform.Video, error) {
+		videos := []platform.Video{{ID: "replay", Platform: alpha, Title: "Replay", Live: true, ChannelID: id, ChannelName: "Race"}}
+		if calls.Add(1) == 1 {
+			// The answer now exists but cannot reach the store until reconciliation has finished.
+			close(listingRead)
+			select {
+			case <-releaseListing:
+			case <-ctx.Done():
+				return platform.Channel{}, nil, ctx.Err()
+			}
+		}
+		return platform.Channel{ID: id, Platform: alpha, Name: "Race"}, videos, nil
+	}
+	reconcileErr := make(chan error, 1)
+	live := reconcileFunc(func(context.Context, []*core.Record) {
+		<-listingRead
+		reconcileErr <- w.store.EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"UCrace"}})
+	})
+	upkeep := NewUpkeep(w.app, w.sources, r, live)
+	returned := make(chan struct{})
+	go func() {
+		upkeep.Run(context.Background())
+		close(returned)
+	}()
+	receive(t, returned, "upkeep to return while the older listing is blocked")
+	if err := receive(t, reconcileErr, "live reconciliation"); err != nil {
+		t.Fatal(err)
+	}
+	close(releaseListing)
+	entry, err := r.queue.Wait(context.Background(), channel.Id)
+	if err != nil || entry.Status != Complete {
+		t.Fatalf("the queued listing did not complete: %+v %v", entry, err)
+	}
+	record, err := w.store.FindVideo(alpha, "replay")
+	if err != nil || record.GetBool("live") {
+		t.Fatalf("the older listing restored live: %+v, %v", record, err)
+	}
+
+	// A listing started after reconciliation is a new observation, not part of the fence.
+	_, newer, err := r.Channel(context.Background(), alpha, "UCrace")
+	if err != nil || len(newer) != 1 || !newer[0].Live {
+		t.Fatalf("the newer listing was not returned live: %+v, %v", newer, err)
+	}
+	record, err = w.store.FindVideo(alpha, "replay")
+	if err != nil || !record.GetBool("live") {
+		t.Fatalf("the newer listing did not restore a genuine live observation: %+v, %v", record, err)
 	}
 }
 

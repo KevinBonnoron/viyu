@@ -116,11 +116,13 @@ func (s *Server) sourceFeed(e *core.RequestEvent) error {
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
+	observation := s.Store.ObserveListing()
+	defer observation.Done()
 	feed, err := s.Sources.Feed(ctx, e.Auth.Id, e.Request.PathValue("platform"), query.Get("kind"), page, limit)
 	if err != nil {
 		return err
 	}
-	if err := s.Store.StoreVideos(feed.Videos, e.Auth.Id); err != nil {
+	if err := s.Store.StoreListing(feed.Videos, e.Auth.Id, observation); err != nil {
 		return apierr.Internal("Failed to read the feed", err)
 	}
 	return s.respond(e, http.StatusOK, feed)

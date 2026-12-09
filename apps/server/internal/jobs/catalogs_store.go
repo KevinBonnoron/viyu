@@ -215,9 +215,9 @@ func (c *Catalogs) setStatus(key CatalogKey, status Status) error {
 
 // writeBatch stores a batch of videos and puts them in the catalog under the generation, all in one
 // transaction. The videos get their record ids.
-func (c *Catalogs) writeBatch(catalogID, generation string, batch []platform.Video) error {
+func (c *Catalogs) writeBatch(catalogID, generation string, batch []platform.Video, observation catalog.ListingObservation) error {
 	return c.app.RunInTransaction(func(tx core.App) error {
-		if err := c.store.In(tx).StoreVideos(batch, ""); err != nil {
+		if err := c.store.In(tx).StoreListing(batch, "", observation); err != nil {
 			return err
 		}
 		return writeEntries(tx, catalogID, generation, batch)
