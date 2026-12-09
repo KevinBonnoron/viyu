@@ -80,6 +80,8 @@ narrows the timeline and the search field filters titles and creators. The sideb
   immediately and new ones appear as they are stored.
   When the queue is full, the next pass starts with the first channel that could not be queued, so repeated failures do not
   indefinitely postpone the other channels.
+  Once a live check finds a stream has ended, listing requests already in flight cannot mark it live again.
+  Later listings can still discover a new stream.
 - **Continue watching** also tops the **Videos** tab: the unfinished videos of the channels you follow, narrowed by the
   selected channels and platform. Older eligible videos are still found when recent history belongs to other channels.
   It is hidden while you search.
