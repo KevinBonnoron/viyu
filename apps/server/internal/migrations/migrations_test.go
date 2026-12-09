@@ -107,7 +107,7 @@ func TestSchemaFollowsFieldOrder(t *testing.T) {
 
 func TestFinalSchemaShape(t *testing.T) {
 	app := freshApp(t)
-	if got := strings.Join(collection(t, app, "watch_history").Fields.FieldNames(), ","); got != "id,watched_at,duration_watched,video_duration,position,watched,user,video,series,created,updated" {
+	if got := strings.Join(collection(t, app, "watch_history").Fields.FieldNames(), ","); got != "id,watched_at,duration_watched,position,watched,user,video,series,created,updated" {
 		t.Errorf("watch_history fields: %s", got)
 	}
 	if got := strings.Join(collection(t, app, "subscriptions").Fields.FieldNames(), ","); got != "id,ungrouped,seen_at,notify,user,channel,creator,collections,created,updated" {

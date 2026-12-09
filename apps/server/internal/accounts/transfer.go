@@ -781,9 +781,6 @@ func (s *Service) merge(tx core.App, userID string, data *ExportData, version in
 			}
 		}
 		duration := video.GetFloat("duration")
-		if duration > 0 {
-			existing.Set("video_duration", duration)
-		}
 		position := existing.GetFloat("position")
 		durationWatched := existing.GetFloat("duration_watched")
 		// Completion is compared on the millisecond grid used by saved watch time, not a binary 0.9 product.

@@ -360,7 +360,7 @@ func TestMigrationFoldsSeveralProfilesIntoOneAccount(t *testing.T) {
 	}
 
 	entry := recordsOf(t, app, "watch_history", "user = {:u} && video = {:v}", dbx.Params{"u": user.Id, "v": v1.Id})
-	if len(entry) != 1 || entry[0].Id != aliceV1.Id || !entry[0].GetBool("watched") || entry[0].GetFloat("position") != 90 || entry[0].GetFloat("duration_watched") != 80 || entry[0].GetFloat("video_duration") != 100 || entry[0].GetString("series") != series.Id || !strings.HasPrefix(entry[0].GetDateTime("watched_at").String(), "2026-02-03") {
+	if len(entry) != 1 || entry[0].Id != aliceV1.Id || !entry[0].GetBool("watched") || entry[0].GetFloat("position") != 90 || entry[0].GetFloat("duration_watched") != 80 || reload(t, app, "videos", v1.Id).GetFloat("duration") != 100 || entry[0].GetString("series") != series.Id || !strings.HasPrefix(entry[0].GetDateTime("watched_at").String(), "2026-02-03") {
 		t.Fatalf("merged history: %v", entry)
 	}
 	for _, id := range []string{bobV2.Id, thirdV3.Id} {

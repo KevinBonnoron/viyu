@@ -22,6 +22,7 @@ func reshapeData(app core.App) error {
 		{"channels", reshapeChannels},
 		{"videos", reshapeVideos},
 		{"series", dropCuratedSeries},
+		{"watch history", durationsFromHistory},
 		{"notification markers", dropNotificationSeen},
 		{"companion devices", dropCompanionDevices},
 	}
@@ -160,6 +161,17 @@ func reshapeSubscriptions(app core.App) error {
 		return err
 	}
 	return exec(app, `UPDATE {{subscriptions}} SET [[notify]] = 'all', [[seen_at]] = MAX(`+seenAt+`, '')`)
+}
+
+// durationsFromHistory gives a video the duration its watch history knew when it has none: the duration lives
+// on the video now.
+func durationsFromHistory(app core.App) error {
+	if !storedField(app, "watch_history", "video_duration") {
+		return nil
+	}
+	return exec(app, `UPDATE {{videos}} SET [[duration]] = h.[[longest]]
+		FROM (SELECT [[video]], MAX([[video_duration]]) AS [[longest]] FROM {{watch_history}} WHERE [[video_duration]] > 0 GROUP BY [[video]]) h
+		WHERE h.[[video]] = {{videos}}.[[id]] AND COALESCE({{videos}}.[[duration]], 0) = 0`)
 }
 
 func dropNotificationSeen(app core.App) error {
