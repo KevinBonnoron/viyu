@@ -3,16 +3,28 @@ package jobs
 import (
 	"context"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/logging"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
 )
 
+type completedReading struct {
+	thumbnails string
+	episode    int
+}
+
+type completedReadings struct {
+	sync.RWMutex
+	byVideo map[workKey]completedReading
+}
+
 // Thumbnails are read only for the videos whose title gives no episode number, and only when an
-// administrator allowed it and the build has a reader. Readings are jobs of a bounded queue whose finished
-// results are the cache: they are not stored, and a result that leaves the queue is read again if a series
-// still needs it.
+// administrator allowed it and the build has a reader. Readings are jobs of a bounded queue. Join candidates
+// also keep a completion record until they stop being candidates: unlike an ordinary series member, an
+// unnumbered singleton disappears before the next pass, so queue eviction must not make it discoverable again.
 
 // cachedEpisodes supplies finished readings of the current thumbnails before inference joins and filters groups.
 func (a *Analysis) cachedEpisodes(channelID string, videos []platform.Video) map[string]int {
@@ -21,12 +33,38 @@ func (a *Analysis) cachedEpisodes(channelID string, videos []platform.Video) map
 	}
 	episodes := map[string]int{}
 	for _, v := range videos {
-		entry, ok := a.ocr.Get(workKey{channel: channelID, platform: v.Platform, video: v.ID})
-		if ok && entry.Status == Complete && entry.Out > 0 && slices.Equal(entry.In.ThumbnailURLs(), v.ThumbnailURLs()) {
-			episodes[v.Platform+":"+v.ID] = entry.Out
+		if episode, ok := a.reading(channelID, v); ok && episode > 0 {
+			episodes[v.Platform+":"+v.ID] = episode
 		}
 	}
 	return episodes
+}
+
+func (a *Analysis) reading(channelID string, v platform.Video) (int, bool) {
+	key := workKey{channel: channelID, platform: v.Platform, video: v.ID}
+	if entry, ok := a.ocr.Get(key); ok && entry.Status == Complete && slices.Equal(entry.In.ThumbnailURLs(), v.ThumbnailURLs()) {
+		return entry.Out, true
+	}
+	thumbnails := strings.Join(v.ThumbnailURLs(), "\x00")
+	a.readings.RLock()
+	reading, ok := a.readings.byVideo[key]
+	a.readings.RUnlock()
+	if ok && reading.thumbnails == thumbnails {
+		return reading.episode, true
+	}
+	return 0, false
+}
+
+func (a *Analysis) pruneReadings(channelID string, candidates map[workKey]struct{}) {
+	a.readings.Lock()
+	defer a.readings.Unlock()
+	for key := range a.readings.byVideo {
+		if key.channel == channelID {
+			if _, ok := candidates[key]; !ok {
+				delete(a.readings.byVideo, key)
+			}
+		}
+	}
 }
 
 // A title whose number is missing may be the only member of a variant name. Infer drops that singleton
@@ -37,21 +75,25 @@ func (a *Analysis) queueJoinCandidates(channelID string, videos []platform.Video
 	}
 	var numbered []string
 	for _, v := range videos {
-		if parsed, ok := a.parser.Parse(series.TitleOf(v)); ok && parsed.Episode != nil {
-			numbered = append(numbered, parsed.Name)
+		if v.Source == "" {
+			if parsed, ok := a.parser.Parse(series.TitleOf(v)); ok && parsed.Episode != nil {
+				numbered = append(numbered, parsed.Name)
+			}
 		}
 	}
+	var candidates []platform.Video
+	current := map[workKey]struct{}{}
 	for _, v := range videos {
-		title := series.TitleOf(v)
-		parsed, ok := a.parser.Parse(title)
-		if ok && parsed.Episode != nil {
+		parsed, ok := a.parser.Parse(series.TitleOf(v))
+		if v.Source != "" || !ok || parsed.Episode != nil || !series.CouldJoinName(parsed.Name, numbered) {
 			continue
 		}
-		name := parsed.Name
-		if name == "" {
-			name = a.parser.UnnumberedLabel(title)
-		}
-		if name == "" || !series.CouldJoinName(name, numbered) {
+		candidates = append(candidates, v)
+		current[workKey{channel: channelID, platform: v.Platform, video: v.ID}] = struct{}{}
+	}
+	a.pruneReadings(channelID, current)
+	for _, v := range candidates {
+		if _, ok := a.reading(channelID, v); ok {
 			continue
 		}
 		_, queued := a.submitReading(channelID, v)
@@ -108,8 +150,8 @@ func (a *Analysis) ApplyEpisodes(list []series.Series) {
 				continue
 			}
 			v := item.Video
-			if entry, ok := a.ocr.Get(workKey{channel: s.ChannelRecordID, platform: v.Platform, video: v.ID}); ok && entry.Status == Complete && entry.Out > 0 {
-				episodes[v.Platform+":"+v.ID] = entry.Out
+			if episode, ok := a.reading(s.ChannelRecordID, v); ok && episode > 0 {
+				episodes[v.Platform+":"+v.ID] = episode
 			}
 		}
 	}
@@ -126,6 +168,11 @@ func (a *Analysis) readThumbnails(ctx context.Context, _ workKey, v platform.Vid
 }
 
 func (a *Analysis) ocrFinished(key workKey, entry Entry[platform.Video, int]) {
+	if entry.Status == Complete && a.ocrOn.Load() {
+		a.readings.Lock()
+		a.readings.byVideo[key] = completedReading{thumbnails: strings.Join(entry.In.ThumbnailURLs(), "\x00"), episode: entry.Out}
+		a.readings.Unlock()
+	}
 	if entry.Status == Failed {
 		logging.Of(a.app).Warn("Thumbnail recognition failed", "video", key.video, "code", entry.Code)
 	}

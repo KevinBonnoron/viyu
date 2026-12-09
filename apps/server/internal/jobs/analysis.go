@@ -104,6 +104,7 @@ type Analysis struct {
 	deferred wakeSet // channels that found a queue full, woken again when jobs finish
 	marks    marks
 	ocrOn    atomic.Bool
+	readings completedReadings
 
 	metadata *Queue[workKey, platform.Video, struct{}]
 	ocr      *Queue[workKey, platform.Video, int]
@@ -119,6 +120,7 @@ func NewAnalysis(app core.App, platforms *platform.Registry, store *catalog.Stor
 		wakes:    wakeSet{limit: opts.WakeLimit},
 		deferred: wakeSet{limit: opts.WakeLimit},
 		marks:    marks{state: map[string]Status{}},
+		readings: completedReadings{byVideo: map[workKey]completedReading{}},
 	}
 	if enabled, err := series.OCREnabled(app); err == nil {
 		a.ocrOn.Store(enabled)
@@ -183,6 +185,9 @@ func (a *Analysis) OCRSettingChanged(enabled bool) {
 	a.ocrOn.Store(enabled)
 	if !enabled {
 		a.ocr.Forget(func(workKey) bool { return true })
+		a.readings.Lock()
+		clear(a.readings.byVideo)
+		a.readings.Unlock()
 	}
 	a.WakeAll()
 }
