@@ -4,7 +4,9 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -125,5 +127,53 @@ func TestUpkeepReconcilesOnlySubscribedChannelsThatStillHaveAStoredStream(t *tes
 	upkeep.Run(context.Background())
 	if got := live.all(); len(got) != 1 || !slices.Equal(got[0], []string{"UCstreaming"}) {
 		t.Fatalf("reconciled %v, want only the followed channel that still has a stream", got)
+	}
+}
+
+func TestUpkeepPrioritizesPreviouslyRefusedChannelsAfterFailingListings(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	now := func() time.Time { return time.Unix(0, clock.Load()) }
+	r, l := w.refresher(t, RefresherOptions{Concurrency: 1, Retry: time.Hour, Now: now})
+	r.queue.opts.MaxUnfinished = 1
+	upkeep := NewUpkeep(w.app, w.sources, r, &reconciled{})
+	user := w.user(t)
+	for _, id := range []string{"UCfirst", "UCsecond", "UClast"} {
+		w.follow(t, user, w.staleChannel(t, id))
+		l.fail[id] = true
+	}
+	channels, err := upkeep.subscribedChannels()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entered := make(chan string, 1)
+	release := make(chan struct{})
+	l.gate = func(ctx context.Context, id string) error {
+		entered <- id
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	for _, channel := range channels {
+		returned := make(chan struct{})
+		go func() {
+			upkeep.Run(context.Background())
+			close(returned)
+		}()
+		receive(t, returned, "upkeep to return with the listing blocked")
+		if got := receive(t, entered, "the next admitted listing"); got != channel.GetString("platform_id") {
+			t.Fatalf("listed %s instead of the next waiting channel %s", got, channel.GetString("platform_id"))
+		}
+		release <- struct{}{}
+		if entry, err := r.queue.Wait(context.Background(), channel.Id); err != nil || entry.Status != Failed {
+			t.Fatalf("expected a failed listing: %+v %v", entry, err)
+		}
+		clock.Add(int64(time.Hour + time.Minute))
 	}
 }

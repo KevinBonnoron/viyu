@@ -78,6 +78,8 @@ narrows the timeline and the search field filters titles and creators. The sideb
 
 - The server refreshes the channels you follow in the background, once an hour when they went stale; cached videos show
   immediately and new ones appear as they are stored.
+  When the queue is full, the next pass starts with the first channel that could not be queued, so repeated failures do not
+  indefinitely postpone the other channels.
 - **Continue watching** also tops the **Videos** tab: the unfinished videos of the channels you follow, narrowed by the
   selected channels and platform. Older eligible videos are still found when recent history belongs to other channels.
   It is hidden while you search.

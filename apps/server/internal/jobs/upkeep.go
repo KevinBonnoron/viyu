@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"slices"
+	"sync"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
@@ -20,6 +21,8 @@ type Upkeep struct {
 	sources   *sources.Service
 	refresher *Refresher
 	live      Reconciler
+	mu        sync.Mutex
+	next      string
 }
 
 func NewUpkeep(app core.App, sources *sources.Service, refresher *Refresher, live Reconciler) *Upkeep {
@@ -35,8 +38,14 @@ func (u *Upkeep) Run(ctx context.Context) {
 		}
 		return
 	}
-	u.refresher.Schedule(channels)
+	u.schedule(channels)
 	u.live.Reconcile(ctx, u.streaming(channels))
+}
+
+func (u *Upkeep) schedule(channels []*core.Record) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.next = u.refresher.scheduleFrom(channels, u.next)
 }
 
 // subscribedChannels returns, once each and in id order, the channels subscribed through a profile whose account uses their platform.
