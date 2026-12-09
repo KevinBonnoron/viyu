@@ -153,6 +153,53 @@ func TestInferGroupsChaptersWhoseTitlesDifferAroundTheGroup(t *testing.T) {
 	}
 }
 
+func TestInferAttachesOpenerAfterFillingThumbnailNumbers(t *testing.T) {
+	t.Parallel()
+	videos := channelVideos("UCantistar",
+		platform.Video{ID: "intro", Title: "Intro • Future Redeemed", Published: "2026-03-01"},
+		platform.Video{ID: "two", Title: "Future Redeemed #2", Published: "2026-03-02"},
+		platform.Video{ID: "three", Title: "Future Redeemed #3", Published: "2026-03-03"},
+		platform.Video{ID: "four", Title: "Fourth | Xenoblade Future Redeemed", Published: "2026-03-04"},
+	)
+	list := NewParser(nil).Infer(videos, map[string]int{"youtube:four": 4, "youtube:two": 99})
+	if len(list) != 1 || list[0].Title != "Xenoblade Future Redeemed" || !reflect.DeepEqual(ids(list[0]), []string{"intro", "two", "three", "four"}) {
+		t.Fatalf("series=%+v", list)
+	}
+	for i, item := range list[0].Items {
+		if item.Episode == nil || *item.Episode != float64(i+1) {
+			t.Fatalf("item %d = %+v", i, item)
+		}
+	}
+}
+
+func TestInferDoesNotAttachNumberedTitleAsOpener(t *testing.T) {
+	t.Parallel()
+	list := infer(channelVideos("UCantistar",
+		platform.Video{ID: "nine", Title: "Episode 9 (Game - BONUS) (Let's Play)"},
+		platform.Video{ID: "two", Title: "Second (Game - BONUS #2)"},
+		platform.Video{ID: "three", Title: "Third (Game - BONUS #3)"},
+	)...)
+	if len(list) != 1 || !reflect.DeepEqual(ids(list[0]), []string{"two", "three"}) {
+		t.Fatalf("series=%+v", list)
+	}
+}
+
+func TestGroupLabelAllowsPunctuationButNotTrailingWords(t *testing.T) {
+	t.Parallel()
+	p := NewParser(nil)
+	for _, title := range []string{
+		"First chapter (Let's play Game - BONUS #1)...",
+		"First chapter (Let's play Game - BONUS #1) (Let's Play)! 🔥",
+	} {
+		if got, ok := p.Parse(title); !ok || got.Name != "Let's play Game - BONUS" || got.Episode == nil || *got.Episode != 1 {
+			t.Errorf("%q: %+v, %v", title, got, ok)
+		}
+	}
+	if _, ok := p.groupLabel("First chapter (Let's play Game - BONUS #1)... extra words"); ok {
+		t.Fatal("trailing words must prevent selection of the group")
+	}
+}
+
 func TestInferDoesNotJoinNamesAcrossChannels(t *testing.T) {
 	t.Parallel()
 	videos := channelVideos("UCantistar", platform.Video{ID: "a", Title: futureRedeemedIntro, Published: "2026-03-01"})

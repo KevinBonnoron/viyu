@@ -96,6 +96,10 @@ the one unnumbered video of the channel titled `First video • Series`, publish
 words do not create a series. A title ending in `(first look)`, `(preview)`, `(demo)` and similar qualifiers is treated as the
 pilot of the series.
 
+A numbered series label in final parentheses or brackets keeps its complete name, including internal dashes; trailing
+sentence punctuation is ignored. Shorter and longer names on the same channel may be joined when their numbering is
+continuous and their publication order agrees. An explicitly numbered title is never treated as an unnumbered introduction.
+
 A Twitch collection (a list of VODs a streamer put together and named) is a series of its own, called like the collection and
 in its order, whatever the titles say; its videos no longer take part in the inference. Twitch cannot list a collection of
 more than 100 videos, so those are left to the titles. A video that Twitch let expire leaves its series, which disappears

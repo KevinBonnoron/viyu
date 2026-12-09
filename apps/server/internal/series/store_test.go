@@ -163,6 +163,149 @@ func TestStoredSeriesKeepsTheAttachedOpenerAsEpisodeOne(t *testing.T) {
 	}
 }
 
+func TestStoredJoinedSeriesRestoresAbsorbedOpener(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	videos, channelID := f.seed(t, "UCseries",
+		platform.Video{ID: "intro", Title: "Intro • Future Redeemed", Published: "2026-03-01"},
+		platform.Video{ID: "two", Title: "Future Redeemed #2", Published: "2026-03-02"},
+		platform.Video{ID: "three", Title: "Future Redeemed #3", Published: "2026-03-03"},
+		platform.Video{ID: "four", Title: "Xenoblade Future Redeemed #4", Published: "2026-03-04"},
+	)
+	inferred := f.parser.Infer(videos, nil)
+	if len(inferred) != 1 || inferred[0].Title != "Xenoblade Future Redeemed" || len(inferred[0].Items) != 4 || inferred[0].Items[0].Episode == nil || *inferred[0].Items[0].Episode != 1 {
+		t.Fatalf("inferred=%+v", inferred)
+	}
+	if err := f.store.Save(channelID, true, inferred); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := f.app.FindRecordById("channels", channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, _, err := f.store.Get(inferred[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byChannel, err := f.store.ForChannels([]string{channelID})
+	if err != nil || len(byChannel[channelID]) != 1 {
+		t.Fatalf("ForChannels=%+v err=%v", byChannel, err)
+	}
+	summaries, err := f.store.ChannelSummariesData(channel)
+	if err != nil || len(summaries) != 1 {
+		t.Fatalf("ChannelSummariesData=%+v err=%v", summaries, err)
+	}
+	for name, entry := range map[string]Series{"Get": detail, "ForChannels": byChannel[channelID][0], "ChannelSummariesData": summaries[0]} {
+		if entry.Title != "Xenoblade Future Redeemed" || !reflect.DeepEqual(ids(entry), []string{"intro", "two", "three", "four"}) {
+			t.Errorf("%s: %+v", name, entry)
+			continue
+		}
+		for i, item := range entry.Items {
+			if item.Episode == nil || *item.Episode != float64(i+1) {
+				t.Errorf("%s item %d = %+v", name, i, item)
+			}
+		}
+	}
+}
+
+func TestStoredSeriesDoesNotInventAnOpener(t *testing.T) {
+	t.Parallel()
+	for name, titles := range map[string][]platform.Video{
+		"ambiguous": {
+			{ID: "intro", Title: "Intro • Future Redeemed"},
+			{ID: "other", Title: "Other • Future Redeemed"},
+			{ID: "two", Title: "Future Redeemed #2"},
+			{ID: "three", Title: "Xenoblade Future Redeemed #3"},
+		},
+		"late": {
+			{ID: "intro", Title: "Intro • Future Redeemed", Published: "2026-03-05"},
+			{ID: "two", Title: "Future Redeemed #2", Published: "2026-03-02"},
+			{ID: "three", Title: "Xenoblade Future Redeemed #3", Published: "2026-03-03"},
+		},
+		"unrelated": {
+			{ID: "intro", Title: "Intro • Other Game"},
+			{ID: "two", Title: "Future Redeemed #2"},
+			{ID: "three", Title: "Xenoblade Future Redeemed #3"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			videos, channelID := f.seed(t, "UCseries", titles...)
+			entry := Series{Summary: Summary{Title: "Xenoblade Future Redeemed"}}
+			for _, video := range videos {
+				entry.Items = append(entry.Items, Item{Video: video})
+			}
+			entries := []Series{entry}
+			if err := f.store.Save(channelID, true, entries); err != nil {
+				t.Fatal(err)
+			}
+			channel, err := f.app.FindRecordById("channels", channelID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			detail, _, err := f.store.Get(entries[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			summaries, err := f.store.ChannelSummariesData(channel)
+			if err != nil || len(summaries) != 1 {
+				t.Fatalf("summaries=%+v err=%v", summaries, err)
+			}
+			for source, got := range map[string]Series{"Get": detail, "ChannelSummariesData": summaries[0]} {
+				for _, item := range got.Items {
+					if (item.Video.ID == "intro" || item.Video.ID == "other") && item.Episode != nil {
+						t.Errorf("%s assigned opener: %+v", source, item)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestStoredJoinedSeriesRestoresOpenerAfterThumbnailNumbers(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	videos, channelID := f.seed(t, "UCseries",
+		platform.Video{ID: "intro", Title: "Intro • Future Redeemed", Published: "2026-03-01"},
+		platform.Video{ID: "two", Title: "Future Redeemed #2", Published: "2026-03-02"},
+		platform.Video{ID: "three", Title: "Future Redeemed #3", Published: "2026-03-03"},
+		platform.Video{ID: "four", Title: "Fourth | Xenoblade Future Redeemed", Published: "2026-03-04"},
+	)
+	episodes := map[string]int{"youtube:four": 4}
+	inferred := f.parser.Infer(videos, episodes)
+	if len(inferred) != 1 || len(inferred[0].Items) != 4 {
+		t.Fatalf("inferred=%+v", inferred)
+	}
+	if err := f.store.Save(channelID, true, inferred); err != nil {
+		t.Fatal(err)
+	}
+	stored, channel, err := f.store.Get(inferred[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byChannel, err := f.store.ForChannels([]string{channelID})
+	if err != nil || len(byChannel[channelID]) != 1 {
+		t.Fatalf("ForChannels=%+v err=%v", byChannel, err)
+	}
+	summaries, err := f.store.ChannelSummariesData(channel)
+	if err != nil || len(summaries) != 1 {
+		t.Fatalf("ChannelSummariesData=%+v err=%v", summaries, err)
+	}
+	for name, entry := range map[string]Series{"Get": stored, "ForChannels": byChannel[channelID][0], "ChannelSummariesData": summaries[0]} {
+		list := []Series{entry}
+		f.parser.WithEpisodes(list, episodes)
+		if !reflect.DeepEqual(ids(list[0]), []string{"intro", "two", "three", "four"}) {
+			t.Errorf("%s: series=%+v", name, list)
+			continue
+		}
+		for i, item := range list[0].Items {
+			if item.Episode == nil || *item.Episode != float64(i+1) {
+				t.Errorf("%s item %d = %+v", name, i, item)
+			}
+		}
+	}
+}
+
 func TestSaveWritesARecordOnlyWhenItsVideosChange(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -108,8 +108,8 @@ func (p *Parser) Infer(videos []platform.Video, episodes map[string]int) []Serie
 		if len(group.Items) < 2 {
 			continue
 		}
-		attachOpener(group, openers[group.ID])
 		fillEpisodes(group, episodes)
+		attachOpener(group, openers[group.ID])
 		order(group)
 		summarize(group)
 		list = append(list, *group)
@@ -128,6 +128,7 @@ func (p *Parser) WithEpisodes(list []Series, episodes map[string]int) {
 			continue
 		}
 		fillEpisodes(&list[i], episodes)
+		p.restoreOpener(&list[i], episodes)
 		order(&list[i])
 		summarize(&list[i])
 	}
@@ -139,6 +140,9 @@ func (p *Parser) WithEpisodes(list []Series, episodes map[string]int) {
 // tells which side is the series): it only joins one that other videos, numbered, already establish.
 func (p *Parser) openerLabel(title string) string {
 	title = strings.TrimSpace(title)
+	if rest, _, _ := p.Number(title); rest != title {
+		return ""
+	}
 	for _, group := range endGroups(title) {
 		if label := trimName(group.content); titleSeparator.MatchString(group.content) && p.validName(label) {
 			return label
