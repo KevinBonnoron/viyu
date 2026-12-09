@@ -29,8 +29,8 @@ var profileOwned = []string{"subscriptions", "collections", "creators", "watch_h
 // It runs inside syncSnapshot, after the snapshot is imported with its `user` relations still optional and
 // the `profile` ones and the indexes on them still in place (the unique indexes on `user` come with the final
 // import, once the rows are merged), and before the fields the snapshot no longer defines are dropped (it
-// still reads the `profile` relations). It only writes `user`, never `profile`, and deletes the rows a merge
-// makes redundant.
+// still reads watch_history.video_duration and the `profile` relations). It only writes `user`, never
+// `profile`, and deletes the rows a merge makes redundant.
 //
 // internal/subscriptions cannot be imported here (import cycle through the catalog), so pruneCreators
 // mirrors subscriptions.PruneCreators.

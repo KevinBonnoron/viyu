@@ -710,11 +710,6 @@
           "type": "number"
         },
         {
-          "id": "number5248971330",
-          "name": "video_duration",
-          "type": "number"
-        },
-        {
           "id": "number1177347317",
           "min": 0,
           "name": "position",

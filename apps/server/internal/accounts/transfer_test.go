@@ -157,7 +157,7 @@ func TestExportImportMergesIntoAnotherAccount(t *testing.T) {
 		t.Fatalf("imported reaction: %v", err)
 	}
 	entry, err := e.app.FindFirstRecordByFilter("watch_history", "user = {:user}", dbx.Params{"user": target.Id})
-	if err != nil || entry.GetFloat("position") != 250 || entry.GetFloat("video_duration") != 2820 {
+	if err != nil || entry.GetFloat("position") != 250 {
 		t.Fatalf("imported progress: %v %v", entry, err)
 	}
 	settings := e.settingsOf(t, target.Id)

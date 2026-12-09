@@ -71,6 +71,7 @@ func legacyApp(t *testing.T) core.App {
 	if err := app.Save(subscriptions); err != nil {
 		t.Fatal(err)
 	}
+	addFields(t, app, "watch_history", &core.NumberField{Name: "video_duration"})
 
 	channels := collection(t, app, "channels")
 	catalogs := core.NewBaseCollection("channel_catalogs", "pbc_2591226406")
@@ -117,6 +118,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	user := saveRecord(t, app, "users", map[string]any{"email": "reshape@example.test", "role": "user"})
 	bystander := saveRecord(t, app, "users", map[string]any{"email": "bystander@example.test", "role": "user"})
 	first := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "First", "position": 0, "notifications_seen_at": "2026-02-01 00:00:00.000Z"})
+	second := saveRecord(t, app, "profiles", map[string]any{"user": user.Id, "name": "Second", "position": 1})
 	other := saveRecord(t, app, "profiles", map[string]any{"user": bystander.Id, "name": "Other", "position": 0})
 	accentRow := saveRecord(t, app, "settings", map[string]any{"user": user.Id, "accent": "rose"})
 
@@ -132,10 +134,17 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	fetched := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "fetched", "channel": listed.Id, "expires_at": "2026-03-02 10:00:00.000Z", "creators": []string{"Ann", "Bob"}, "metadata": map[string]any{"original_title_verified": true}})
 	neverFetched := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "neverfetched", "expires_at": "1970-01-01 00:00:00.000Z"})
 	stream := saveRecord(t, app, "videos", map[string]any{"platform": "twitch", "platform_id": "stream", "live": true})
+	withDuration := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "withduration", "duration": 90})
+	missingDuration := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "missingduration"})
+	unwatched := saveRecord(t, app, "videos", map[string]any{"platform": "youtube", "platform_id": "unwatched"})
 
 	mirrored := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Mirrored", "curated": true, "videos": []string{fetched.Id}})
 	inferred := saveRecord(t, app, "series", map[string]any{"channel": listed.Id, "name": "Inferred", "videos": []string{fetched.Id}})
-	history := saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": fetched.Id, "series": mirrored.Id, "watched_at": "2026-03-03 00:00:00.000Z"})
+	history := saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": fetched.Id, "series": mirrored.Id, "watched_at": "2026-03-03 00:00:00.000Z", "video_duration": 600})
+	saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": withDuration.Id, "watched_at": "2026-03-03 00:00:00.000Z", "video_duration": 120})
+	saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": missingDuration.Id, "watched_at": "2026-03-03 00:00:00.000Z", "video_duration": 300})
+	saveRecord(t, app, "watch_history", map[string]any{"profile": second.Id, "video": missingDuration.Id, "watched_at": "2026-03-03 00:00:00.000Z", "video_duration": 450})
+	saveRecord(t, app, "watch_history", map[string]any{"profile": first.Id, "video": unwatched.Id, "watched_at": "2026-03-03 00:00:00.000Z", "video_duration": 0})
 
 	// Subscriptions: one with no marker (seen_at = created), one whose channel marker is later than the
 	// profile's, one whose profile marker is the latest, and one whose markers are older than its creation.
@@ -181,6 +190,11 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 	if got := video(stream).GetString("metadata"); !strings.Contains(got, `"live":true`) {
 		t.Fatalf("the stream flag was lost: %s", got)
 	}
+	for id, want := range map[string]float64{withDuration.Id: 90, missingDuration.Id: 450, unwatched.Id: 0} {
+		if got := reload(t, app, "videos", id).GetFloat("duration"); got != want {
+			t.Fatalf("duration of %s = %v, want %v", id, got, want)
+		}
+	}
 
 	if _, err := app.FindRecordById("series", mirrored.Id); err == nil {
 		t.Fatal("the series a playlist mirrored must be deleted")
@@ -223,6 +237,7 @@ func TestMigrationReshapesTheDataOfRenamedMergedAndDroppedFields(t *testing.T) {
 		"videos":        {"creators", "expires_at", "live", "owners"},
 		"series":        {"curated"},
 		"subscriptions": {"synced"},
+		"watch_history": {"video_duration"},
 	} {
 		for _, field := range fields {
 			if storedField(app, collection, field) {
