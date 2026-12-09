@@ -28,6 +28,7 @@ import { useSponsorSkip } from '@/features/video/hooks/use-skip-notice';
 import { useSourceWatch } from '@/features/video/hooks/use-source-watch';
 import { useSponsorSegments } from '@/features/video/hooks/use-sponsor-segments';
 import { streamRestartPosition } from '@/features/video/utils/hls-recovery';
+import { audioPreservingRef } from '@/features/video/utils/video-audio';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelProfile } from '@/hooks/useChannelProfile';
@@ -131,6 +132,7 @@ function VideoPlayer({
   const sourceInfo = sources.find((item) => item.platform === source);
   const canMarkWatched = !!(source && sourceInfo?.enabled && sourceInfo.capabilities.includes('history-write'));
   const videoRef = useRef<HTMLVideoElement>(null);
+  const attachVideo = useMemo(() => audioPreservingRef(videoRef), []);
   const frameRef = useRef<HTMLElement>(null);
   const informationRef = useRef<HTMLDivElement>(null);
   const pageRef = useRef<HTMLDivElement>(null);
@@ -523,7 +525,7 @@ function VideoPlayer({
             {/* biome-ignore lint/a11y/useMediaCaption: HLS text tracks are provided dynamically by hls.js */}
             <video
               key={streamVersion}
-              ref={videoRef}
+              ref={attachVideo}
               tabIndex={playerError || showEndScreen ? -1 : 0}
               aria-label={t('player.controls.player')}
               playsInline
