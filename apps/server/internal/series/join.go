@@ -54,6 +54,21 @@ func joinNames(groups map[string]*Series, openers map[string][]Item, episodes ma
 	}
 }
 
+// CouldJoinName applies the name relation of joinNames before OCR reveals whether the numbering can join.
+func CouldJoinName(name string, numbered []string) bool {
+	words := strings.Fields(normalizedName(name))
+	for _, other := range numbered {
+		otherWords := strings.Fields(normalizedName(other))
+		if len(words) == len(otherWords) {
+			continue
+		}
+		if subsequence(words, otherWords) || subsequence(otherWords, words) {
+			return true
+		}
+	}
+	return false
+}
+
 func joinable(short, long *Series, words map[*Series][]string, episodes map[string]int) bool {
 	if len(words[short]) >= len(words[long]) || !subsequence(words[short], words[long]) {
 		return false

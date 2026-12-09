@@ -14,6 +14,53 @@ import (
 // results are the cache: they are not stored, and a result that leaves the queue is read again if a series
 // still needs it.
 
+// cachedEpisodes supplies finished readings of the current thumbnails before inference joins and filters groups.
+func (a *Analysis) cachedEpisodes(channelID string, videos []platform.Video) map[string]int {
+	if !a.ocrReady() {
+		return nil
+	}
+	episodes := map[string]int{}
+	for _, v := range videos {
+		entry, ok := a.ocr.Get(workKey{channel: channelID, platform: v.Platform, video: v.ID})
+		if ok && entry.Status == Complete && entry.Out > 0 && slices.Equal(entry.In.ThumbnailURLs(), v.ThumbnailURLs()) {
+			episodes[v.Platform+":"+v.ID] = entry.Out
+		}
+	}
+	return episodes
+}
+
+// A title whose number is missing may be the only member of a variant name. Infer drops that singleton
+// before ordinary thumbnail selection, so queue only unnumbered labels that could join a numbered one.
+func (a *Analysis) queueJoinCandidates(channelID string, videos []platform.Video) {
+	if !a.ocrReady() {
+		return
+	}
+	var numbered []string
+	for _, v := range videos {
+		if parsed, ok := a.parser.Parse(series.TitleOf(v)); ok && parsed.Episode != nil {
+			numbered = append(numbered, parsed.Name)
+		}
+	}
+	for _, v := range videos {
+		title := series.TitleOf(v)
+		parsed, ok := a.parser.Parse(title)
+		if ok && parsed.Episode != nil {
+			continue
+		}
+		name := parsed.Name
+		if name == "" {
+			name = a.parser.UnnumberedLabel(title)
+		}
+		if name == "" || !series.CouldJoinName(name, numbered) {
+			continue
+		}
+		_, queued := a.submitReading(channelID, v)
+		if !queued {
+			a.deferred.add(channelID)
+		}
+	}
+}
+
 // applyThumbnails queues the reading of the unnumbered videos of the series and gives the ones already read
 // their number.
 func (a *Analysis) applyThumbnails(channelID string, list []series.Series) {
