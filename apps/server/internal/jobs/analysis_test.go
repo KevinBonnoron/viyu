@@ -287,6 +287,45 @@ func TestDeferredChannelsAreWokenOnceAQueueDrains(t *testing.T) {
 	}
 }
 
+func TestJoinCandidateReadingsSurviveCacheEvictionWithoutRepeating(t *testing.T) {
+	t.Parallel()
+	reader := &fakeReader{}
+	w := newAnalysisWorld(t, reader, AnalysisOptions{OCRConcurrency: 1, OCRCacheLimit: 1})
+	w.analysis.OCRSettingChanged(true)
+	const channelID = "channel"
+	videos := []platform.Video{
+		{ID: "two", Platform: alpha, Title: "Future Redeemed #2"},
+		{ID: "three", Platform: alpha, Title: "Future Redeemed #3"},
+		{ID: "four", Platform: alpha, Title: "Fourth | Xenoblade Future Redeemed", Thumbnail: "https://example.test/4.jpg"},
+		{ID: "five", Platform: alpha, Title: "Fifth | Xenoblade Future Redeemed", Thumbnail: "https://example.test/5.jpg"},
+	}
+	w.analysis.queueJoinCandidates(channelID, videos)
+	key := workKey{channel: channelID, platform: alpha, video: "five"}
+	if entry, err := w.analysis.ocr.Wait(context.Background(), key); err != nil || entry.Status != Complete {
+		t.Fatalf("OCR did not finish: %+v %v", entry, err)
+	}
+	if got := reader.calls.Load(); got != 2 {
+		t.Fatalf("readings=%d, want 2", got)
+	}
+
+	w.analysis.queueJoinCandidates(channelID, videos)
+	if got := w.analysis.ocr.Unfinished(); got != 0 {
+		t.Fatalf("unchanged zero readings were queued again after eviction: %d", got)
+	}
+	if got := reader.calls.Load(); got != 2 {
+		t.Fatalf("unchanged thumbnails were read again: %d", got)
+	}
+
+	videos[3].Thumbnail = "https://example.test/new-5.jpg"
+	w.analysis.queueJoinCandidates(channelID, videos)
+	if entry, err := w.analysis.ocr.Wait(context.Background(), key); err != nil || entry.Status != Complete {
+		t.Fatalf("changed thumbnail was not read: %+v %v", entry, err)
+	}
+	if got := reader.calls.Load(); got != 3 {
+		t.Fatalf("readings after a thumbnail change=%d, want 3", got)
+	}
+}
+
 func TestOCRSwitchAndAvailability(t *testing.T) {
 	t.Parallel()
 	titles := []string{"Outer Wilds #1", "Outer Wilds #2", "Alone | Outer Wilds"}

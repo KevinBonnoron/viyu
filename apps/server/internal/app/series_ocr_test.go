@@ -65,6 +65,25 @@ func TestSeriesJoinsAnUnnumberedVariantAfterReadingItsThumbnail(t *testing.T) {
 	}
 }
 
+func TestSeriesDoesNotReadOpenerOnlyTitlesForJoining(t *testing.T) {
+	t.Parallel()
+	reader := &serReader{}
+	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t), func(o *Options) { o.OCR = reader })
+	owner := testUser(t, app, "series-ocr-opener@example.test")
+	token := tokenOf(t, owner)
+	profile := profileOf(t, app, owner)
+	channel, _ := serSeedCatalog(t, app, serChannel("ocr-opener"),
+		"Future Redeemed #2", "Future Redeemed #3", "Fourth • Xenoblade Future Redeemed",
+	)
+	serSubscribe(t, app, profile, channel)
+	serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Future Redeemed" && a.Series[0].VideoCount == 2
+	})
+	if reads := reader.reads.Load(); reads != 0 {
+		t.Fatalf("opener-only thumbnail readings=%d, want 0", reads)
+	}
+}
+
 func TestSeriesDoesNotReadAnUnnumberedVariantWhenOCRIsDisabled(t *testing.T) {
 	t.Parallel()
 	reader := &serReader{}

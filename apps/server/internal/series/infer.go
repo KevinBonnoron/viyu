@@ -138,10 +138,6 @@ func (p *Parser) WithEpisodes(list []Series, episodes map[string]int) {
 // ("Episode title • Series"), or by a closing group that holds such a dash ("Episode title (Game - BONUS)"),
 // with no episode marker; "" when the title has neither. Such a title names no series by itself (nothing
 // tells which side is the series): it only joins one that other videos, numbered, already establish.
-// UnnumberedLabel reads a series label from an otherwise unnumbered title. It is used to target thumbnail
-// recognition at titles that could join a numbered series once a number is known.
-func (p *Parser) UnnumberedLabel(title string) string { return p.openerLabel(title) }
-
 func (p *Parser) openerLabel(title string) string {
 	title = strings.TrimSpace(title)
 	if rest, _, _ := p.Number(title); rest != title {
