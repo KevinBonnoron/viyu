@@ -73,6 +73,8 @@ func (s *Server) channel(e *core.RequestEvent) error {
 	ctx, done := s.requestContext(e)
 	defer done()
 	if conn.Connected() {
+		observation := s.Store.ObserveListing()
+		defer observation.Done()
 		info, videos, err := p.ChannelListing(ctx, nativeID, connectedListingSize, session.CookieFile)
 		if err != nil {
 			return err
@@ -81,7 +83,7 @@ func (s *Server) channel(e *core.RequestEvent) error {
 		for i := range videos {
 			videos[i].Source = conn.Source
 		}
-		if err := s.Store.StoreVideos(videos, e.Auth.Id); err != nil {
+		if err := s.Store.StoreListing(videos, e.Auth.Id, observation); err != nil {
 			logging.Of(s.App).Warn("Failed to cache connected channel videos", "id", nativeID, "platform", platformID, "error", err)
 		}
 		if err := s.Store.StoreChannelListing(&info, e.Auth.Id); err != nil {

@@ -15,6 +15,16 @@ import (
 // err says why (one error per failed result). A channel card that names no avatar gets the one the stored
 // channel has; an unknown channel is registered, which asks for its profile to be filled in.
 func (s *Store) StoreResults(results []platform.Result, ownerID string) (kept []platform.Result, dropped int, err error) {
+	return s.storeResults(results, ownerID, nil)
+}
+
+// StoreListingResults stores search results observed through ObserveListing, with the same live freshness
+// guard as StoreListing.
+func (s *Store) StoreListingResults(results []platform.Result, ownerID string, observation ListingObservation) (kept []platform.Result, dropped int, err error) {
+	return s.storeResults(results, ownerID, &observation)
+}
+
+func (s *Store) storeResults(results []platform.Result, ownerID string, observation *ListingObservation) (kept []platform.Result, dropped int, err error) {
 	var searched []*platform.Video
 	var cards []*platform.ChannelCard
 	for _, result := range results {
@@ -25,7 +35,7 @@ func (s *Store) StoreResults(results []platform.Result, ownerID string) (kept []
 			cards = append(cards, result.Channel)
 		}
 	}
-	errs := []error{s.storeVideos(searched, ownerID), s.storeCards(cards, ownerID)}
+	errs := []error{s.storeVideos(searched, ownerID, observation), s.storeCards(cards, ownerID)}
 	kept = make([]platform.Result, 0, len(results))
 	for _, result := range results {
 		if storedResult(result) {

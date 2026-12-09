@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 
+	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/logging"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
@@ -36,7 +37,8 @@ func (c *Catalogs) syncPublic(ctx context.Context, key CatalogKey) error {
 	if err := c.setStatus(key, Running); err != nil {
 		return err
 	}
-	info, initial, err := c.list(ctx, p, key, "")
+	info, initial, observation, err := c.list(ctx, p, key, "")
+	defer observation.Done()
 	if err != nil {
 		return err
 	}
@@ -48,7 +50,7 @@ func (c *Catalogs) syncPublic(ctx context.Context, key CatalogKey) error {
 	cr := crawl{
 		platform: p, channel: info, size: c.opts.BatchSize,
 		flush: func(batch []platform.Video) error {
-			if err := c.writeBatch(catalogID, generation, batch); err != nil {
+			if err := c.writeBatch(catalogID, generation, batch, observation); err != nil {
 				return err
 			}
 			if now := c.opts.Now(); now.Sub(last) >= c.opts.ProgressInterval {
@@ -84,16 +86,17 @@ func (c *Catalogs) platformOf(key CatalogKey) (platform.Platform, error) {
 
 // list asks for the first page of a channel: the channel and its latest videos, completed with what the
 // platform's cheap feeds know.
-func (c *Catalogs) list(ctx context.Context, p platform.Platform, key CatalogKey, cookieFile string) (platform.Channel, []platform.Video, error) {
+func (c *Catalogs) list(ctx context.Context, p platform.Platform, key CatalogKey, cookieFile string) (platform.Channel, []platform.Video, catalog.ListingObservation, error) {
+	observation := c.store.ObserveListing()
 	info, initial, err := p.ChannelListing(ctx, key.ChannelID, c.opts.ListingSize, cookieFile)
 	if err != nil {
-		return platform.Channel{}, nil, err
+		return platform.Channel{}, nil, observation, err
 	}
 	if info.Platform == "" {
 		info.Platform = p.ID()
 	}
 	p.EnrichListing(ctx, info.ID, initial)
-	return info, initial, nil
+	return info, initial, observation, nil
 }
 
 // crawl streams the whole catalog of a channel to flush, in batches.

@@ -3,6 +3,8 @@ package catalog
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -14,7 +16,7 @@ import (
 // empty for a public fetch and the account's id for a connected one: see applyOwners. On failure v keeps
 // an empty RecordID (see the package comment).
 func (s *Store) StoreVideo(v *platform.Video, ownerID string) error {
-	return s.storeVideos([]*platform.Video{v}, ownerID)
+	return s.storeVideos([]*platform.Video{v}, ownerID, nil)
 }
 
 // StoreVideos stores a batch of videos and their channels in place: each gets its RecordID and
@@ -25,14 +27,24 @@ func (s *Store) StoreVideos(videos []platform.Video, ownerID string) error {
 	for i := range videos {
 		pointers[i] = &videos[i]
 	}
-	return s.storeVideos(pointers, ownerID)
+	return s.storeVideos(pointers, ownerID, nil)
 }
 
-func (s *Store) storeVideos(videos []*platform.Video, ownerID string) error {
+// StoreListing stores a remote listing observed through ObserveListing. If EndLive started while the
+// listing was remote, the listing keeps the record's current live value instead of restoring its older one.
+func (s *Store) StoreListing(videos []platform.Video, ownerID string, observation ListingObservation) error {
+	pointers := make([]*platform.Video, len(videos))
+	for i := range videos {
+		pointers[i] = &videos[i]
+	}
+	return s.storeVideos(pointers, ownerID, &observation)
+}
+
+func (s *Store) storeVideos(videos []*platform.Video, ownerID string, observation *ListingObservation) error {
 	var errs []error
 	var w wanted
 	for _, chunk := range chunks(videos) {
-		chunkWanted, err := s.storeChunk(chunk, ownerID)
+		chunkWanted, err := s.storeChunk(chunk, ownerID, observation)
 		w.merge(chunkWanted)
 		if err != nil {
 			errs = append(errs, err)
@@ -50,14 +62,14 @@ type stored struct {
 
 // storeChunk stores at most batchSize videos in one transaction. The record ids are handed to the videos
 // only once the transaction committed.
-func (s *Store) storeChunk(chunk []*platform.Video, ownerID string) (wanted, error) {
+func (s *Store) storeChunk(chunk []*platform.Video, ownerID string, observation *ListingObservation) (wanted, error) {
 	results := make([]stored, len(chunk))
 	var w wanted
 	err := s.write(func(tx *Store) error {
 		channelOf := map[string]storedChannel{}
 		for i, v := range chunk {
 			var itemWanted wanted
-			results[i], itemWanted = tx.storeVideo(v, channelOf, ownerID)
+			results[i], itemWanted = tx.storeVideo(v, channelOf, ownerID, observation)
 			w.merge(itemWanted)
 		}
 		return nil
@@ -89,7 +101,7 @@ type storedChannel struct {
 // storeVideo stores one video and, the first time the batch names it, its owner channel. A video whose
 // channel could not be stored fails with it: storing it detached would leave a video that names a channel
 // it has no record of.
-func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel, ownerID string) (stored, wanted) {
+func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel, ownerID string, observation *ListingObservation) (stored, wanted) {
 	var w wanted
 	channelID := ""
 	if v.ChannelID != "" {
@@ -111,7 +123,7 @@ func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel
 	}
 	// Listings that name no owner (a flat search result) are stored without a channel: the video stays
 	// addressable by record id, and a later listing fills the owner in.
-	r, written, err := s.upsertVideo(v, channelID, ownerID)
+	r, written, err := s.upsertVideo(v, channelID, ownerID, observation)
 	if err != nil {
 		return stored{err: err}, w
 	}
@@ -119,8 +131,40 @@ func (s *Store) storeVideo(v *platform.Video, channelOf map[string]storedChannel
 	return stored{recordID: r.Id, channelRecordID: r.GetString("channel")}, w
 }
 
-func (s *Store) upsertVideo(v *platform.Video, channelID, ownerID string) (*core.Record, bool, error) {
+// invalidates reports whether an EndLive that started after this observation targets the video. The
+// resolved channel relation covers listings that omit their owner, including when an alias differs.
+func (o ListingObservation) invalidates(v *platform.Video, r *core.Record, channelID string) bool {
+	if o.state == nil {
+		return false
+	}
+	live := o.state.live
+	live.mu.Lock()
+	defer live.mu.Unlock()
+	listedChannel := strings.ToLower(strings.TrimPrefix(v.ChannelID, "@"))
+	for _, invalidation := range live.invalidations {
+		if invalidation.id <= o.state.id || invalidation.platform != v.Platform {
+			continue
+		}
+		if invalidation.channelID != "" && (invalidation.channelID == channelID || invalidation.channelID == v.ChannelRecordID || invalidation.channelID == r.GetString("channel")) {
+			return true
+		}
+		if listedChannel != "" && slices.Contains(invalidation.channelIDs, listedChannel) {
+			return true
+		}
+		if slices.Contains(invalidation.videoIDs, v.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Store) upsertVideo(v *platform.Video, channelID, ownerID string, observation *ListingObservation) (*core.Record, bool, error) {
 	return s.upsert(videos, v.Platform, v.ID, func(r *core.Record) error {
+		if observation != nil && observation.invalidates(v, r, channelID) {
+			// The remote answer predates an EndLive for this video or channel. Keep the value read inside
+			// this transaction: a newer direct live lookup or listing may already have replaced it again.
+			v.Live = r.GetBool("live")
+		}
 		if len(v.Thumbnails) == 0 && v.Thumbnail != "" {
 			v.Thumbnails = []string{v.Thumbnail}
 		}

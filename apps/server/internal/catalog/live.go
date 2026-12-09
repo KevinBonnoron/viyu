@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -30,10 +32,50 @@ var stubReferences = []struct{ collection, filter string }{
 // deleting a video cascades to all of those. It then stays flagged, which clients ignore because they
 // only show a flagged video while the live lookup confirms it.
 func (s *Store) EndLive(platformID string, end platform.LiveEnd) error {
-	return s.write(func(tx *Store) error { return tx.endLive(platformID, end) })
+	invalidation := liveInvalidation{platform: platformID}
+	if end.StubVideoID != "" {
+		invalidation.videoIDs = append(invalidation.videoIDs, end.StubVideoID)
+	}
+	for _, id := range end.ChannelIDs {
+		normalized := strings.ToLower(strings.TrimPrefix(id, "@"))
+		if normalized != "" {
+			invalidation.channelIDs = append(invalidation.channelIDs, normalized)
+		}
+		// Resolve the relation before publishing the in-flight invalidation: listings that omit their
+		// channel can then be matched immediately after the clearing transaction commits.
+		if invalidation.channelID == "" {
+			if channel, err := s.find(channels, id, platformID); err == nil {
+				invalidation.channelID = channel.Id
+			}
+		}
+	}
+	id := s.live.startInvalidation(invalidation)
+	bound := s.app.TxInfo() != nil
+	var finishOnce sync.Once
+	finish := func(success bool) {
+		finishOnce.Do(func() { s.live.finishInvalidation(id, invalidation, success) })
+	}
+	err := s.write(func(tx *Store) error {
+		if err := tx.endLive(platformID, end, &invalidation); err != nil {
+			return err
+		}
+		if info := tx.app.TxInfo(); info != nil {
+			info.OnComplete(func(txErr error) error {
+				finish(txErr == nil)
+				return nil
+			})
+		}
+		return nil
+	})
+	if err != nil || !bound {
+		// A direct write has completed by now. A bound write, however, belongs to its caller's outer
+		// transaction: only its completion callback may publish or withdraw the invalidation.
+		finish(err == nil)
+	}
+	return err
 }
 
-func (s *Store) endLive(platformID string, end platform.LiveEnd) error {
+func (s *Store) endLive(platformID string, end platform.LiveEnd, invalidation *liveInvalidation) error {
 	var errs []error
 	stubRecordID := ""
 	if end.StubVideoID != "" {
@@ -65,6 +107,7 @@ func (s *Store) endLive(platformID string, end platform.LiveEnd) error {
 	if channel == nil {
 		return errors.Join(errs...)
 	}
+	invalidation.channelID = channel.Id
 	records, err := s.app.FindRecordsByFilter(videos, "channel = {:channel} && live = true", "", 0, 0, dbx.Params{"channel": channel.Id})
 	if err != nil {
 		return errors.Join(append(errs, err)...)
@@ -77,6 +120,8 @@ func (s *Store) endLive(platformID string, end platform.LiveEnd) error {
 		ExpireMetadata(record)
 		if err := s.app.Save(record); err != nil {
 			errs = append(errs, fmt.Errorf("clear the live flag of video %s: %w", record.Id, err))
+		} else {
+			invalidation.videoIDs = append(invalidation.videoIDs, record.GetString("platform_id"))
 		}
 	}
 	return errors.Join(errs...)

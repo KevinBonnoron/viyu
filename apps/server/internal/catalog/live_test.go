@@ -95,6 +95,97 @@ func TestFinishedStubStreamIsDeletedUnlessSomethingReferencesIt(t *testing.T) {
 	}
 }
 
+func TestFailedEndLiveDoesNotInvalidateAnOlderListing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		end  func(*Store, core.App) error
+	}{
+		{name: "direct write failure", end: func(s *Store, app core.App) error {
+			forced := errors.New("forced live update failure")
+			fail := true
+			app.OnRecordUpdateExecute("videos").BindFunc(func(e *core.RecordEvent) error {
+				if fail && e.Record.GetString("platform_id") == "endedstream1" {
+					return forced
+				}
+				return e.Next()
+			})
+			err := s.EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"@quiet"}})
+			fail = false
+			return err
+		}},
+		{name: "outer transaction rollback", end: func(s *Store, app core.App) error {
+			rollback := errors.New("forced outer rollback")
+			return app.RunInTransaction(func(tx core.App) error {
+				if err := s.In(tx).EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"@quiet"}}); err != nil {
+					return err
+				}
+				return rollback
+			})
+		}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, app, _ := newStore(t)
+			liveVideo(t, s, alpha, "@quiet", "endedstream1")
+			observation := s.ObserveListing()
+			defer observation.Done()
+			if err := test.end(s, app); err == nil {
+				t.Fatal("the fixture did not fail EndLive")
+			}
+			if !mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+				t.Fatal("the failed EndLive changed the stored live flag")
+			}
+
+			// This listing started before the failed EndLive. Without a leaked invalidation its ordinary
+			// (not live) observation remains valid because no newer clearance committed.
+			if err := s.StoreListing([]platform.Video{{ID: "endedstream1", Platform: alpha, Title: "Replay", Live: false}}, "", observation); err != nil {
+				t.Fatal(err)
+			}
+			if mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+				t.Fatal("the failed EndLive left an invalidation behind")
+			}
+		})
+	}
+}
+
+func TestAnOlderListingIsInvalidatedOnlyForTheReconciledChannel(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	liveVideo(t, s, alpha, "@quiet", "endedstream1")
+	observation := s.ObserveListing()
+	defer observation.Done()
+	if err := s.EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"quiet", "@quiet"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := []platform.Video{
+		// The cached channel relation must invalidate this listing even though its owner is omitted.
+		{ID: "endedstream1", Platform: alpha, Title: "Replay", Live: true},
+		// An EndLive for another channel must not suppress a new live record.
+		{ID: "independent-new", Platform: alpha, Title: "Independent", Live: true, ChannelID: "@onair", ChannelName: "On air"},
+	}
+	if err := s.StoreListing(listed, "", observation); err != nil {
+		t.Fatal(err)
+	}
+	observation.Done()
+	if mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+		t.Fatal("the older listing restored the reconciled stream")
+	}
+	if !mustFindVideo(t, s, alpha, "independent-new").GetBool("live") {
+		t.Fatal("the reconciled channel invalidated an independent new live record")
+	}
+
+	newer := s.ObserveListing()
+	defer newer.Done()
+	if err := s.StoreListing([]platform.Video{{ID: "endedstream1", Platform: alpha, Title: "Live again", Live: true}}, "", newer); err != nil {
+		t.Fatal(err)
+	}
+	if !mustFindVideo(t, s, alpha, "endedstream1").GetBool("live") {
+		t.Fatal("a listing started after EndLive did not store its newer live observation")
+	}
+}
+
 func TestEndingALiveStreamAlsoClearsTheOtherStreamVideosOfTheChannel(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newStore(t)

@@ -48,6 +48,8 @@ func (s *Service) Enabled(active map[string]bool) []platform.Platform {
 // One searches a single platform as session says: the zero Session is a public search, a connected one is
 // private to its account and its results are owned by it. It returns the results that were stored.
 func (s *Service) One(ctx context.Context, p platform.Platform, session platform.Session, query string, page int) (platform.SearchPage, error) {
+	observation := s.store.ObserveListing()
+	defer observation.Done()
 	result, err := p.Search(ctx, session, query, page)
 	if err != nil {
 		return platform.SearchPage{}, apierr.From(err)
@@ -55,7 +57,7 @@ func (s *Service) One(ctx context.Context, p platform.Platform, session platform
 	if page <= 1 {
 		result.Results = withMatchingChannels(result.Results, query)
 	}
-	result.Results = s.keep(result.Results, session.UserID)
+	result.Results = s.keep(result.Results, session.UserID, observation)
 	result.Page = page
 	return result, nil
 }
@@ -70,6 +72,8 @@ func (s *Service) All(ctx context.Context, platforms []platform.Platform, query 
 	}
 	pages := make([]platform.SearchPage, len(platforms))
 	failures := make([]error, len(platforms))
+	observation := s.store.ObserveListing()
+	defer observation.Done()
 	var wg sync.WaitGroup
 	for i, p := range platforms {
 		wg.Add(1)
@@ -114,14 +118,14 @@ func (s *Service) All(ctx context.Context, platforms []platform.Platform, query 
 	if page <= 1 {
 		interleaved = withMatchingChannels(interleaved, query)
 	}
-	merged.Results = s.keep(interleaved, "")
+	merged.Results = s.keep(interleaved, "", observation)
 	return merged, nil
 }
 
 // keep stores the results and returns the ones that were stored, in order: a result that could not be
 // stored is dropped, never returned with its native id.
-func (s *Service) keep(results []platform.Result, ownerID string) []platform.Result {
-	kept, dropped, err := s.store.StoreResults(results, ownerID)
+func (s *Service) keep(results []platform.Result, ownerID string, observation catalog.ListingObservation) []platform.Result {
+	kept, dropped, err := s.store.StoreListingResults(results, ownerID, observation)
 	if dropped > 0 || err != nil {
 		s.log.Warn("Dropped search results that could not be stored", "dropped", dropped, "error", err)
 	}

@@ -153,7 +153,8 @@ func (c *Catalogs) syncConnected(ctx context.Context, key CatalogKey) error {
 		return err
 	}
 	defer stop()
-	info, initial, err := c.list(ctx, p, key, cookieFile)
+	info, initial, observation, err := c.list(ctx, p, key, cookieFile)
+	defer observation.Done()
 	if err != nil {
 		return err
 	}
@@ -168,7 +169,7 @@ func (c *Catalogs) syncConnected(ctx context.Context, key CatalogKey) error {
 	c.mu.Unlock()
 	listed := map[string]struct{}{}
 	cr := crawl{platform: p, channel: info, cookieFile: cookieFile, size: c.opts.BatchSize, flush: func(batch []platform.Video) error {
-		return c.keep(state, key, batch, listed)
+		return c.keep(state, key, batch, listed, observation)
 	}}
 	if err := cr.run(ctx, initial); err != nil {
 		return err
@@ -181,10 +182,10 @@ func (c *Catalogs) syncConnected(ctx context.Context, key CatalogKey) error {
 }
 
 // keep stores a batch of videos for the account and remembers them in the state.
-func (c *Catalogs) keep(state *connectedCatalog, key CatalogKey, batch []platform.Video, listed map[string]struct{}) error {
+func (c *Catalogs) keep(state *connectedCatalog, key CatalogKey, batch []platform.Video, listed map[string]struct{}, observation catalog.ListingObservation) error {
 	// The videos are stored like everything else, owned by the account, so they too are addressed by
 	// record id.
-	if err := c.store.StoreVideos(batch, key.UserID); err != nil {
+	if err := c.store.StoreListing(batch, key.UserID, observation); err != nil {
 		return err
 	}
 	c.mu.Lock()
