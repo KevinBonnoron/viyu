@@ -35,19 +35,18 @@ func TestSeriesJoinsAnUnnumberedVariantAfterReadingItsThumbnail(t *testing.T) {
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t), func(o *Options) { o.OCR = reader })
 	owner := testUser(t, app, "series-ocr-join@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	channel, _ := serSeedCatalog(t, app, serChannel("ocr-join"),
 		"Intro • Future Redeemed",
 		"Future Redeemed #2",
 		"Future Redeemed #3",
 		"Fourth | Xenoblade Future Redeemed",
 	)
-	serSubscribe(t, app, profile, channel)
-	answer := serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, owner, channel)
+	answer := serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Xenoblade Future Redeemed" && a.Series[0].VideoCount == 4
 	})
 	assertEpisodes := func() {
-		detail := serGet(t, handler, token, answer.Series[0].ID, profile.Id)
+		detail := serGet(t, handler, token, answer.Series[0].ID)
 		if len(detail.Series.Items) != 4 {
 			t.Fatalf("items=%+v", detail.Series.Items)
 		}
@@ -71,12 +70,11 @@ func TestSeriesDoesNotReadOpenerOnlyTitlesForJoining(t *testing.T) {
 	app, handler := newApp(t, serQuickAnalysis, serNoDownloader(t), func(o *Options) { o.OCR = reader })
 	owner := testUser(t, app, "series-ocr-opener@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	channel, _ := serSeedCatalog(t, app, serChannel("ocr-opener"),
 		"Future Redeemed #2", "Future Redeemed #3", "Fourth • Xenoblade Future Redeemed",
 	)
-	serSubscribe(t, app, profile, channel)
-	serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, owner, channel)
+	serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Future Redeemed" && a.Series[0].VideoCount == 2
 	})
 	if reads := reader.reads.Load(); reads != 0 {
@@ -94,12 +92,11 @@ func TestSeriesDoesNotReadAnUnnumberedVariantWhenOCRIsDisabled(t *testing.T) {
 	}
 	owner := testUser(t, app, "series-ocr-join-off@example.test")
 	token := tokenOf(t, owner)
-	profile := profileOf(t, app, owner)
 	channel, _ := serSeedCatalog(t, app, serChannel("ocr-off"),
 		"Intro • Future Redeemed", "Future Redeemed #2", "Future Redeemed #3", "Fourth | Xenoblade Future Redeemed",
 	)
-	serSubscribe(t, app, profile, channel)
-	serWaitList(t, handler, token, profile.Id, func(a serAnswer) bool {
+	serSubscribe(t, app, owner, channel)
+	serWaitList(t, handler, token, func(a serAnswer) bool {
 		return serComplete(a) && len(a.Series) == 1 && a.Series[0].Title == "Future Redeemed" && a.Series[0].VideoCount == 3
 	})
 	if reads := reader.reads.Load(); reads != 0 {
