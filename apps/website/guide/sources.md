@@ -22,8 +22,9 @@ YouTube features.
 Search, channel catalogs, VOD playback and live streams work without an account. Search returns channels and VODs together.
 Series work like on YouTube: Viyu reads a channel's whole video list (past broadcasts, highlights and uploads) and infers
 series from the titles; the collections the streamer made appear in the channel's **Playlists** tab, in the streamer's own
-order. Twitch lets VODs expire, and series and playlists shrink with them. The player shows the chat read-only; Viyu cannot
-post. VODs reserved for a channel's subscribers carry a **Subscribers only** badge. If you do not watch those, switch on
+order. Viyu can only read the first 100 collections on a channel and skips any collection with more than 100 items.
+Twitch lets VODs expire, and series and playlists shrink with them. The player shows the chat read-only; Viyu cannot post.
+VODs reserved for a channel's subscribers carry a **Subscribers only** badge. If you do not watch those, switch on
 **Hide subscriber-only videos** in Settings → Playback.
 
 Twitch's Comments section is its chat, and Viyu does not synchronise Twitch watch history; Viyu's own subscriptions, likes and resume positions work
