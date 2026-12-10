@@ -61,13 +61,24 @@ func (c *Catalogs) syncConnected(ctx context.Context, key CatalogKey) error {
 	if err := c.store.StoreChannel(&info); err != nil {
 		return err
 	}
+	eventKey := key
+	eventKey.Platform = info.Platform
+	eventKey.ChannelID = info.ID
 	cr := crawl{platform: p, channel: info, cookieFile: cookieFile, size: c.opts.BatchSize, flush: func(batch []platform.Video) error {
-		return c.store.StoreListing(batch, observation)
+		if err := c.store.StoreListing(batch, observation); err != nil {
+			return err
+		}
+		c.notify(CatalogEvent{Key: eventKey})
+		return nil
 	}}
 	if err := cr.run(ctx, initial); err != nil {
 		return err
 	}
-	return c.ScopeCurrent(key)
+	if err := c.ScopeCurrent(key); err != nil {
+		return err
+	}
+	c.notify(CatalogEvent{Key: eventKey, Done: true})
+	return nil
 }
 
 // watchScope cancels a connected job when its connection is replaced or removed, even if nobody asks for
