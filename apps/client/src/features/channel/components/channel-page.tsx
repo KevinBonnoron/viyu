@@ -58,7 +58,8 @@ export function ChannelScreen({
 
 function Channel({ channelId, source, platform, nativeId, tab }: { channelId: string; source?: string; platform: string; nativeId: string; tab: ChannelTab }) {
   const { t, language } = useI18n();
-  const { sources } = useSources();
+  const { sources, isEnabled } = useSources();
+  const enabled = isEnabled(platform);
   const channel = useChannelProfile(channelId);
   const [ensure, setEnsure] = useState<{ status: 'loading' | 'done' } | { status: 'error'; message: TranslationKey }>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
@@ -77,6 +78,10 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
 
   useAbortableEffect(
     async (signal) => {
+      if (!enabled) {
+        setEnsure({ status: 'error', message: 'errors.sourceDisabled' });
+        return;
+      }
       setEnsure({ status: 'loading' });
       try {
         await api.channels.get(channelId, { source, retry: retry > 0, signal });
@@ -89,7 +94,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
         }
       }
     },
-    [channelId, source, retry],
+    [channelId, source, retry, enabled],
   );
 
   const viaSession = useMemo(
@@ -113,10 +118,15 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
   const subscribers = channel?.totals?.subscribers ?? 0;
   const videoCount = channel?.totals?.videos;
   const viewCount = channel?.totals?.views;
-  const showPlaylists = youtube || playlists.playlists.length > 0;
+  const disabled = !enabled || (ensure.status === 'error' && ensure.message === 'errors.sourceDisabled');
+  const showPlaylists = youtube || playlists.playlists.length > 0 || (tab === 'playlists' && (!playlists.isReady || playlists.isError));
   const activeTab: ChannelTab = (tab === 'series' && !youtube) || (tab === 'playlists' && !showPlaylists) ? 'videos' : tab;
   const tabClass = (name: ChannelTab) =>
     cn(TAB_CLASS, activeTab === name ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground');
+
+  if (disabled) {
+    return <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{t('errors.sourceDisabled')}</p>;
+  }
 
   if (!channel) {
     return (
@@ -271,6 +281,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
           syncing={syncing}
           matchChannelNames={false}
           emptyMessage={t('channel.empty')}
+          excludedPlatformId={platform === 'twitch' ? nativeId.toLowerCase() : undefined}
           decorate={viaSession}
         />
         {youtube && (
@@ -295,6 +306,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
               isReady={playlists.isReady}
               failed={playlists.isError}
               syncing={syncing}
+              retry={playlists.retry}
               query={searches.playlists}
             />
           </div>
@@ -495,6 +507,7 @@ function ChannelPlaylists({
   failed,
   syncing,
   query,
+  retry,
 }: {
   channelId: string;
   playlists: PlaylistRecord[];
@@ -503,10 +516,18 @@ function ChannelPlaylists({
   failed: boolean;
   syncing: boolean;
   query: string;
+  retry: () => void;
 }) {
   const { t } = useI18n();
   if (failed) {
-    return <p className="text-sm text-destructive">{t('errors.requestFailed')}</p>;
+    return (
+      <div className="flex items-center gap-3 text-sm text-destructive">
+        <span>{t('errors.requestFailed')}</span>
+        <Button variant="outline" size="sm" onClick={retry}>
+          {t('common.retry')}
+        </Button>
+      </div>
+    );
   }
   if (!isReady) {
     return <VideoGridSkeleton fillViewport={false} />;

@@ -47,7 +47,7 @@ function ChannelFeed({
 }) {
   // PocketBase folds case for ASCII only: a term with other characters is matched case-sensitively there and here.
   const ascii = /^[\p{ASCII}]*$/u.test(term);
-  const pattern = `%${term.replace(/[%_\\]/g, '')}%`;
+  const pattern = `%${term.replace(/[%_]/g, '_')}%`;
   const feed = useLiveInfiniteQuery(
     (q) => {
       const channelVideos = q.from({ videos: videoCollection }).where(({ videos }) => and(inArray(videos.channel, channelIds), eq(videos.delisted_at, '')));
@@ -98,6 +98,7 @@ export function SubscriptionVideoPages({
   matchChannelNames = true,
   emptyMessage,
   decorate,
+  excludedPlatformId,
 }: {
   channelIds: string[];
   /** The subscribed channel records by id: the cards' channel names, and the channels a search by name selects. */
@@ -114,6 +115,7 @@ export function SubscriptionVideoPages({
   matchChannelNames?: boolean;
   emptyMessage?: string;
   decorate?: (video: VideoResult) => VideoResult;
+  excludedPlatformId?: string;
 }) {
   const { t } = useI18n();
   const [scope] = useState(channelIds);
@@ -157,17 +159,33 @@ export function SubscriptionVideoPages({
     const activeStates = datedComplete ? unknownStates : states;
     const active = datedComplete ? unknown : dated;
     return {
-      videos: [...dated.rows, ...unknown.rows].map((row) => {
-        const video = videoRecordToResult({ ...row, expand: { channel: channels.get(row.channel) } });
-        return decorate ? decorate(video) : video;
-      }),
+      videos: [...dated.rows, ...unknown.rows]
+        .filter((row) => {
+          if (row.platform_id === excludedPlatformId) {
+            return false;
+          }
+          if (!query || !/[%_]/.test(query) || matching.includes(row.channel)) {
+            return true;
+          }
+          const matches = (title: string | undefined) => {
+            if (!title) {
+              return false;
+            }
+            return /^[\p{ASCII}]*$/u.test(query) ? title.toLowerCase().includes(query.toLowerCase()) : title.includes(query);
+          };
+          return matches(row.titles?.original) || matches(row.titles?.[TRANSLATION_LANGUAGE]);
+        })
+        .map((row) => {
+          const video = videoRecordToResult({ ...row, expand: { channel: channels.get(row.channel) } });
+          return decorate ? decorate(video) : video;
+        }),
       frontier: activeStates[active.pending],
       complete: unknownReady && unknown.pending < 0,
       ready: states.every((state) => state?.ready) && (!datedComplete || unknownReady),
       failed: [...states, ...unknownStates].some((state) => state?.error),
       fetching: [...states, ...unknownStates].some((state) => state?.fetching),
     };
-  }, [feeds, unknownFeeds, slices, channels, order, datedComplete, decorate]);
+  }, [feeds, unknownFeeds, slices, channels, order, datedComplete, decorate, query, matching, excludedPlatformId]);
   const count = scope.length === 0 ? 0 : failed ? null : ready && complete ? videos.length : null;
 
   useEffect(() => onCountChange?.(count), [count, onCountChange]);
@@ -205,6 +223,11 @@ export function SubscriptionVideoPages({
   // A stream already stored as a video is shown once, as its live card.
   const liveIds = new Set(liveVideos.map((video) => `${video.platform}:${video.id}`));
   const shown = [...liveVideos, ...videos.filter((video) => !liveIds.has(`${video.platform}:${video.id}`) && !excludedIds.has(video.id))];
+  useEffect(() => {
+    if (visible && shown.length === 0 && frontier && !fetching && !failed) {
+      void frontier.fetchNextPage();
+    }
+  }, [visible, shown.length, frontier, fetching, failed]);
   return (
     <div hidden={!visible} className="space-y-4">
       {feedsOfSlices}
