@@ -158,8 +158,8 @@ func NewCatalogs(app core.App, platforms *platform.Registry, store *catalog.Stor
 	return c
 }
 
-// OnChange registers a listener called, without a lock held, whenever a public catalog loads more or
-// finishes. Register before any work starts.
+// OnChange registers a listener called, without a lock held, when a catalog loads more or finishes.
+// Register before any work starts.
 func (c *Catalogs) OnChange(listener func(CatalogEvent)) {
 	c.listenMu.Lock()
 	defer c.listenMu.Unlock()

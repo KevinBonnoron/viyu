@@ -62,6 +62,47 @@ func TestAnalysisStoresSeriesAfterTheCatalogCompletes(t *testing.T) {
 	receive(t, stopped, "shutdown to join the worker")
 }
 
+func TestConnectedCatalogWakesAnalysisOfFreshPublicCatalog(t *testing.T) {
+	t.Parallel()
+	w := newAnalysisWorld(t, nil, AnalysisOptions{})
+	videos := outerWilds("chan")
+	channel := w.synced(t, "chan", videos...)
+	w.analysis.take()
+	w.analyse(channel)
+	if list := w.storedSeries(t, channel); len(list) != 1 || len(list[0].Items) != 3 {
+		t.Fatalf("initial series: %v", seriesTitles(list))
+	}
+	if status := w.analysis.marks.get(channel.Id); status != Complete {
+		t.Fatalf("initial analysis did not settle: %s", status)
+	}
+
+	user := w.user(t)
+	connect(t, w.syncWorld, user.Id, "session")
+	key, err := w.catalogs.ConnectedKey(user.Id, alpha, "@chan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := platform.Video{ID: "chan-extra", Platform: alpha, ChannelID: "chan", ChannelName: "Channel chan", Title: "Outer Wilds #4", Published: "2024-01-05"}
+	w.listing("chan", append(videos, extra)...)
+	ensure(t, w.catalogs, key, false)
+	key = mustResolve(t, w.catalogs, key)
+	if entry := waitCatalog(t, w.catalogs, key); entry.Status != Complete {
+		t.Fatalf("connected catalog: %+v", entry)
+	}
+	waitUntil(t, "the connected catalog event", func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.notified[key]
+	})
+	w.analysis.discover(context.Background(), w.analysis.take())
+	if list := w.storedSeries(t, channel); len(list) != 1 || len(list[0].Items) != 4 {
+		t.Fatalf("series after connected listing: %v", seriesTitles(list))
+	}
+	if calls := w.syncer.calls.Load(); calls != 2 {
+		t.Fatalf("fresh public catalog was synchronized again: %d listings", calls)
+	}
+}
+
 // A catalog that is complete and never analysed since the start reports pending, wakes its channel, and
 // reads no series: nothing is inferred on a read.
 func TestOverviewAnswersFromStorageAndNeverInfers(t *testing.T) {
