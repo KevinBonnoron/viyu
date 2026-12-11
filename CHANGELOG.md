@@ -26,6 +26,65 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.4.0](https://github.com/KevinBonnoron/viyu/compare/v0.3.0...v0.4.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **server:** series are read from the collection, timeline index, hourly analysis
+* **server:** durations live on videos, not on the watch history
+* **server:** replace profiles with accounts
+* **server:** profiles as modes with collections
+* shared channel catalogs and channel pages on live queries
+* **server:** the companion extension can no longer pair or sync.
+
+### Features
+
+* **client:** account tab on mobile and a notifications page ([b200f77](https://github.com/KevinBonnoron/viyu/commit/b200f77647e55c231a1f9fbdcb141e4f8826f46d))
+* **client:** accounts remembered on the device ([9749319](https://github.com/KevinBonnoron/viyu/commit/974931964ca3f9b7f4773cea7968a30bf21744f3))
+* **client:** accounts replace profiles ([ac1e65c](https://github.com/KevinBonnoron/viyu/commit/ac1e65c7366f2bfb1e7022725ecf4d3b4798fe61))
+* **client:** collections, filing and notification settings ([df7d66f](https://github.com/KevinBonnoron/viyu/commit/df7d66f679e9bc96a8ea3b4c944a11366af60ec0))
+* **client:** fewer requests for the timeline, series, statuses and continue watching ([e911bc1](https://github.com/KevinBonnoron/viyu/commit/e911bc11e1a445ce58be1acc6405c6a363681954))
+* **client:** preserve relevance order in the discovery feed ([e3814f9](https://github.com/KevinBonnoron/viyu/commit/e3814f93bdac938b38ede9e3d004a3361037dc8a))
+* **feed:** discover public videos from grounded profile interests ([258199a](https://github.com/KevinBonnoron/viyu/commit/258199a2cd92c126db765cab32394bb29e7d6236))
+* series without playlists, stored summaries, ordered playlist playback ([7fedf2a](https://github.com/KevinBonnoron/viyu/commit/7fedf2a159623b83181232c1c434092d6b4e6e1e))
+* **series:** join names that differ by added words when the numbering continues ([733039f](https://github.com/KevinBonnoron/viyu/commit/733039f22c5b9e6d68120d2cdf411e17d015da0a))
+* **server:** background subscription upkeep, cleaned video thumbnails ([ec40c7d](https://github.com/KevinBonnoron/viyu/commit/ec40c7df8635d2d9e3ea3cb8cdde342daf2db62b))
+* **server:** durations live on videos, not on the watch history ([68fbc08](https://github.com/KevinBonnoron/viyu/commit/68fbc08d6b89d1eca32d9e8bd416a7369469983d))
+* **server:** profiles as modes with collections ([f4659d5](https://github.com/KevinBonnoron/viyu/commit/f4659d527697c9d480de19028172083a4d838dc0))
+* **server:** remove the YouTube companion ([6c8dd61](https://github.com/KevinBonnoron/viyu/commit/6c8dd6183ad76e67ec449e135e91283d57b65783))
+* **server:** replace profiles with accounts ([3766a73](https://github.com/KevinBonnoron/viyu/commit/3766a7363b4bced891e9a16e47972a3c4a6fd344))
+* **server:** series are read from the collection, timeline index, hourly analysis ([26817ed](https://github.com/KevinBonnoron/viyu/commit/26817edbb7ca4684b653311a767a9a5eec50d152))
+* shared channel catalogs and channel pages on live queries ([dcb4d29](https://github.com/KevinBonnoron/viyu/commit/dcb4d2958e6d440211c4ed9b4b12d3a4b852e1df))
+
+
+### Bug Fixes
+
+* **catalog:** keep stale listings from reviving ended streams ([1267833](https://github.com/KevinBonnoron/viyu/commit/1267833957fe2954afde58930fd9937909e0b744))
+* **catalog:** wake analysis after connected listings ([c114017](https://github.com/KevinBonnoron/viyu/commit/c114017d8e0a5894a6896fbd17d729cf518df783))
+* **channel:** preserve searches and recover playlist queries ([fcad909](https://github.com/KevinBonnoron/viyu/commit/fcad9097bc64d9d326990b25d4dac573a0a64ce4))
+* **client:** keep short-viewport search readable and repair audit failures ([2fa4219](https://github.com/KevinBonnoron/viyu/commit/2fa42199b2e18e9718ce016b7f557ab44f3abab7))
+* **client:** read resume progress against the video's duration ([08fa673](https://github.com/KevinBonnoron/viyu/commit/08fa673efdc01dd076bfeb2f3a5a0646fb5f6f14))
+* **client:** read resume progress against the video's duration ([216eb3d](https://github.com/KevinBonnoron/viyu/commit/216eb3d4697d46c915dacf38b07733b36ba4d761))
+* **client:** reload the page when another tab changes the signed-in account ([7fc0c37](https://github.com/KevinBonnoron/viyu/commit/7fc0c37ebaafdb7b0fc2ca343990388639ad7752))
+* **feed:** preserve API ranking for connected-source duplicates ([0dfb663](https://github.com/KevinBonnoron/viyu/commit/0dfb663ee76d6d8a7a18a68af430dae8b65af6ba))
+* **feed:** select eligible cached candidates before discovery ([c1b8b79](https://github.com/KevinBonnoron/viyu/commit/c1b8b7917742805ab4efd49d1862e065cc03fcaa))
+* **jobs:** prioritize channels refused by the previous upkeep pass ([cdfbaf4](https://github.com/KevinBonnoron/viyu/commit/cdfbaf4183c1de1e91ba9b1a86e867d90a5a2153))
+* **media:** keep cached playlist ambiguity distinct from absence ([e18c068](https://github.com/KevinBonnoron/viyu/commit/e18c068ff184d13847f593bc353e7c51735b6a51))
+* **media:** recover current tokens and expire missing live segments ([b4b8635](https://github.com/KevinBonnoron/viyu/commit/b4b86359366d817bedbe871136fb3c05181e899e))
+* **playback:** keep seeks from renewing recovery retries ([cb94d04](https://github.com/KevinBonnoron/viyu/commit/cb94d04c788c44c57eca089fb48f86437edc31f1))
+* **playback:** preserve mute and volume when replacing media ([f9b2ca8](https://github.com/KevinBonnoron/viyu/commit/f9b2ca8e54b8efdef3e750befb99c2341cac5e5a))
+* **playback:** preserve pending VOD position across reloads ([67b36c3](https://github.com/KevinBonnoron/viyu/commit/67b36c32ea3ec817efdaf318432bdc1bbd08aec4))
+* **playback:** recover streams after long pauses and server restarts ([05e1e67](https://github.com/KevinBonnoron/viyu/commit/05e1e67c2475d6397bec87c151a738f59e6f6537))
+* **player:** preserve sound when autoplay is blocked ([65b0f90](https://github.com/KevinBonnoron/viyu/commit/65b0f9076f8421d2f48347757527c27370efe795))
+* **search:** keep the quick search layout stable ([515cb87](https://github.com/KevinBonnoron/viyu/commit/515cb870989a2a42bb1841917715a15bdc15ffa6))
+* **series:** address review of group labels and name joins ([16f365d](https://github.com/KevinBonnoron/viyu/commit/16f365d9d2dc26baa98fdfbaa49c8a3f7c886fdb))
+* **series:** do not rediscover completed join OCR readings ([e4e147d](https://github.com/KevinBonnoron/viyu/commit/e4e147dc8bebb866e2ee92111306f0959c52ae12))
+* **series:** feed cached OCR into production joining ([be42d12](https://github.com/KevinBonnoron/viyu/commit/be42d12389a866e26973dfa2b8240257504d3e1f))
+* **series:** keep the whole parenthesised group as the series name ([01c5ff7](https://github.com/KevinBonnoron/viyu/commit/01c5ff7da7be762ed73e3f3bab15a5d0d4c1e368))
+* **series:** preserve joined openers through OCR and storage ([75853bb](https://github.com/KevinBonnoron/viyu/commit/75853bb13d56b2814ad46a9b8e2427a87a043777))
+* **server:** account migration and import edge cases ([5c03c33](https://github.com/KevinBonnoron/viyu/commit/5c03c33e984a8728bea182213b14d7c0b2a0a5c7))
+
 ## [0.3.0](https://github.com/KevinBonnoron/viyu/compare/v0.2.0...v0.3.0) (2026-11-24)
 
 
