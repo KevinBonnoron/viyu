@@ -291,6 +291,7 @@ export const en = {
   'history.localTab': 'Viyu history',
   'history.emptyTitle': 'No Viyu watch history',
   'history.emptyDescription': 'Videos you watch appear here, separately from YouTube history.',
+  'history.collectionEmpty': 'Nothing watched from this collection yet.',
   'history.remove': 'Remove from history',
   'history.clearAll': 'Clear all',
   'history.clearAllConfirm': 'Delete all your watch history? Local resume positions will be erased too. This cannot be undone.',
