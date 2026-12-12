@@ -407,8 +407,18 @@ export function VideoControls({
       }, HOLD_SPEED_DELAY);
     };
     const pointerMove = (event: PointerEvent) => {
-      if (press?.id === event.pointerId && (event.buttons === 0 || Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12)) {
+      if (press?.id !== event.pointerId) {
+        return;
+      }
+      const swiped = press.restoreRate === undefined && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12;
+      if (event.buttons === 0 || swiped) {
         cancelGesture();
+      }
+    };
+    // A boosting finger that moves would otherwise pan the page, and the browser cancels the pointer when it does.
+    const holdTouch = (event: TouchEvent) => {
+      if (press?.restoreRate !== undefined && event.cancelable) {
+        event.preventDefault();
       }
     };
     const pointerUp = (event: PointerEvent) => {
@@ -601,6 +611,7 @@ export function VideoControls({
     frame.addEventListener('pointerenter', enter);
     frame.addEventListener('pointermove', enter);
     frame.addEventListener('pointerdown', pointerDown);
+    frame.addEventListener('touchmove', holdTouch, { passive: false });
     window.addEventListener('pointermove', pointerMove);
     window.addEventListener('pointerup', pointerUp);
     window.addEventListener('pointercancel', cancelPointer);
@@ -634,6 +645,7 @@ export function VideoControls({
       frame.removeEventListener('pointerenter', enter);
       frame.removeEventListener('pointermove', enter);
       frame.removeEventListener('pointerdown', pointerDown);
+      frame.removeEventListener('touchmove', holdTouch);
       window.removeEventListener('pointermove', pointerMove);
       window.removeEventListener('pointerup', pointerUp);
       window.removeEventListener('pointercancel', cancelPointer);
