@@ -13,7 +13,9 @@ Viyu plays videos in its own player, streamed through your Viyu server.
   still has focus. Keyboard-focused controls remain visible until focus leaves. Hidden buttons cannot take taps. Use your
   device's hardware volume buttons.
 - **Seeking**: dragging the timeline previews the target time without moving the video. Releasing commits one seek; cancelling
-  the gesture leaves playback where it was. Keyboard seeking still takes effect immediately.
+  the gesture leaves playback where it was. Keyboard seeking still takes effect immediately. On touch, sliding a finger
+  horizontally across the video does the same: right seeks forward, left backward, two minutes per player width.
+- **Double speed**: holding a press on the video plays at 2× until it is released, even if the finger moves.
 - **Shortcuts**: `Space` or `K` play/pause, `←`/`→` seek five seconds, `M` mute, `F` fullscreen, unless a field or another overlay owns the keys.
 - **Settings menu**: separate **Quality**, **Audio language** and **Playback speed** (0.25× to 2×) sub-menus. Changing quality
   or audio keeps your position and paused state.

@@ -28,6 +28,8 @@ type SettingsSection = 'quality' | 'audio' | 'speed';
 const playbackRates = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 const DOUBLE_TAP_WINDOW = 350;
 const HOLD_SPEED_DELAY = 500;
+/** Seconds a slide across the whole width of the player seeks. */
+const SWIPE_SEEK_SPAN = 120;
 const SURFACE_CONTROLS = 'button, input, a, [role="menu"], [data-chapters], [data-player-controls], [data-player-topbar]';
 /** How far behind the live edge playback can be before it counts as "not live" and offers a way back, in seconds. hls.js itself starts a stream 10 to 20 seconds behind its edge. */
 const LIVE_EDGE_TOLERANCE = 25;
@@ -138,6 +140,7 @@ export function VideoControls({
     buffered: [] as Array<{ start: number; end: number }>,
   });
   const [seekPreview, setSeekPreview] = useState<number | null>(null);
+  const [swipeSeek, setSwipeSeek] = useState<{ from: number; to: number } | null>(null);
   const seekDrag = useRef<{ pointerId: number | null; changed: boolean }>({ pointerId: null, changed: false });
   const timelineTime = seekPreview ?? media.time;
   const [hover, setHover] = useState<{ fraction: number } | null>(null);
@@ -308,6 +311,8 @@ export function VideoControls({
       time: number;
       timer?: number;
       restoreRate?: number;
+      seekFrom?: number;
+      seekTo?: number;
     } | null = null;
     video.playbackRate = playbackRate.current;
     const synchronize = () => {
@@ -357,6 +362,12 @@ export function VideoControls({
         playbackRate.current = previous.restoreRate;
         video.playbackRate = previous.restoreRate;
         setBoosting(false);
+      }
+      if (previous?.seekFrom !== undefined) {
+        scrubbing.current = false;
+        setSeekPreview(null);
+        setSwipeSeek(null);
+        reveal();
       }
     };
     const cancelGesture = () => {
@@ -410,14 +421,36 @@ export function VideoControls({
       if (press?.id !== event.pointerId) {
         return;
       }
-      const swiped = press.restoreRate === undefined && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12;
-      if (event.buttons === 0 || swiped) {
+      if (event.buttons === 0) {
         cancelGesture();
+        return;
       }
+      const dx = event.clientX - press.x;
+      const dy = event.clientY - press.y;
+      const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : knownDuration;
+      if (press.seekFrom === undefined) {
+        if (press.restoreRate !== undefined || Math.hypot(dx, dy) <= 12) {
+          return;
+        }
+        if (press.pointerType !== 'touch' || Math.abs(dx) <= Math.abs(dy) || !(duration > 0)) {
+          cancelGesture();
+          return;
+        }
+        clearTimeout(press.timer);
+        forgetTaps();
+        press.seekFrom = video.readyState > 0 ? video.currentTime : resumePosition;
+        scrubbing.current = true;
+        reveal();
+      }
+      const from = press.seekFrom;
+      const to = Math.max(0, Math.min(duration, from + (dx / frame.clientWidth) * SWIPE_SEEK_SPAN));
+      press.seekTo = to;
+      setSeekPreview(to);
+      setSwipeSeek({ from, to });
     };
-    // A boosting finger that moves would otherwise pan the page, and the browser cancels the pointer when it does.
+    // A boosting or seeking finger that moves would otherwise pan the page, and the browser cancels the pointer when it does.
     const holdTouch = (event: TouchEvent) => {
-      if (press?.restoreRate !== undefined && event.cancelable) {
+      if (press && (press.restoreRate !== undefined || press.seekFrom !== undefined) && event.cancelable) {
         event.preventDefault();
       }
     };
@@ -427,7 +460,12 @@ export function VideoControls({
       }
       const start = press;
       releasePress();
-      if (start.restoreRate !== undefined || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) {
+      const target = start.seekTo;
+      if (target !== undefined) {
+        onSeek(target);
+        setMedia((previous) => ({ ...previous, time: target }));
+      }
+      if (target !== undefined || start.restoreRate !== undefined || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) {
         suppressSurfaceClick.current = true;
         forgetTaps();
         return;
@@ -967,6 +1005,15 @@ export function VideoControls({
           className="absolute left-1/2 top-1/4 -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-sm font-semibold"
         >
           {t('player.speed.holding')}
+        </p>
+      )}
+      {swipeSeek && (
+        <p
+          role="status"
+          data-player-swipe-seek=""
+          className="absolute left-1/2 top-1/4 -translate-x-1/2 rounded-full bg-black/75 px-4 py-2 text-sm font-semibold tabular-nums"
+        >
+          {`${formatDuration(Math.floor(swipeSeek.to))} (${swipeSeek.to < swipeSeek.from ? '−' : '+'}${formatDuration(Math.round(Math.abs(swipeSeek.to - swipeSeek.from)))})`}
         </p>
       )}
       {actionError && (
