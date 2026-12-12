@@ -290,7 +290,6 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
           excludedIds={NO_VIDEOS}
           visible={activeTab === 'videos'}
           syncing={syncing}
-          matchChannelNames={false}
           emptyMessage={t('channel.empty')}
           excludedPlatformId={platform === 'twitch' ? nativeId.toLowerCase() : undefined}
           decorate={viaSession}
