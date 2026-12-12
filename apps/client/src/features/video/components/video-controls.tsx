@@ -572,7 +572,7 @@ export function VideoControls({
       }
     };
     const revealInside = () => {
-      if (frameHovered.current || frame.contains(document.activeElement)) {
+      if (frameHovered.current || (frame.contains(document.activeElement) && inputType.current !== 'touch')) {
         reveal();
       }
     };
@@ -835,6 +835,28 @@ export function VideoControls({
     setSeekPreview(null);
     releaseControls();
   };
+  useEffect(() => {
+    // A touch interrupted away from the slider (app switch, system gesture, disabled input) never reaches its own handlers.
+    const settle = (event: Event) => {
+      const drag = seekDrag.current;
+      if (drag.pointerId === null || (event instanceof PointerEvent && event.pointerId !== drag.pointerId)) {
+        return;
+      }
+      drag.pointerId = null;
+      drag.changed = false;
+      setSeekPreview(null);
+      scrubbing.current = false;
+      reveal();
+    };
+    window.addEventListener('pointerup', settle);
+    window.addEventListener('pointercancel', settle);
+    window.addEventListener('blur', settle);
+    return () => {
+      window.removeEventListener('pointerup', settle);
+      window.removeEventListener('pointercancel', settle);
+      window.removeEventListener('blur', settle);
+    };
+  }, [reveal]);
   const progress = media.duration > 0 ? (timelineTime / media.duration) * 100 : 0;
   const busy = loading || media.buffering;
   const buttonClass =
