@@ -1,8 +1,9 @@
 import { eq, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { createFileRoute, Link, redirect, useLocation } from '@tanstack/react-router';
 import { Clock, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { watchHistoryCollection } from '@/collections/watch-history.collection';
+import { type ReactNode, useMemo, useState } from 'react';
+import { scopedWatchHistoryCollection, watchHistoryCollection, watchHistoryScopeKey } from '@/collections/watch-history.collection';
+import { CollectionFilters } from '@/components/collection-filters';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
 import { PageTitle } from '@/components/page-title';
@@ -12,8 +13,10 @@ import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { api } from '@/lib/api';
+import { ALL_SCOPE, type CollectionScope } from '@/lib/collection-scope';
 import { removeVideoHistory } from '@/lib/watch-history';
 import { useAuth } from '@/providers/auth-provider';
+import { useCollections } from '@/providers/collections-provider';
 import { useI18n } from '@/providers/i18n-provider';
 import { useActiveSource, useSources } from '@/providers/sources-provider';
 import { useUndo } from '@/providers/undo-provider';
@@ -56,14 +59,20 @@ function LocalHistory() {
   const userId = user?.id ?? '';
   const { isEnabled } = useSources();
   const offerUndo = useUndo();
+  const { collections } = useCollections();
+  const [chosenCollection, setChosenCollection] = useState<CollectionScope>(ALL_SCOPE);
+  // A collection deleted meanwhile no longer narrows the history.
+  const collection = collections.some((item) => item.id === chosenCollection) ? chosenCollection : ALL_SCOPE;
   const [confirmClear, setConfirmClear] = useState(false);
+  const source = collection ? scopedWatchHistoryCollection(userId, { kind: 'collection', id: collection }) : watchHistoryCollection;
+  const sourceKey = collection ? watchHistoryScopeKey(userId, { kind: 'collection', id: collection }) : userId;
   const { data, isReady, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useLiveInfiniteQuery(
     (q) =>
       q
-        .from({ history: watchHistoryCollection })
+        .from({ history: source })
         .where(({ history }) => eq(history.user, userId))
         .orderBy(({ history }) => history.watched_at, 'desc'),
-    { pageSize: HISTORY_PAGE_SIZE },
+    { pageSize: HISTORY_PAGE_SIZE, queryKey: ['history', sourceKey] },
   );
   const entries = useMemo<SavedVideoEntry[]>(
     () =>
@@ -95,52 +104,64 @@ function LocalHistory() {
     // Server entries are gone; the per-video local resume positions of this account go with them.
     clearUserPlaybackPositions(user.id);
   };
+  const filters = collections.length > 0 && <CollectionFilters collections={collections} selected={collection} onSelect={setChosenCollection} />;
+  let content: ReactNode;
   if (isError) {
-    return (
+    content = (
       <p role="alert" className="rounded-xl border border-destructive/25 bg-card p-5 text-destructive">
         {t('ui.library.loadError')}
       </p>
     );
-  }
-  if (!isReady) {
-    return <VideoGridSkeleton />;
+  } else if (!isReady) {
+    content = <VideoGridSkeleton />;
+  } else {
+    content = (
+      <>
+        {data.length > 0 && (
+          <div className="-mt-2 mb-4 flex justify-end">
+            <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)}>
+              <Trash2 aria-hidden="true" className="size-4" />
+              {t('history.clearAll')}
+            </Button>
+          </div>
+        )}
+        {data.length === 0 && collection ? (
+          <p className="mt-4 text-muted-foreground">{t('history.collectionEmpty')}</p>
+        ) : (
+          data.length === 0 && (
+            <EmptyState icon={Clock} title={t('history.emptyTitle')} description={t('history.emptyDescription')}>
+              <Button asChild variant="outline">
+                <Link to="/search">{t('search.videos')}</Link>
+              </Button>
+            </EmptyState>
+          )
+        )}
+        <SavedVideoGrid
+          entries={entries}
+          onRemove={removeHistory}
+          showProgress
+          onEndReached={hasNextPage && !isFetchingNextPage ? () => void fetchNextPage() : undefined}
+        />
+        {isFetchingNextPage && <VideoGridSkeleton fillViewport={false} />}
+        {confirmClear && (
+          <ConfirmDialog
+            title={t('history.clearAll')}
+            description={t('history.clearAllConfirm')}
+            confirmLabel={t('common.delete')}
+            pendingLabel={t('history.removing')}
+            cancelLabel={t('common.cancel')}
+            errorMessage={t('history.clearAllError')}
+            onConfirm={clearHistory}
+            onClose={() => setConfirmClear(false)}
+          />
+        )}
+      </>
+    );
   }
   return (
     <>
-      {data.length > 0 && (
-        <div className="-mt-2 mb-4 flex justify-end">
-          <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)}>
-            <Trash2 aria-hidden="true" className="size-4" />
-            {t('history.clearAll')}
-          </Button>
-        </div>
-      )}
-      {data.length === 0 && (
-        <EmptyState icon={Clock} title={t('history.emptyTitle')} description={t('history.emptyDescription')}>
-          <Button asChild variant="outline">
-            <Link to="/search">{t('search.videos')}</Link>
-          </Button>
-        </EmptyState>
-      )}
-      <SavedVideoGrid
-        entries={entries}
-        onRemove={removeHistory}
-        showProgress
-        onEndReached={hasNextPage && !isFetchingNextPage ? () => void fetchNextPage() : undefined}
-      />
-      {isFetchingNextPage && <VideoGridSkeleton fillViewport={false} />}
-      {confirmClear && (
-        <ConfirmDialog
-          title={t('history.clearAll')}
-          description={t('history.clearAllConfirm')}
-          confirmLabel={t('common.delete')}
-          pendingLabel={t('history.removing')}
-          cancelLabel={t('common.cancel')}
-          errorMessage={t('history.clearAllError')}
-          onConfirm={clearHistory}
-          onClose={() => setConfirmClear(false)}
-        />
-      )}
+      {filters}
+      {content}
     </>
   );
 }
