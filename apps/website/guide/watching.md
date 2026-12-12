@@ -17,8 +17,8 @@ Viyu plays videos in its own player, streamed through your Viyu server.
   horizontally across the video does the same: right seeks forward, left backward, two minutes per player width.
 - **Double speed**: holding a press on the video plays at 2× until it is released, even if the finger moves.
 - **Shortcuts**: `Space` or `K` play/pause, `←`/`→` seek five seconds, `M` mute, `F` fullscreen, unless a field or another overlay owns the keys.
-- **Settings menu**: separate **Quality**, **Audio language** and **Playback speed** (0.25× to 2×) sub-menus. Changing quality
-  or audio keeps your position and paused state.
+- **Settings menu**: separate **Quality**, **Audio language** and **Playback speed** (0.25× to 2×) sub-menus. Picking an option
+  applies it and closes the menu. Changing quality or audio keeps your position and paused state.
 - **Quality**: _Auto_ means the highest available resolution, not bandwidth-adaptive. A fixed resolution picks the best
   available quality up to that limit. Set your default in Settings → Playback.
 - **Audio** starts with the video's original language.

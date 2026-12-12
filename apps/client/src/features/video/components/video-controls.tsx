@@ -14,7 +14,17 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { type KeyboardEvent, type PointerEvent as ReactPointerEvent, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import type { AudioOption } from '@/features/video/utils/audio-tracks';
 import { currentChapter, timelineChapters } from '@/features/video/utils/chapters';
 import { PLAYBACK_DOUBLE_CLICK_WINDOW, PlaybackClickSequence } from '@/features/video/utils/playback-clicks';
@@ -753,6 +763,17 @@ export function VideoControls({
     target?.focus({ preventScroll: true });
   }, [menuOpen, menuPage]);
 
+  const chooseOption = (event: ReactMouseEvent<HTMLButtonElement>, apply: () => void) => {
+    apply();
+    setMenuOpen(false);
+    setMenuPage('root');
+    if (event.detail === 0) {
+      gearRef.current?.focus({ preventScroll: true });
+    } else {
+      setControlsFocused(false);
+    }
+  };
+
   const menuKeyboard = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === 'Escape' || (event.key === 'ArrowLeft' && menuPage !== 'root')) {
       event.preventDefault();
@@ -1117,10 +1138,7 @@ export function VideoControls({
                     type="button"
                     role="menuitemradio"
                     aria-checked={quality === option}
-                    onClick={() => {
-                      onQualityChange(option);
-                      setMenuPage('root');
-                    }}
+                    onClick={(event) => chooseOption(event, () => onQualityChange(option))}
                     className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10 focus-visible:bg-white/10"
                   >
                     <span className="size-4 shrink-0">{quality === option && <Check aria-hidden="true" className="size-4 text-primary" />}</span>
@@ -1134,10 +1152,7 @@ export function VideoControls({
                     type="button"
                     role="menuitemradio"
                     aria-checked={track.selected}
-                    onClick={() => {
-                      onAudioChange(track.language);
-                      setMenuPage('root');
-                    }}
+                    onClick={(event) => chooseOption(event, () => onAudioChange(track.language))}
                     className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10 focus-visible:bg-white/10"
                   >
                     <span className="size-4 shrink-0">{track.selected && <Check aria-hidden="true" className="size-4 text-primary" />}</span>
@@ -1154,13 +1169,14 @@ export function VideoControls({
                     type="button"
                     role="menuitemradio"
                     aria-checked={media.rate === rate}
-                    onClick={() => {
-                      const video = videoRef.current;
-                      if (video) {
-                        video.playbackRate = rate;
-                      }
-                      setMenuPage('root');
-                    }}
+                    onClick={(event) =>
+                      chooseOption(event, () => {
+                        const video = videoRef.current;
+                        if (video) {
+                          video.playbackRate = rate;
+                        }
+                      })
+                    }
                     className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/10 focus-visible:bg-white/10"
                   >
                     <span className="size-4 shrink-0">{media.rate === rate && <Check aria-hidden="true" className="size-4 text-primary" />}</span>
