@@ -294,6 +294,7 @@ export const fr = {
   'history.localTab': 'Historique Viyu',
   'history.emptyTitle': 'Aucun historique de lecture Viyu',
   'history.emptyDescription': 'Les vidéos que vous regardez apparaîtront ici, séparément de l’historique YouTube.',
+  'history.collectionEmpty': 'Rien n’a encore été regardé dans cette collection.',
   'history.remove': 'Retirer de l’historique',
   'history.clearAll': 'Tout supprimer',
   'history.clearAllConfirm':

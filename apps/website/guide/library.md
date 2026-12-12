@@ -138,9 +138,10 @@ Playlists tabs of a channel page fill in as the listing and the analysis finish.
 
 ## History and likes
 
-**History** lists what you watched, most recent first, with a progress bar from your resume position. The card menu has
-**Remove from history** and **Mark as watched/unwatched**, and **Clear all** empties your history (and its resume
-positions) after confirmation. **Likes** lists the videos you liked. Likes, dislikes and **Not interested** stay in Viyu and
+**History** lists what you watched, most recent first, with a progress bar from your resume position; with collections,
+chips above the list limit it to the videos of one collection's channels. The card menu has
+**Remove from history** and **Mark as watched/unwatched**, and **Clear all** empties your whole history (and its resume
+positions) after confirmation, whichever chip is selected. **Likes** lists the videos you liked. Likes, dislikes and **Not interested** stay in Viyu and
 are not sent to the platforms; with a connected YouTube source, only the _watched_ mark is.
 
 ## Notifications
