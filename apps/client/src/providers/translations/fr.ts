@@ -142,7 +142,7 @@ export const fr = {
   'collections.next': 'Suivant',
   'collections.invite.title': 'Rangez vos chaînes dans des collections',
   'collections.invite.description':
-    'Créez une collection, comme « Jeux » ou « Actualités », et classez-y des chaînes. Une chaîne peut être dans plusieurs. Vos abonnements et votre fil se filtrent ensuite par collection.',
+    'Créez une collection, comme « Jeux » ou « Actualités », et classez-y des chaînes. Une chaîne peut être dans plusieurs. Vos abonnements se filtrent ensuite par collection.',
   'collections.invite.action': 'Créer une collection',
   'collections.delete': 'Supprimer {name}…',
   'collections.deleteConfirm':

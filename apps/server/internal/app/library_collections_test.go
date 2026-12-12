@@ -9,8 +9,6 @@ import (
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-
-	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
 func libCollection(t *testing.T, app core.App, user *core.Record, name string) *core.Record {
@@ -157,46 +155,5 @@ func TestDeletingACollectionClearsItFromEverySubscription(t *testing.T) {
 	}
 	if n, err := app.CountRecords("subscriptions", dbx.HashExp{"user": owner.Id}); err != nil || n != 2 {
 		t.Fatalf("deleting a collection must keep the subscriptions: %d %v", n, err)
-	}
-}
-
-func TestFeedCanBeLimitedToACollectionOfTheAccount(t *testing.T) {
-	t.Parallel()
-	listing := newLibListing(t)
-	app, handler := libApp(t, listing.option())
-	owner, other := testUser(t, app, "feed-collection@example.test"), testUser(t, app, "feed-collection-other@example.test")
-	token := tokenOf(t, owner)
-	news, foreignCollection := libCollection(t, app, owner, "News"), libCollection(t, app, other, "Foreign")
-
-	ids := map[string]string{}
-	for _, v := range []platform.Video{
-		{ID: "newsvideo01", ChannelID: libChannelID("news"), ChannelName: "News", Published: "2026-10-02"},
-		{ID: "gamesvideo1", ChannelID: libChannelID("games"), ChannelName: "Games", Published: "2026-10-03"},
-		{ID: "loosevideo1", ChannelID: libChannelID("loose"), ChannelName: "Loose", Published: "2026-10-01"},
-	} {
-		ids[v.ID] = libFeedVideo(t, app, v)
-	}
-	inNews := libRecord(t, app, "subscriptions", map[string]any{"user": owner.Id, "channel": libChannelRecordOf(t, app, ids["newsvideo01"]), "collections": []string{news.Id}})
-	libFollow(t, app, owner, ids["gamesvideo1"])
-	libFollow(t, app, owner, ids["loosevideo1"])
-	if got := libCollectionsOf(t, app, inNews.Id); !slices.Equal(got, []string{news.Id}) {
-		t.Fatalf("fixture: %v", got)
-	}
-
-	feed := func(query string) []string {
-		return libVideoIDs(libOK[[]platform.Video](t, request(t, handler, "/api/feed?"+query, token)))
-	}
-	if got := feed(""); len(got) != 3 {
-		t.Fatalf("the whole feed: %v", got)
-	}
-	if got := feed("collection=" + news.Id); !slices.Equal(got, []string{ids["newsvideo01"]}) {
-		t.Fatalf("the collection feed: %v want only %s", got, ids["newsvideo01"])
-	}
-	empty := libCollection(t, app, owner, "Empty")
-	if got := feed("collection=" + empty.Id); len(got) != 0 {
-		t.Fatalf("an empty collection has an empty feed: %v", got)
-	}
-	for _, collection := range []string{foreignCollection.Id, "missingcollect0"} {
-		libFail(t, request(t, handler, "/api/feed?collection="+collection, token), http.StatusNotFound, "NOT_FOUND")
 	}
 }

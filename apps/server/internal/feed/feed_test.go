@@ -241,7 +241,7 @@ func (f *fixture) like(user *core.Record, recordID string) {
 
 func (f *fixture) feed(user *core.Record) []string {
 	f.t.Helper()
-	videos, err := f.svc.Feed(context.Background(), user.Id, "")
+	videos, err := f.svc.Feed(context.Background(), user.Id)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func TestFeedOfAnEmptyCacheIsEmptyNotAnError(t *testing.T) {
 	}
 	f.subscribe(owner, stub)
 
-	videos, err := f.svc.Feed(context.Background(), owner.Id, "")
+	videos, err := f.svc.Feed(context.Background(), owner.Id)
 	if err != nil || videos == nil || len(videos) != 0 {
 		t.Fatalf("an empty cache gives an empty feed: %v %v", videos, err)
 	}
