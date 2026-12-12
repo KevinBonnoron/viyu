@@ -141,7 +141,7 @@ export const en = {
   'collections.next': 'Next',
   'collections.invite.title': 'Sort your channels into collections',
   'collections.invite.description':
-    'Create a collection such as “Gaming” or “News” and file channels in it. A channel can be in several. Your subscriptions and feed can then be filtered by collection.',
+    'Create a collection such as “Gaming” or “News” and file channels in it. A channel can be in several. Your subscriptions can then be filtered by collection.',
   'collections.invite.action': 'Create a collection',
   'collections.delete': 'Delete {name}…',
   'collections.deleteConfirm': 'Its channels stay subscribed: they only leave this collection, and become unclassified when they are in no other.',

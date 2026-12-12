@@ -62,10 +62,8 @@ func New(app core.App, store *catalog.Store, accounts *sources.Service, refreshe
 func failed(message string, cause error) *apierr.Error { return apierr.Internal(message, cause) }
 
 // Feed selects up to fifty relevant videos, interleaving channels rather than sorting by date.
-// Searches use public sessions, even for connected accounts. When collectionID is set the caller has checked
-// that it is a collection of the account; it restricts the subscription candidates to that collection's
-// channels, while discovery keeps using the signals of the whole account.
-func (s *Service) Feed(ctx context.Context, userID, collectionID string) ([]platform.Video, error) {
+// Searches use public sessions, even for connected accounts.
+func (s *Service) Feed(ctx context.Context, userID string) ([]platform.Video, error) {
 	const message = "Feed generation failed"
 	liked, err := s.likedVideos(userID)
 	if err != nil {
@@ -76,7 +74,7 @@ func (s *Service) Feed(ctx context.Context, userID, collectionID string) ([]plat
 	if err != nil {
 		return nil, failed(message, err)
 	}
-	seeds, candidates, err := s.homeCandidates(ctx, userID, collectionID, visibility)
+	seeds, candidates, err := s.homeCandidates(ctx, userID, visibility)
 	if err != nil {
 		return nil, s.gatherError(ctx, err, message)
 	}
@@ -293,19 +291,19 @@ type recommendationExclusions struct {
 }
 
 func (s *Service) subscriptionCandidates(ctx context.Context, userID string, published time.Time, exclusions *recommendationExclusions) ([]platform.Video, error) {
-	ids, err := s.subscriptionChannelIDs(ctx, userID, "")
+	ids, err := s.subscriptionChannelIDs(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 	return s.cachedVideos(ids, published, exclusions)
 }
 
-func (s *Service) subscriptionChannelIDs(ctx context.Context, userID, collectionID string) ([]string, error) {
+func (s *Service) subscriptionChannelIDs(ctx context.Context, userID string) ([]string, error) {
 	active, err := s.accounts.Activations(userID)
 	if err != nil {
 		return nil, err
 	}
-	channels, err := s.subscribedChannels(userID, collectionID, active)
+	channels, err := s.subscribedChannels(userID, active)
 	if err != nil {
 		return nil, err
 	}
@@ -364,14 +362,9 @@ func (s *Service) anchorChannelCandidates(userID, channelRecordID string, publis
 }
 
 // subscribedChannels loads the channels the account subscribes to, with IN queries, keeping those of the
-// platforms the account uses and, when collectionID is set, those of the subscriptions in that collection.
-func (s *Service) subscribedChannels(userID, collectionID string, active map[string]bool) ([]*core.Record, error) {
-	filter, params := "user = {:user}", dbx.Params{"user": userID}
-	if collectionID != "" {
-		filter += " && collections.id ?= {:collection}"
-		params["collection"] = collectionID
-	}
-	subscriptions, err := s.app.FindRecordsByFilter("subscriptions", filter, "", 0, 0, params)
+// platforms the account uses.
+func (s *Service) subscribedChannels(userID string, active map[string]bool) ([]*core.Record, error) {
+	subscriptions, err := s.app.FindRecordsByFilter("subscriptions", "user = {:user}", "", 0, 0, dbx.Params{"user": userID})
 	if err != nil {
 		return nil, err
 	}

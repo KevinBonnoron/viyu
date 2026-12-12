@@ -2,26 +2,17 @@ package httpapi
 
 import (
 	"net/http"
-	"strings"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/subscriptions"
 )
 
-// accountFeed answers GET /api/feed?collection=: the account's diversified discovery selection, optionally
-// limited to the subscriptions of one of its collections.
+// accountFeed answers GET /api/feed: the account's diversified discovery selection.
 func (s *Server) accountFeed(e *core.RequestEvent) error {
-	collection := strings.TrimSpace(e.Request.URL.Query().Get("collection"))
-	if collection != "" {
-		if err := subscriptions.CheckCollection(s.App, e.Auth.Id, collection); err != nil {
-			return err
-		}
-	}
 	ctx, done := s.requestContext(e)
 	defer done()
-	videos, err := s.Feed.Feed(ctx, e.Auth.Id, collection)
+	videos, err := s.Feed.Feed(ctx, e.Auth.Id)
 	if err != nil {
 		return err
 	}

@@ -4,15 +4,6 @@ import { writeMembership } from '@/lib/membership-writes';
 
 type UndoAction = () => Promise<void>;
 
-const listeners = new Set<(collection: string) => void>();
-
-export function onMembershipChange(listener: (collection: string) => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
 async function write({ collection, member, subscriptionIds }: MembershipChange): Promise<void> {
   await writeMembership(
     () =>
@@ -23,9 +14,6 @@ async function write({ collection, member, subscriptionIds }: MembershipChange):
         }
       }).isPersisted.promise,
   );
-  for (const listener of listeners) {
-    listener(collection);
-  }
 }
 
 export async function changeMembership(change: MembershipChange): Promise<UndoAction> {
