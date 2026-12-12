@@ -329,7 +329,7 @@ export function VideoControls({
         muted: video.muted,
         volume: video.volume,
         rate: video.playbackRate,
-        buffering: !video.paused && video.readyState < 3,
+        buffering: (!video.paused || (video.autoplay && video.played.length === 0 && !video.ended)) && video.readyState < 3,
         buffered: Array.from({ length: video.buffered.length }, (_, index) => ({ start: video.buffered.start(index), end: video.buffered.end(index) })),
       });
     };
@@ -636,7 +636,12 @@ export function VideoControls({
       'progress',
       'waiting',
       'playing',
+      'seeking',
       'seeked',
+      'canplay',
+      'loadeddata',
+      'stalled',
+      'emptied',
     ];
     for (const event of events) {
       video.addEventListener(event, synchronize);
@@ -1301,7 +1306,9 @@ export function VideoControls({
               onClick={playPause}
               className={buttonClass}
             >
-              {(clickIcon?.paused ?? media.paused) ? (
+              {busy ? (
+                <LoaderCircle aria-hidden="true" className="size-5 animate-spin" />
+              ) : (clickIcon?.paused ?? media.paused) ? (
                 <Play aria-hidden="true" className="size-5 fill-current" />
               ) : (
                 <Pause aria-hidden="true" className="size-5 fill-current" />
