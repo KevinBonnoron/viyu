@@ -1,6 +1,7 @@
-import Hls, { type ErrorData, type Level } from 'hls.js';
+import Hls, { type ErrorData } from 'hls.js';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { type AudioOption, audioTrackIndex, audioTrackOptions, originalAudioTrackIndex } from '@/features/video/utils/audio-tracks';
+import { LockedLevelFailures, playbackLevel, resolution } from '@/features/video/utils/hls-levels';
 import { expiredResource, HlsRecovery, type StreamFailure } from '@/features/video/utils/hls-recovery';
 import { type ApiError, apiErrorFrom } from '@/lib/api-error';
 import { apiUrl, pb } from '@/lib/pocketbase';
@@ -39,19 +40,6 @@ function isStreamRequest(url: string): boolean {
 
 function failureKind(type: string): StreamFailure['kind'] {
   return type === Hls.ErrorTypes.MEDIA_ERROR ? 'media' : type === Hls.ErrorTypes.NETWORK_ERROR ? 'network' : 'other';
-}
-
-function resolution(level: Level): number {
-  return level.width > 0 ? Math.min(level.width, level.height) : level.height;
-}
-
-function playbackLevel(levels: readonly Level[], quality: string): number {
-  const limit = quality === 'auto' ? Number.POSITIVE_INFINITY : Number(quality);
-  const available = levels.map((level, index) => ({ level, index, height: resolution(level) })).filter(({ height }) => height > 0);
-  const belowLimit = available.filter(({ height }) => height <= limit);
-  const candidates = belowLimit.length ? belowLimit : available.filter(({ height }) => height === Math.min(...available.map((item) => item.height)));
-  candidates.sort((a, b) => b.height - a.height || b.level.frameRate - a.level.frameRate || b.level.bitrate - a.level.bitrate);
-  return candidates[0]?.index ?? -1;
 }
 
 export function useHlsPlayback({
@@ -145,6 +133,8 @@ export function useHlsPlayback({
     const hls = new Hls({
       autoStartLoad: false,
       capLevelToPlayerSize: false,
+      // Without it hls.js drops a forced level back to automatic switching on the first level-switching error.
+      preserveManualLevelOnError: true,
       audioPreference: original.current ? { lang: original.current } : undefined,
       xhrSetup: (xhr, requestUrl) => {
         if (isStreamRequest(requestUrl)) {
@@ -198,6 +188,8 @@ export function useHlsPlayback({
         setActualQuality(height > 0 ? height : null);
       }
     });
+    const lockedFailures = new LockedLevelFailures();
+    hls.on(Hls.Events.FRAG_BUFFERED, () => lockedFailures.loaded());
     // Outlives the engine: a reload makes a new one for the same viewing, and an engine that failed again right after
     // would otherwise start over with every step available.
     const failures = recovery.current;
@@ -231,7 +223,10 @@ export function useHlsPlayback({
         url: data.frag?.url ?? data.context?.url ?? data.url,
         code: failure?.code,
       });
-      const { step, delay } = failures.next({ kind: failureKind(data.type), fatal: data.fatal, expired }, video.currentTime);
+      // hls.js keeps a locked level after its fragments ran out of retries and tries it again, reporting each round as non-fatal:
+      // counted, those rounds become a failure for the bounded recovery steps. The locked level itself is never replaced.
+      const lockedLevelFailing = !expired && !data.fatal && data.levelRetry === true && !hls.autoLevelEnabled && lockedFailures.failed(hls.manualLevel);
+      const { step, delay } = failures.next({ kind: failureKind(data.type), fatal: data.fatal || lockedLevelFailing, expired }, video.currentTime);
       switch (step) {
         case 'ignore':
           return;
