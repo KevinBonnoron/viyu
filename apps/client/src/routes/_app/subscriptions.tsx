@@ -439,8 +439,8 @@ function LocalSubscriptions({
   }
   return (
     <>
-      <ContinueWatching items={resume.items} isError={resume.isError} onRetry={resume.retry} />
       <PlatformFilters platforms={platforms} selected={activePlatform} onChange={setPlatform} />
+      <ContinueWatching items={resume.items} isError={resume.isError} onRetry={resume.retry} />
       {waitingForResume && (
         <div aria-live="polite" aria-busy="true">
           <span className="sr-only">{t('subscriptions.loading')}</span>

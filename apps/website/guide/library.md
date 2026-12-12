@@ -14,8 +14,8 @@ player, but not from search or history.
 Unfinished videos show your saved playback progress on their thumbnail in **Feed** and **Subscriptions**, as
 in **History**. Live streams do not show a resume bar.
 
-Above the local feed, **Continue watching** lists the videos you started and did not finish, the last one played
-first, up to twelve.
+Below the platform filter, **Continue watching** lists the videos you started and did not finish, the last one played
+first, up to twelve. The filter narrows the shelf and the list together.
 A video leaves the row when a saved checkpoint reaches 90 % of its duration (including after seeking there), when its
 accumulated watch time reaches 90 %, or when it is marked **Watched** or **Not interested**.
 The shelf is hidden when there is nothing to resume. A video shown there is not repeated in the list below it.
@@ -88,7 +88,7 @@ and creators. The sidebar counts your subscriptions.
   indefinitely postpone the other channels.
   Once a live check finds a stream has ended, listing requests already in flight cannot mark it live again.
   Later listings can still discover a new stream.
-- **Continue watching** also tops the **Videos** tab: the unfinished videos of the channels you follow, narrowed by the
+- **Continue watching** also tops the **Videos** tab, below the platform filter: the unfinished videos of the channels you follow, narrowed by the
   selected channels and platform. Older eligible videos are still found when recent history belongs to other channels.
   It is hidden while you search.
 - Exact publication dates come from the platform or, for YouTube, the channel's public RSS feed. Missing dates are never
