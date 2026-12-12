@@ -171,6 +171,7 @@ export function VideoControls({
   }, [clickIcon]);
   const pointerKind = useRef('');
   const suppressSurfaceClick = useRef(false);
+  const revealedByTap = useRef(false);
   useEffect(() => {
     lastTap.current = null;
     mouseClicks.reset();
@@ -387,6 +388,7 @@ export function VideoControls({
       reveal();
     };
     const pointerDown = (event: PointerEvent) => {
+      revealedByTap.current = false;
       pointerKind.current = event.pointerType;
       inputType.current = touch ? 'touch' : event.pointerType;
       setControlsFocused(false);
@@ -491,6 +493,7 @@ export function VideoControls({
         if (visibleRef.current) {
           hide();
         } else {
+          revealedByTap.current = true;
           reveal();
         }
       }
@@ -532,6 +535,15 @@ export function VideoControls({
       }
     };
     const clickFrame = (event: MouseEvent) => {
+      // The click of the tap that revealed the controls lands on whatever is under the finger once they became interactive.
+      if (revealedByTap.current) {
+        revealedByTap.current = false;
+        if (event.detail !== 0) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+      }
       if (event.target instanceof Element && event.target.closest(SURFACE_CONTROLS)) {
         return;
       }
