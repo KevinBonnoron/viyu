@@ -19,8 +19,8 @@ Viyu plays videos in its own player, streamed through your Viyu server.
 - **Shortcuts**: `Space` or `K` play/pause, `←`/`→` seek five seconds, `M` mute, `F` fullscreen, unless a field or another overlay owns the keys.
 - **Settings menu**: separate **Quality**, **Audio language** and **Playback speed** (0.25× to 2×) sub-menus. Changing quality
   or audio keeps your position and paused state.
-- **Quality**: _Auto_ means the highest available resolution, not bandwidth-adaptive. A fixed resolution picks the best
-  available quality up to that limit. Set your default in Settings → Playback.
+- **Quality**: _Auto_ adapts the resolution to playback conditions and shows the one playing (for example `Auto · 720p`). A fixed
+  resolution picks the best available quality up to that limit and stays on it. Set your default in Settings → Playback.
 - **Audio** starts with the video's original language.
 - **Autoplay** is on by default and can be switched off. If the browser blocks sound, Viyu plays muted and shows **Unmute**.
 - **Chapters**: when a YouTube video has chapters, their boundaries show on the timeline and the current chapter opens a list
