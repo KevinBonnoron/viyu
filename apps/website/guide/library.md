@@ -9,8 +9,7 @@ The home feed combines Viyu's own recommendations (built from your subscriptions
 connected, that source's home feed. Source pills select the local feed or one connected feed; _All_ merges them and removes
 duplicates. A platform filter narrows what is loaded. Pages load automatically as you scroll, with skeletons while waiting
 and a retry on failure. Videos you marked **Not interested** are hidden from the feed and from recommendations next to the
-player, but not from search or history. Collection chips limit the feed's subscribed channels to the selected collection.
-Discovery can still suggest videos from other channels. Connected-source feeds are left out while a collection is selected.
+player, but not from search or history.
 
 Unfinished videos show your saved playback progress on their thumbnail in **Feed** and **Subscriptions**, as
 in **History**. Live streams do not show a resume bar.
