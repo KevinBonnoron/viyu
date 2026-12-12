@@ -26,6 +26,19 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.5.0](https://github.com/KevinBonnoron/viyu/compare/v0.4.0...v0.5.0) (2026-12-12)
+
+
+### Features
+
+* **player:** seek by sliding horizontally on the video ([77d210c](https://github.com/KevinBonnoron/viyu/commit/77d210cb6267c8ccd8f454d495b6cffcd8bfb043)), closes [#59](https://github.com/KevinBonnoron/viyu/issues/59)
+
+
+### Bug Fixes
+
+* **client:** search subscriptions by title only ([d04ea93](https://github.com/KevinBonnoron/viyu/commit/d04ea939ea954c9f78d05c5fea81cfcb65d0db5c))
+* **player:** keep double speed while the held finger moves ([1bd7f48](https://github.com/KevinBonnoron/viyu/commit/1bd7f48073bd5373b8e90524854e3b20d618b404)), closes [#58](https://github.com/KevinBonnoron/viyu/issues/58)
+
 ## [0.4.0](https://github.com/KevinBonnoron/viyu/compare/v0.3.0...v0.4.0) (2026-12-11)
 
 
