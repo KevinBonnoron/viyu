@@ -5,6 +5,7 @@ import { ContinueWatching } from '@/components/continue-watching';
 import { EmptyState } from '@/components/empty-state';
 import { FilterSkeleton } from '@/components/filter-skeleton';
 import { PageTitle } from '@/components/page-title';
+import { PlatformFilters } from '@/components/platform-filters';
 import { SourceFeedView, SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
@@ -66,6 +67,7 @@ function LocalFeed({ sources }: { sources: Source[] }) {
   const { data: subscriptions, isReady: subscriptionsReady, isError: subscriptionsError } = useSubscriptions();
   const { settings } = useUserSettings();
   const [result, setResult] = useState<LocalFeedResult>();
+  const [selectedPlatform, setSelectedPlatform] = useState<string>();
   const [retry, setRetry] = useState(0);
   const [initialSources] = useState(() => sources);
   const [remoteFeeds, setRemoteFeeds] = useState<RemoteFeed[]>(() =>
@@ -148,6 +150,13 @@ function LocalFeed({ sources }: { sources: Source[] }) {
   const resume = useContinueWatching();
   const combined = mergeFeedVideos(hasActivity ? (result?.videos ?? []) : [], remoteFeeds);
   const rest = combined.filter((video) => !resume.ids.has(video.id));
+  const platforms = [...new Set([...rest, ...resume.items.map((item) => item.video)].map((video) => video.platform))].sort();
+  const platform = selectedPlatform && platforms.includes(selectedPlatform) ? selectedPlatform : undefined;
+  if (selectedPlatform !== platform) {
+    setSelectedPlatform(platform);
+  }
+  const shownVideos = platform ? rest.filter((video) => video.platform === platform) : rest;
+  const shownResume = platform ? resume.items.filter((item) => item.video.platform === platform) : resume.items;
   const feedPending = loading || (!likesReady && !likesError) || (!subscriptionsReady && !subscriptionsError) || remoteFeeds.some((feed) => feed.loading);
   const pending = feedPending || (!resume.isReady && !resume.isError);
   const hasErrors = !!error || resume.isError || likesError || subscriptionsError || remoteFeeds.some((feed) => feed.error);
@@ -178,7 +187,8 @@ function LocalFeed({ sources }: { sources: Source[] }) {
   }
   return (
     <div className="space-y-4">
-      <ContinueWatching items={resume.items} isError={resume.isError} onRetry={resume.retry} />
+      <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />
+      <ContinueWatching items={shownResume} isError={resume.isError} onRetry={resume.retry} />
       {(likesError || subscriptionsError) && (
         <p role="alert" className="text-destructive">
           {t('ui.library.loadError')}
@@ -193,8 +203,15 @@ function LocalFeed({ sources }: { sources: Source[] }) {
         </div>
       )}
       {pending && combined.length === 0 && <FilterSkeleton />}
-      {(rest.length > 0 || more.length > 0) && (
-        <VideoGrid videos={rest} sortByPublication={false} historyActions loadWhenEmpty onEndReached={more.length > 0 && !feedPending ? loadMore : undefined} />
+      {(shownVideos.length > 0 || more.length > 0) && (
+        <VideoGrid
+          videos={shownVideos}
+          sortByPublication={false}
+          historyActions
+          filterPlatforms={false}
+          loadWhenEmpty
+          onEndReached={more.length > 0 && !feedPending ? loadMore : undefined}
+        />
       )}
       {pending && (
         <div aria-live="polite" aria-busy="true" className="space-y-4">
