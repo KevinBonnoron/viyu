@@ -380,7 +380,7 @@ function LocalSubscriptions({
         return [];
       }
       const title = item.title || channel.name;
-      if (needle && !foldSearch(`${title} ${channel.name}`).includes(needle)) {
+      if (needle && !foldSearch(title).includes(needle)) {
         return [];
       }
       return [

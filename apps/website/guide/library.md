@@ -80,8 +80,8 @@ The palette does not open over another modal form or confirmation.
 **Subscriptions** shows the newest videos of the channels you follow. Above the channel avatars, collection chips (**All**,
 each collection with its count of new videos, **Unclassified**) narrow the avatars, the timeline and the series tab to one
 collection; the last chip, **Organize**, opens the collections screen (**Create collections** while there are none). Channel
-avatars toggle a filter; selecting a channel narrows the timeline and the search field filters titles
-and creators. The sidebar counts your subscriptions.
+avatars toggle a filter; selecting a channel narrows the timeline and the search field filters titles. The sidebar counts
+your subscriptions.
 
 - The server refreshes the channels you follow in the background, once an hour when they went stale; cached videos show
   immediately and new ones appear as they are stored.

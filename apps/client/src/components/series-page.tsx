@@ -33,7 +33,7 @@ export function SeriesPage({
       ?.filter(
         (series) =>
           (!selectedChannels || selectedChannels.some((channel) => series.platform === channel.platform && series.channelRecordId === channel.id)) &&
-          (!query || foldSearch(series.title).includes(query) || foldSearch(series.channelName).includes(query)),
+          (!query || foldSearch(series.title).includes(query)),
       )
       .sort((a, b) => {
         const aDate = Date.parse(a.latestPublishedAt);

@@ -21,7 +21,7 @@ export const en = {
   'nav.subscriptions': 'Subscriptions',
   'nav.series': 'Series',
   'subscriptions.videos': 'Videos',
-  'subscriptions.search': 'Search videos, series or creators',
+  'subscriptions.search': 'Search videos or series',
   'subscriptions.noSearchResults': 'No videos match your search.',
   'series.noSearchResults': 'No series match your search.',
   'notifications.title': 'Notifications',
