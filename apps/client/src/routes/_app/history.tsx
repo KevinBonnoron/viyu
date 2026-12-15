@@ -13,7 +13,8 @@ import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { api } from '@/lib/api';
-import { ALL_SCOPE, type CollectionScope } from '@/lib/collection-scope';
+import { ALL_SCOPE } from '@/lib/collection-scope';
+import { parseHistorySearch } from '@/lib/route-search';
 import { removeVideoHistory } from '@/lib/watch-history';
 import { useAuth } from '@/providers/auth-provider';
 import { useCollections } from '@/providers/collections-provider';
@@ -22,11 +23,11 @@ import { useActiveSource, useSources } from '@/providers/sources-provider';
 import { useUndo } from '@/providers/undo-provider';
 
 export const Route = createFileRoute('/_app/history')({
-  validateSearch: (): Record<string, never> => ({}),
-  beforeLoad: ({ location }) => {
+  validateSearch: parseHistorySearch,
+  beforeLoad: ({ location, search }) => {
     const params = new URLSearchParams(location.searchStr);
     if (params.has('source')) {
-      throw redirect({ to: '/history', state: { viyuSource: params.get('source') || undefined }, replace: true });
+      throw redirect({ to: '/history', search, state: { viyuSource: params.get('source') || undefined }, replace: true });
     }
   },
   component: HistoryPage,
@@ -60,7 +61,8 @@ function LocalHistory() {
   const { isEnabled } = useSources();
   const offerUndo = useUndo();
   const { collections } = useCollections();
-  const [chosenCollection, setChosenCollection] = useState<CollectionScope>(ALL_SCOPE);
+  const { collection: chosenCollection = ALL_SCOPE } = Route.useSearch();
+  const navigate = Route.useNavigate();
   // A collection deleted meanwhile no longer narrows the history.
   const collection = collections.some((item) => item.id === chosenCollection) ? chosenCollection : ALL_SCOPE;
   const [confirmClear, setConfirmClear] = useState(false);
@@ -104,7 +106,13 @@ function LocalHistory() {
     // Server entries are gone; the per-video local resume positions of this account go with them.
     clearUserPlaybackPositions(user.id);
   };
-  const filters = collections.length > 0 && <CollectionFilters collections={collections} selected={collection} onSelect={setChosenCollection} />;
+  const filters = collections.length > 0 && (
+    <CollectionFilters
+      collections={collections}
+      selected={collection}
+      onSelect={(next) => void navigate({ search: { collection: next === ALL_SCOPE ? undefined : next }, state: (current) => current, replace: true })}
+    />
+  );
   let content: ReactNode;
   if (isError) {
     content = (
