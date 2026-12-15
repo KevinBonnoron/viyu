@@ -38,8 +38,8 @@ import {
   UNCLASSIFIED_SCOPE,
 } from '@/lib/collection-scope';
 import { platformName } from '@/lib/platforms';
-import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
 import { parseSubscriptionsSearch, type SubscriptionsSearch } from '@/lib/route-search';
+import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
 import { foldSearch } from '@/lib/text';
 import { useAuth } from '@/providers/auth-provider';
 import { useCollections } from '@/providers/collections-provider';
