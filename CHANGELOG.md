@@ -26,6 +26,32 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.5.0](https://github.com/KevinBonnoron/viyu/compare/v0.4.0...v0.5.0) (2026-12-15)
+
+
+### ⚠ BREAKING CHANGES
+
+* **feed:** drop the collection filter from Feed
+
+### Features
+
+* **client:** filter history by collection ([eda8770](https://github.com/KevinBonnoron/viyu/commit/eda87700c12575fd49b757bdd4e8fc2f35194754)), closes [#64](https://github.com/KevinBonnoron/viyu/issues/64)
+* **client:** keep the subscriptions filters in the URL ([#79](https://github.com/KevinBonnoron/viyu/issues/79)) ([df08187](https://github.com/KevinBonnoron/viyu/commit/df08187620ce4e11dd087cd935dc94f3572e832e))
+* **feed:** drop the collection filter from Feed ([7347817](https://github.com/KevinBonnoron/viyu/commit/7347817b55c41ad550a3912c4532ddf093a5719d)), closes [#65](https://github.com/KevinBonnoron/viyu/issues/65)
+* **player:** seek by sliding horizontally on the video ([77d210c](https://github.com/KevinBonnoron/viyu/commit/77d210cb6267c8ccd8f454d495b6cffcd8bfb043)), closes [#59](https://github.com/KevinBonnoron/viyu/issues/59)
+
+
+### Bug Fixes
+
+* **client:** search subscriptions by title only ([d04ea93](https://github.com/KevinBonnoron/viyu/commit/d04ea939ea954c9f78d05c5fea81cfcb65d0db5c))
+* **client:** show buffering spinner on play button while resuming ([425d6fe](https://github.com/KevinBonnoron/viyu/commit/425d6fe7fd6e8f57ba69f523767deede0b4fadb0)), closes [#67](https://github.com/KevinBonnoron/viyu/issues/67)
+* **client:** show the platform filter above Continue watching ([6f60627](https://github.com/KevinBonnoron/viyu/commit/6f606276d5f77bafabd505f2c3229bdf43f13b5d)), closes [#63](https://github.com/KevinBonnoron/viyu/issues/63)
+* **player:** close the settings menu after choosing an option ([40ba020](https://github.com/KevinBonnoron/viyu/commit/40ba0208327141105c205c7c60d2e520af9df2c6)), closes [#77](https://github.com/KevinBonnoron/viyu/issues/77)
+* **player:** hide touch controls after an interrupted timeline touch ([7ec67c4](https://github.com/KevinBonnoron/viyu/commit/7ec67c44ff6a0f6a46ce3de9bfe801d43330725b)), closes [#75](https://github.com/KevinBonnoron/viyu/issues/75)
+* **player:** ignore the click of a tap that revealed the touch controls ([3d9115e](https://github.com/KevinBonnoron/viyu/commit/3d9115eca3e3a17465bf9d72da125f609663f89a)), closes [#73](https://github.com/KevinBonnoron/viyu/issues/73)
+* **player:** keep a forced quality locked after stream errors ([68f5479](https://github.com/KevinBonnoron/viyu/commit/68f5479a7ac894ccada07592987b9f3e6cd4e97f)), closes [#68](https://github.com/KevinBonnoron/viyu/issues/68)
+* **player:** keep double speed while the held finger moves ([1bd7f48](https://github.com/KevinBonnoron/viyu/commit/1bd7f48073bd5373b8e90524854e3b20d618b404)), closes [#58](https://github.com/KevinBonnoron/viyu/issues/58)
+
 ## [0.4.0](https://github.com/KevinBonnoron/viyu/compare/v0.3.0...v0.4.0) (2026-12-11)
 
 
