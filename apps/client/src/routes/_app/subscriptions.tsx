@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { FolderInput, Users } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { subscribedVideoCollection } from '@/collections/subscribed-video.collection';
 import type { WatchHistoryScope } from '@/collections/watch-history.collection';
 import { ChannelFilters } from '@/components/channel-filters';
@@ -39,6 +39,7 @@ import {
 } from '@/lib/collection-scope';
 import { platformName } from '@/lib/platforms';
 import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
+import { parseSubscriptionsSearch, type SubscriptionsSearch } from '@/lib/route-search';
 import { foldSearch } from '@/lib/text';
 import { useAuth } from '@/providers/auth-provider';
 import { useCollections } from '@/providers/collections-provider';
@@ -47,30 +48,48 @@ import { useSubscriptions } from '@/providers/subscriptions-provider';
 import type { ChannelRecord, ChannelResult, SubscriptionLive, VideoResult } from '@/types';
 
 export const Route = createFileRoute('/_app/subscriptions')({
-  validateSearch: (search: Record<string, unknown>): { tab?: 'videos' | 'series'; collection?: string } => ({
-    tab: search.tab === 'series' || search.tab === 'videos' ? search.tab : undefined,
-    collection: typeof search.collection === 'string' && search.collection !== '' ? search.collection : undefined,
-  }),
+  validateSearch: parseSubscriptionsSearch,
   beforeLoad: ({ location, search }) => {
     const params = new URLSearchParams(location.searchStr);
     if (params.has('source')) {
-      throw redirect({ to: '/subscriptions', search: { tab: search.tab }, state: { viyuSource: params.get('source') || undefined }, replace: true });
+      throw redirect({ to: '/subscriptions', search, state: { viyuSource: params.get('source') || undefined }, replace: true });
     }
   },
   component: SubscriptionsPage,
 });
 
 function SubscriptionsPage() {
-  const { tab, collection } = Route.useSearch();
+  const { tab, collection, channel: selected, platform, q, order = 'desc' } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  // The state is kept: it carries the source the search dialog opens on.
+  const updateSearch = (update: (current: SubscriptionsSearch) => SubscriptionsSearch) =>
+    void navigate({ search: update, state: (current) => current, replace: true });
   const series = tab === 'series';
   const { t, language } = useI18n();
   const { data: subscriptions, byChannel, isReady } = useSubscriptions();
   const { collections } = useCollections();
   const { items: newVideos } = useNotifications();
-  const [selected, setSelected] = useState<string>();
-  const [chosenScope, setChosenScope] = useState<CollectionScope>(collection ?? ALL_SCOPE);
-  const [search, setSearch] = useState('');
-  const [order, setOrder] = useState<ChronologicalOrder>('desc');
+  const [search, setSearch] = useState(q ?? '');
+  const [seenQuery, setSeenQuery] = useState(q);
+  // A query changed from outside the field (the sidebar link, the browser history) replaces what was typed.
+  if (q !== seenQuery) {
+    setSeenQuery(q);
+    if (q !== (search.trim() || undefined)) {
+      setSearch(q ?? '');
+    }
+  }
+  const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
+  const currentQuery = useRef(q);
+  useEffect(() => {
+    currentQuery.current = q;
+  });
+  // Only a change of the typed text writes the URL: with `q` as a dependency, a query just replaced from outside would be written back over.
+  useEffect(() => {
+    const next = typed || undefined;
+    if (next !== currentQuery.current) {
+      void navigate({ search: (current) => ({ ...current, q: next }), state: (current) => current, replace: true });
+    }
+  }, [typed, navigate]);
   const query = foldSearch(search.trim());
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [seriesCount, setSeriesCount] = useState<number | null>(null);
@@ -81,7 +100,7 @@ function SubscriptionsPage() {
   }
   const known = useMemo(() => new Set(collections.map((collection) => collection.id)), [collections]);
   const anyUnclassified = useMemo(() => hasUnclassified(subscriptions, known), [subscriptions, known]);
-  const scope = effectiveScope(chosenScope, known, anyUnclassified);
+  const scope = effectiveScope(collection ?? ALL_SCOPE, known, anyUnclassified);
   const scopeCounts = useMemo(() => newVideoCounts(newVideos, byChannel, known), [newVideos, byChannel, known]);
   const scoped = useMemo(() => scopeSubscriptions(subscriptions, scope, known), [subscriptions, scope, known]);
   const filters = useMemo(
@@ -104,12 +123,6 @@ function SubscriptionsPage() {
       setSeriesCount(0);
     }
   }, [emptyScope]);
-  // A collection named by the link (from the collections list) becomes the chip scope; the chips keep it from there.
-  useEffect(() => {
-    if (collection) {
-      setChosenScope(collection);
-    }
-  }, [collection]);
   // The channels in no collection, sorted one at a time in the triage dialog (which takes the queue as it was when it opened).
   const [sorting, setSorting] = useState<string[]>();
   const unclassified = useMemo(
@@ -151,7 +164,14 @@ function SubscriptionsPage() {
       <PageTitle description={t('ui.library.subscriptionsDescription')}>{t('nav.subscriptions')}</PageTitle>
       <div className="space-y-2">
         {isReady && (
-          <CollectionFilters collections={collections} selected={scope} unclassified={anyUnclassified} counts={scopeCounts} manage onSelect={setChosenScope} />
+          <CollectionFilters
+            collections={collections}
+            selected={scope}
+            unclassified={anyUnclassified}
+            counts={scopeCounts}
+            manage
+            onSelect={(next) => updateSearch((current) => ({ ...current, collection: next === ALL_SCOPE ? undefined : next, channel: undefined }))}
+          />
         )}
         <div className="min-w-0">
           {!isReady ? (
@@ -168,7 +188,7 @@ function SubscriptionsPage() {
               channels={filters}
               selected={selectedFilter ? filterIdentity(selectedFilter) : undefined}
               live={liveFilters}
-              onSelect={setSelected}
+              onSelect={(next) => updateSearch((current) => ({ ...current, channel: next }))}
             />
           ) : null}
         </div>
@@ -224,7 +244,7 @@ function SubscriptionsPage() {
             grouping={grouping}
             onGrouped={() => {
               const grouped = filterIdentity(selectedFilter);
-              setSelected((current) => (current === grouped ? undefined : current));
+              updateSearch((current) => (current.channel === grouped ? { ...current, channel: undefined } : current));
             }}
           />
         )}
@@ -232,8 +252,9 @@ function SubscriptionsPage() {
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b">
           <nav aria-label={t('nav.subscriptions')} className="flex gap-2">
             <Link
+              from="/subscriptions"
               to="/subscriptions"
-              search={{ tab: 'videos' }}
+              search={(current) => ({ ...current, tab: 'videos' })}
               aria-current={!series ? 'page' : undefined}
               className={`border-b-2 px-3 py-2 text-sm font-medium ${!series ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
@@ -243,8 +264,9 @@ function SubscriptionsPage() {
               )}
             </Link>
             <Link
+              from="/subscriptions"
               to="/subscriptions"
-              search={{ tab: 'series' }}
+              search={(current) => ({ ...current, tab: 'series' })}
               aria-current={series ? 'page' : undefined}
               className={`border-b-2 px-3 py-2 text-sm font-medium ${series ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
@@ -263,7 +285,10 @@ function SubscriptionsPage() {
               onChange={(event) => setSearch(event.target.value)}
               className="min-w-0 flex-1"
             />
-            <ChronologicalOrderSelect value={order} onChange={setOrder} />
+            <ChronologicalOrderSelect
+              value={order}
+              onChange={(next) => updateSearch((current) => ({ ...current, order: next === 'asc' ? 'asc' : undefined }))}
+            />
           </div>
         </div>
       </div>
@@ -283,6 +308,8 @@ function SubscriptionsPage() {
               active={!series}
               query={search.trim()}
               order={order}
+              platform={platform}
+              onPlatformChange={(next) => updateSearch((current) => ({ ...current, platform: next }))}
             />
           </div>
           {seriesOpened && (
@@ -305,6 +332,8 @@ function LocalSubscriptions({
   active,
   query,
   order,
+  platform,
+  onPlatformChange,
 }: {
   scope: CollectionScope;
   channelSelected: boolean;
@@ -314,6 +343,8 @@ function LocalSubscriptions({
   active: boolean;
   query: string;
   order: ChronologicalOrder;
+  platform?: string;
+  onPlatformChange: (platform?: string) => void;
 }) {
   const { t } = useI18n();
   const { data: subscriptions = [], isReady, hasHidden } = useSubscriptions();
@@ -330,7 +361,6 @@ function LocalSubscriptions({
       ),
     [subscriptions],
   );
-  const [platform, setPlatform] = useState<string>();
   const scoped = useMemo(() => {
     const records = new Map(
       subscriptions.flatMap((subscription) =>
@@ -439,7 +469,7 @@ function LocalSubscriptions({
   }
   return (
     <>
-      <PlatformFilters platforms={platforms} selected={activePlatform} onChange={setPlatform} />
+      <PlatformFilters platforms={platforms} selected={activePlatform} onChange={onPlatformChange} />
       <ContinueWatching items={resume.items} isError={resume.isError} onRetry={resume.retry} />
       {waitingForResume && (
         <div aria-live="polite" aria-busy="true">
