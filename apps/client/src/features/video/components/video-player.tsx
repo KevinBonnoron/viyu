@@ -215,9 +215,9 @@ function VideoPlayer({
   const recommendationStatuses = useVideoStatuses(recommendationIds);
   const hideWatched = useHideWatched();
   const hideSubscriberOnly = useHideSubscriberOnly();
-  // Until the statuses are known, a watched or dismissed video would show and then vanish; a failed load shows the suggestions unfiltered.
+  // Unknown settings or statuses (still loading, or failed) cannot tell which videos to hide: the end screen offers Replay alone.
   const endSuggestions =
-    ended && endKind === 'suggestions' && (recommendationStatuses.isReady || recommendationStatuses.isError)
+    ended && endKind === 'suggestions' && preferencesLoaded && recommendationStatuses.isReady && !recommendationStatuses.isError
       ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, {
           exclude: listKeys,
           currentId: videoId,
