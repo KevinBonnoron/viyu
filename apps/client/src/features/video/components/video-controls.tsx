@@ -1133,7 +1133,10 @@ export function VideoControls({
           onKeyDown={menuKeyboard}
           className={cn(
             'pointer-events-auto absolute right-3 z-20 w-72 max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-xl border border-white/15 bg-zinc-950/95 p-1.5 shadow-xl backdrop-blur-md',
-            touch ? 'top-14 max-h-[calc(100%-4.5rem)]' : 'bottom-16 max-h-[calc(100%-5rem)]',
+            // Full screen on touch, the menu must end above the buttons row and the seek bar, whose height this mirrors.
+            touch
+              ? cn('top-14', fullscreen ? 'max-h-[calc(100%-9.25rem-max(0.75rem,env(safe-area-inset-bottom)))]' : 'max-h-[calc(100%-4.5rem)]')
+              : 'bottom-16 max-h-[calc(100%-5rem)]',
           )}
         >
           {menuPage === 'root' ? (

@@ -51,6 +51,10 @@ import { usePlaybackPrivacy } from '@/providers/playback-privacy-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { SponsorSegment, VideoResult } from '@/types';
 
+// Without a poster, Android WebView paints its own grey play icon over the frame until the first frame is decoded. Once it is,
+// the poster goes: a paused video (autoplay off or blocked) would otherwise keep showing it instead of that frame.
+const TRANSPARENT_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 /** The page before the video is known: player frame, then the title, the channel line and description. */
 export function PlayerSkeleton() {
   const { t } = useI18n();
@@ -137,6 +141,7 @@ function VideoPlayer({
   const advancedOnEnd = useRef(false);
   const sponsorSkipPending = useRef(false);
   const [ended, setEnded] = useState(false);
+  const [framedVersion, setFramedVersion] = useState<number>();
   const [activeSponsorSegment, setActiveSponsorSegment] = useState<SponsorSegment | null>(null);
   const { reaction, isReady: reactionReady } = useVideoReaction(videoId);
   const { settings, isReady: preferencesLoaded, isError: preferencesFailed } = useUserSettings();
@@ -530,6 +535,7 @@ function VideoPlayer({
               tabIndex={playerError || showEndScreen ? -1 : 0}
               aria-label={t('player.controls.player')}
               playsInline
+              poster={framedVersion === streamVersion ? undefined : TRANSPARENT_POSTER}
               autoPlay={autoplay.autoPlay}
               className="w-full h-full object-contain outline-none"
               onPlay={() => {
@@ -587,6 +593,8 @@ function VideoPlayer({
                   mediaError();
                 }
               }}
+              onEmptied={() => setFramedVersion(undefined)}
+              onLoadedData={() => setFramedVersion(streamVersion)}
               onLoadedMetadata={() => {
                 checkpoint.noteLoaded();
                 if (videoRef.current) {

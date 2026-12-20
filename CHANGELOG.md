@@ -8,6 +8,8 @@
 
 ### Fixed
 
+* Show a black player with the loading spinner while a video loads on Android instead of the WebView's default grey play icon.
+* Keep the player settings menu above the seek bar and buttons in full screen on touch screens, such as a phone held sideways; longer lists scroll inside it.
 * Leave videos paused when the browser blocks autoplay with sound instead of automatically muting them, including when returning to a video.
 * Keep ranked API positions for home-feed videos also returned by connected sources, retaining the connected session on each card and deduplicating paginated source results.
 * Preserve eligible cached subscription videos during public-search outages, and filter hidden subscriptions before the bounded candidate limit while keeping unfiltered discovery seeds and live-history exceptions.
