@@ -34,7 +34,7 @@ import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
-import { useUserSettings } from '@/hooks/useUserSettings';
+import { useHideSubscriberOnly, useHideWatched, useUserSettings } from '@/hooks/useUserSettings';
 import { useVideoDuration } from '@/hooks/useVideoDuration';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
@@ -213,9 +213,16 @@ function VideoPlayer({
   const recommendations = useRecommendations(videoId, !!videoMeta);
   const recommendationIds = useMemo(() => recommendations.videos.map((video) => video.id), [recommendations.videos]);
   const recommendationStatuses = useVideoStatuses(recommendationIds);
+  const hideWatched = useHideWatched();
+  const hideSubscriberOnly = useHideSubscriberOnly();
   const endSuggestions =
     ended && endKind === 'suggestions'
-      ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, { exclude: listKeys, currentId: videoId })
+      ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, {
+          exclude: listKeys,
+          currentId: videoId,
+          hideWatched,
+          hideSubscriberOnly,
+        })
       : [];
 
   // The player of another video starts from a clean end: no overlay, no pending advance.

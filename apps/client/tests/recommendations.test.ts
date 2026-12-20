@@ -36,3 +36,20 @@ test('the end screen offers at most four visible recommendations, in order, neve
   expect(endScreenSuggestions(list.slice(0, 2), new Map())).toHaveLength(2);
   expect(endScreenSuggestions([], new Map())).toEqual([]);
 });
+
+test('the end screen leaves out what the settings hide, but never a stream in progress', () => {
+  const videos = [
+    { ...video('watched'), live: false },
+    { ...video('streaming'), live: true },
+    { ...video('restricted'), subscriberOnly: true },
+    video('fresh'),
+  ] as VideoResult[];
+  const statuses = new Map([
+    ['watched', { watched: true }],
+    ['streaming', { watched: true }],
+  ]);
+  const ids = (options: Parameters<typeof endScreenSuggestions>[2]) => endScreenSuggestions(videos, statuses, options).map((item) => item.id);
+  expect(ids({})).toEqual(['watched', 'streaming', 'restricted', 'fresh']);
+  expect(ids({ hideWatched: true })).toEqual(['streaming', 'restricted', 'fresh']);
+  expect(ids({ hideSubscriberOnly: true })).toEqual(['watched', 'streaming', 'fresh']);
+});
