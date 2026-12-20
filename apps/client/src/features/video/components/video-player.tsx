@@ -141,7 +141,7 @@ function VideoPlayer({
   const advancedOnEnd = useRef(false);
   const sponsorSkipPending = useRef(false);
   const [ended, setEnded] = useState(false);
-  const [hasFrame, setHasFrame] = useState(false);
+  const [framedVersion, setFramedVersion] = useState<number>();
   const [activeSponsorSegment, setActiveSponsorSegment] = useState<SponsorSegment | null>(null);
   const { reaction, isReady: reactionReady } = useVideoReaction(videoId);
   const { settings, isReady: preferencesLoaded, isError: preferencesFailed } = useUserSettings();
@@ -535,7 +535,7 @@ function VideoPlayer({
               tabIndex={playerError || showEndScreen ? -1 : 0}
               aria-label={t('player.controls.player')}
               playsInline
-              poster={hasFrame ? undefined : TRANSPARENT_POSTER}
+              poster={framedVersion === streamVersion ? undefined : TRANSPARENT_POSTER}
               autoPlay={autoplay.autoPlay}
               className="w-full h-full object-contain outline-none"
               onPlay={() => {
@@ -593,8 +593,8 @@ function VideoPlayer({
                   mediaError();
                 }
               }}
-              onEmptied={() => setHasFrame(false)}
-              onLoadedData={() => setHasFrame(true)}
+              onEmptied={() => setFramedVersion(undefined)}
+              onLoadedData={() => setFramedVersion(streamVersion)}
               onLoadedMetadata={() => {
                 checkpoint.noteLoaded();
                 if (videoRef.current) {
