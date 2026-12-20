@@ -1,8 +1,14 @@
 import { eq, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { createFileRoute, Link, redirect, useLocation } from '@tanstack/react-router';
 import { Clock, Trash2 } from 'lucide-react';
-import { type ReactNode, useMemo, useState } from 'react';
-import { scopedWatchHistoryCollection, watchHistoryCollection, watchHistoryScopeKey } from '@/collections/watch-history.collection';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
+import {
+  scopedWatchHistoryCollection,
+  searchedWatchHistoryCollection,
+  type WatchHistoryScope,
+  watchHistoryCollection,
+  watchHistoryScopeKey,
+} from '@/collections/watch-history.collection';
 import { CollectionFilters } from '@/components/collection-filters';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState } from '@/components/empty-state';
@@ -10,8 +16,10 @@ import { PageTitle } from '@/components/page-title';
 import { type SavedVideoEntry, SavedVideoGrid } from '@/components/saved-video-grid';
 import { SourceFeedView, SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
+import { useSearchParamText } from '@/hooks/useSearchParamText';
 import { api } from '@/lib/api';
 import { ALL_SCOPE } from '@/lib/collection-scope';
 import { parseHistorySearch } from '@/lib/route-search';
@@ -61,13 +69,25 @@ function LocalHistory() {
   const { isEnabled } = useSources();
   const offerUndo = useUndo();
   const { collections } = useCollections();
-  const { collection: chosenCollection = ALL_SCOPE } = Route.useSearch();
+  const { collection: chosenCollection = ALL_SCOPE, q } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const writeQuery = useCallback(
+    (next: string | undefined) => void navigate({ search: (current) => ({ ...current, q: next }), state: (current) => current, replace: true }),
+    [navigate],
+  );
+  const [search, setSearch] = useSearchParamText(q, writeQuery);
   // A collection deleted meanwhile no longer narrows the history.
   const collection = collections.some((item) => item.id === chosenCollection) ? chosenCollection : ALL_SCOPE;
   const [confirmClear, setConfirmClear] = useState(false);
-  const source = collection ? scopedWatchHistoryCollection(userId, { kind: 'collection', id: collection }) : watchHistoryCollection;
-  const sourceKey = collection ? watchHistoryScopeKey(userId, { kind: 'collection', id: collection }) : userId;
+  const source = useMemo(() => {
+    const scope: WatchHistoryScope | undefined = collection ? { kind: 'collection', id: collection } : undefined;
+    if (q) {
+      return searchedWatchHistoryCollection(userId, scope, q);
+    }
+    return scope ? scopedWatchHistoryCollection(userId, scope) : watchHistoryCollection;
+  }, [userId, collection, q]);
+  const scopeKey = collection ? watchHistoryScopeKey(userId, { kind: 'collection', id: collection }) : userId;
+  const sourceKey = q ? `${scopeKey}|search:${q}` : scopeKey;
   const { data, isReady, isError, hasNextPage, isFetchingNextPage, fetchNextPage } = useLiveInfiniteQuery(
     (q) =>
       q
@@ -106,12 +126,30 @@ function LocalHistory() {
     // Server entries are gone; the per-video local resume positions of this account go with them.
     clearUserPlaybackPositions(user.id);
   };
-  const filters = collections.length > 0 && (
-    <CollectionFilters
-      collections={collections}
-      selected={collection}
-      onSelect={(next) => void navigate({ search: { collection: next === ALL_SCOPE ? undefined : next }, state: (current) => current, replace: true })}
-    />
+  const filters = (
+    <div className="space-y-3">
+      <Input
+        type="search"
+        aria-label={t('history.search')}
+        placeholder={t('history.search')}
+        value={search}
+        onChange={(event) => setSearch(event.target.value)}
+        className="sm:max-w-md"
+      />
+      {collections.length > 0 && (
+        <CollectionFilters
+          collections={collections}
+          selected={collection}
+          onSelect={(next) =>
+            void navigate({
+              search: (current) => ({ ...current, collection: next === ALL_SCOPE ? undefined : next }),
+              state: (current) => current,
+              replace: true,
+            })
+          }
+        />
+      )}
+    </div>
   );
   let content: ReactNode;
   if (isError) {
@@ -125,7 +163,7 @@ function LocalHistory() {
   } else {
     content = (
       <>
-        {data.length > 0 && (
+        {data.length > 0 && !q && (
           <div className="-mt-2 mb-4 flex justify-end">
             <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)}>
               <Trash2 aria-hidden="true" className="size-4" />
@@ -133,8 +171,8 @@ function LocalHistory() {
             </Button>
           </div>
         )}
-        {data.length === 0 && collection ? (
-          <p className="mt-4 text-muted-foreground">{t('history.collectionEmpty')}</p>
+        {data.length === 0 && (q || collection) ? (
+          <p className="mt-4 text-muted-foreground">{t(q ? 'history.noSearchResults' : 'history.collectionEmpty')}</p>
         ) : (
           data.length === 0 && (
             <EmptyState icon={Clock} title={t('history.emptyTitle')} description={t('history.emptyDescription')}>

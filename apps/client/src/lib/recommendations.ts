@@ -28,13 +28,23 @@ export function visibleRecommendations(
   return videos.filter((video) => !exclude?.has(videoKey(video)) && statuses.get(video.id)?.reaction !== 'not_interested');
 }
 
-/** The videos offered when playback ends: the first visible recommendations, never the video that just played. */
+/**
+ * The videos offered when playback ends: the first visible recommendations, never the video that just played, nor what the
+ * settings hide from discovery lists (`hideWatched`, `hideSubscriberOnly`).
+ */
 export function endScreenSuggestions(
   videos: readonly VideoResult[],
-  statuses: ReadonlyMap<string, Pick<VideoStatus, 'reaction'>>,
-  { exclude, currentId }: { exclude?: ReadonlySet<string>; currentId?: string } = {},
+  statuses: ReadonlyMap<string, Partial<Pick<VideoStatus, 'reaction' | 'watched'>>>,
+  {
+    exclude,
+    currentId,
+    hideWatched = false,
+    hideSubscriberOnly = false,
+  }: { exclude?: ReadonlySet<string>; currentId?: string; hideWatched?: boolean; hideSubscriberOnly?: boolean } = {},
 ): VideoResult[] {
   return visibleRecommendations(videos, statuses, exclude)
-    .filter((video) => video.id !== currentId)
+    .filter(
+      (video) => video.id !== currentId && !(hideWatched && !video.live && statuses.get(video.id)?.watched) && !(hideSubscriberOnly && video.subscriberOnly),
+    )
     .slice(0, END_SCREEN_SUGGESTIONS);
 }

@@ -25,6 +25,15 @@ export function nextDurationWatched(stored: number, savedPlayed: number, played:
 const WATCHED_FRACTION = 0.9;
 
 /**
+ * Where a video opened again starts: at its remembered position, unless that position is past the point where the video
+ * counts as watched (the playback was left during the credits, or the media never fired `ended`). Seeking there would land
+ * on the last frames, so it starts over.
+ */
+export function resumeStart(position: number, duration: number): number {
+  return Number.isFinite(duration) && duration > 0 && position >= duration * WATCHED_FRACTION ? 0 : position;
+}
+
+/**
  * Whether a checkpoint marks the video watched: its media position or the watch time accumulated on the row reached 90 % of
  * the video's duration. An unknown duration never does. The flag is only ever raised by a checkpoint, never lowered.
  */

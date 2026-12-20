@@ -51,8 +51,10 @@ Settings → Playback has two groups:
 - **Player behaviour**: default quality, autoplay, automatic SponsorBlock skipping.
 - **Content and display**: hide Shorts, hide watched videos, hide subscriber-only videos (Twitch) and original titles.
 
-Hiding watched videos applies to feeds, subscriptions and search, never to history or likes, and is based on your account's
-Viyu history, not your full YouTube history. Hiding subscriber-only videos also keeps them out of
+Hiding watched videos applies to feeds, subscriptions and end-of-video suggestions, never to search, channel pages, history or
+likes, so a video you look for stays findable, nor to a stream still live. It is based on your account's Viyu history, not
+your full YouTube history.
+Hiding subscriber-only videos also keeps them out of
 **Continue watching** and new-video notifications.
 
 ## Native apps

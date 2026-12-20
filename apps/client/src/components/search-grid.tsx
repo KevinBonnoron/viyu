@@ -1,6 +1,6 @@
 import { MediaGrid } from '@/components/media-grid';
 import { VideoCard } from '@/features/video';
-import { useVisibleVideos } from '@/hooks/useVisibleVideos';
+import { LOOKUP_HIDDEN, useVisibleVideos } from '@/hooks/useVisibleVideos';
 import { resumeProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import { isChannelResult, type SearchResult } from '@/types';
@@ -11,7 +11,7 @@ const identityOf = (result: SearchResult) => `${isChannelResult(result) ? 'chann
 
 export function SearchGrid({ results, onEndReached }: { results: SearchResult[]; onEndReached?: () => void }) {
   const { t } = useI18n();
-  const { visible, statuses } = useVisibleVideos(results, videoOf, { discovery: true, hideDismissed: false });
+  const { visible, statuses } = useVisibleVideos(results, videoOf, LOOKUP_HIDDEN);
   if (results.length > 0 && visible.length === 0) {
     return <p className="text-sm text-muted-foreground">{t('video.allHidden')}</p>;
   }

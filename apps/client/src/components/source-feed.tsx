@@ -8,6 +8,7 @@ import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { VideoGrid } from '@/features/video';
 import { SubscriptionVideos } from '@/features/video/components/subscription-videos';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
+import { DISCOVERY_HIDDEN, NOTHING_HIDDEN } from '@/hooks/useVisibleVideos';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
 import { isSourceActive } from '@/lib/source-activation';
@@ -154,7 +155,7 @@ function ConnectedFeed({ platform, kind }: { platform: string; kind: SourceFeedK
             videos={videos}
             sortByPublication={kind !== 'history'}
             historyActions={kind === 'home'}
-            showWatched={kind === 'history'}
+            hidden={kind === 'history' ? NOTHING_HIDDEN : DISCOVERY_HIDDEN}
             onEndReached={loadMore}
           />
         ))}

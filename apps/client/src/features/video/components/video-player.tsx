@@ -34,7 +34,7 @@ import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
-import { useUserSettings } from '@/hooks/useUserSettings';
+import { useHideSubscriberOnly, useHideWatched, useUserSettings } from '@/hooks/useUserSettings';
 import { useVideoDuration } from '@/hooks/useVideoDuration';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
@@ -213,9 +213,30 @@ function VideoPlayer({
   const recommendations = useRecommendations(videoId, !!videoMeta);
   const recommendationIds = useMemo(() => recommendations.videos.map((video) => video.id), [recommendations.videos]);
   const recommendationStatuses = useVideoStatuses(recommendationIds);
+  const hideWatched = useHideWatched();
+  const hideSubscriberOnly = useHideSubscriberOnly();
+  const suggestionsShown = ended && endKind === 'suggestions';
+  const { isError: suggestionStatusesFailed, retry: retrySuggestionStatuses } = recommendationStatuses;
+  // Failed chunks stay failed until retried; reaching the end screen is when their statuses are needed. Once per end screen:
+  // a retry that fails again would otherwise retry in a loop.
+  const retriedSuggestionStatuses = useRef(false);
+  useEffect(() => {
+    if (!suggestionsShown) {
+      retriedSuggestionStatuses.current = false;
+    } else if (suggestionStatusesFailed && !retriedSuggestionStatuses.current) {
+      retriedSuggestionStatuses.current = true;
+      retrySuggestionStatuses();
+    }
+  }, [suggestionsShown, suggestionStatusesFailed, retrySuggestionStatuses]);
+  // Unknown settings or statuses (still loading, or failed) cannot tell which videos to hide: the end screen offers Replay alone.
   const endSuggestions =
-    ended && endKind === 'suggestions'
-      ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, { exclude: listKeys, currentId: videoId })
+    suggestionsShown && preferencesLoaded && recommendationStatuses.isReady && !suggestionStatusesFailed
+      ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, {
+          exclude: listKeys,
+          currentId: videoId,
+          hideWatched,
+          hideSubscriberOnly,
+        })
       : [];
 
   // The player of another video starts from a clean end: no overlay, no pending advance.

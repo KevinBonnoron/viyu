@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resumeStart } from '@/features/video/utils/playback-checkpoint';
 import { playbackPositionKey } from '@/features/video/utils/playback-position';
 import { useVideoHistory } from '@/hooks/useVideoStatuses';
 import { useAuth } from '@/providers/auth-provider';
@@ -40,6 +41,7 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
     } catch {
       // Server history remains available if local storage is unavailable or invalid.
     }
+    position = resumeStart(position, video.duration || row?.expand?.video?.duration || 0);
     if (startAt != null) {
       position = startAt;
     }

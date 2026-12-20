@@ -27,8 +27,9 @@ export function parseSubscriptionsSearch(search: Record<string, unknown>): Subsc
 
 export interface HistorySearch {
   collection?: string;
+  q?: string;
 }
 
 export function parseHistorySearch(search: Record<string, unknown>): HistorySearch {
-  return { collection: text(search.collection) };
+  return { collection: text(search.collection), q: text(search.q) };
 }

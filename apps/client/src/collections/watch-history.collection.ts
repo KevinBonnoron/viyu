@@ -1,5 +1,6 @@
 import { createCollection } from '@tanstack/react-db';
 import { pocketbaseCollectionOptions } from 'pocketbase-db-collection';
+import { TRANSLATION_LANGUAGE } from '@/features/video/utils/titles';
 import { pb } from '@/lib/pocketbase';
 import { shareSubsets } from '@/lib/shared-subsets';
 import type { WatchHistoryRecord } from '@/types';
@@ -60,6 +61,16 @@ export function scopedWatchHistoryCollection(userId: string, scope: WatchHistory
     }
   }
   return collection;
+}
+
+/**
+ * The history of `userId` (within `scope` when given) whose video title or channel name contains `term`, as PocketBase
+ * matches it (case folded for ASCII only). Not kept like the scoped histories: one per search, released by TanStack DB once
+ * no query reads it.
+ */
+export function searchedWatchHistoryCollection(userId: string, scope: WatchHistoryScope | undefined, term: string): WatchHistoryCollection {
+  const search = pb.filter(`(video.titles.original ~ {:term} || video.titles.${TRANSLATION_LANGUAGE} ~ {:term} || video.channel.name ~ {:term})`, { term });
+  return createHistoryCollection(scope ? `${scopeFilter(userId, scope)} && ${search}` : search);
 }
 
 /** Reads again the histories scoped by the account's subscriptions or collections, after their membership changed. */

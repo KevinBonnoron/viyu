@@ -24,6 +24,7 @@ import { useChannelVideoCount } from '@/hooks/useChannelVideoCount';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { seriesSettled, useChannelSeries } from '@/hooks/useSeriesRecords';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
+import { LOOKUP_HIDDEN } from '@/hooks/useVisibleVideos';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
 import { ChannelLink, VideoLink } from '@/lib/links';
@@ -293,6 +294,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
           emptyMessage={t('channel.empty')}
           excludedPlatformId={platform === 'twitch' ? nativeId.toLowerCase() : undefined}
           decorate={viaSession}
+          hidden={LOOKUP_HIDDEN}
         />
         {youtube && (
           <div hidden={activeTab !== 'series'}>
