@@ -21,12 +21,13 @@ export function useSearchParamText(param: string | undefined, write: (next: stri
   useEffect(() => {
     currentParam.current = param;
   });
-  // Only a change of the typed text writes the URL: with `param` as a dependency, a param just replaced from outside would be written back over.
+  // `param` is read through a ref, not a dependency, and a debounced value the field no longer holds is skipped: either way a param
+  // just replaced from outside would be written back over.
   useEffect(() => {
     const next = typed || undefined;
-    if (next !== currentParam.current) {
+    if (typed === text.trim() && next !== currentParam.current) {
       write(next);
     }
-  }, [typed, write]);
+  }, [typed, text, write]);
   return [text, setText];
 }
