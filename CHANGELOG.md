@@ -11,8 +11,8 @@
 
 * Show a black player with the loading spinner while a video loads on Android instead of the WebView's default grey play icon.
 * Keep the player settings menu above the seek bar and buttons in full screen on touch screens, such as a phone held sideways; longer lists scroll inside it.
-* Show watched videos in search results and on channel pages, as the quick search already did, so a video you look for stays findable; feeds, subscriptions and the end screen still hide them when the setting is on. Channel pages also show videos marked **Not interested**.
-* Leave watched and subscriber-only videos out of the end-of-video suggestions when the corresponding settings are on.
+* Show watched videos in search results and on channel pages, as quick search already did. **Hide watched videos** still applies to the feed and subscriptions, except for streams that are still live. Channel pages also show videos marked **Not interested**.
+* Apply **Hide watched videos** and **Hide subscriber-only videos** to end-of-video suggestions. A stream that is still live is never hidden just because you watched it.
 * Start a video over from the beginning when it was left past the watched threshold, instead of resuming on its last frames.
 * Leave videos paused when the browser blocks autoplay with sound instead of automatically muting them, including when returning to a video.
 * Keep ranked API positions for home-feed videos also returned by connected sources, retaining the connected session on each card and deduplicating paginated source results.
