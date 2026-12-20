@@ -1,4 +1,4 @@
-import { nextDurationWatched, reachedWatched, sampledSeconds } from '../src/features/video/utils/playback-checkpoint';
+import { nextDurationWatched, reachedWatched, resumeStart, sampledSeconds } from '../src/features/video/utils/playback-checkpoint';
 import { expect, test } from 'bun:test';
 
 test('a first checkpoint adds what was played to what the row holds', () => {
@@ -59,6 +59,19 @@ test('a checkpoint marks the video watched once the position or the watch time r
   expect(reachedWatched(900, 0, 1000)).toBe(true);
   expect(reachedWatched(10, 899, 1000)).toBe(false);
   expect(reachedWatched(10, 900, 1000)).toBe(true);
+});
+
+test('a video left past the watched threshold starts over instead of resuming on its last frames', () => {
+  expect(resumeStart(895, 1000)).toBe(895);
+  expect(resumeStart(900, 1000)).toBe(0);
+  expect(resumeStart(999.9, 1000)).toBe(0);
+  expect(resumeStart(1000, 1000)).toBe(0);
+});
+
+test('an unknown duration keeps the remembered position', () => {
+  for (const duration of [0, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(resumeStart(500, duration)).toBe(500);
+  }
 });
 
 test('an unknown duration never marks the video watched', () => {
