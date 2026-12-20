@@ -215,9 +215,22 @@ function VideoPlayer({
   const recommendationStatuses = useVideoStatuses(recommendationIds);
   const hideWatched = useHideWatched();
   const hideSubscriberOnly = useHideSubscriberOnly();
+  const suggestionsShown = ended && endKind === 'suggestions';
+  const { isError: suggestionStatusesFailed, retry: retrySuggestionStatuses } = recommendationStatuses;
+  // Failed chunks stay failed until retried; reaching the end screen is when their statuses are needed. Once per end screen:
+  // a retry that fails again would otherwise retry in a loop.
+  const retriedSuggestionStatuses = useRef(false);
+  useEffect(() => {
+    if (!suggestionsShown) {
+      retriedSuggestionStatuses.current = false;
+    } else if (suggestionStatusesFailed && !retriedSuggestionStatuses.current) {
+      retriedSuggestionStatuses.current = true;
+      retrySuggestionStatuses();
+    }
+  }, [suggestionsShown, suggestionStatusesFailed, retrySuggestionStatuses]);
   // Unknown settings or statuses (still loading, or failed) cannot tell which videos to hide: the end screen offers Replay alone.
   const endSuggestions =
-    ended && endKind === 'suggestions' && preferencesLoaded && recommendationStatuses.isReady && !recommendationStatuses.isError
+    suggestionsShown && preferencesLoaded && recommendationStatuses.isReady && !suggestionStatusesFailed
       ? endScreenSuggestions(recommendations.videos, recommendationStatuses.statuses, {
           exclude: listKeys,
           currentId: videoId,
