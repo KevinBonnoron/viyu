@@ -295,6 +295,8 @@ export const fr = {
   'history.emptyTitle': 'Aucun historique de lecture Viyu',
   'history.emptyDescription': 'Les vidéos que vous regardez apparaîtront ici, séparément de l’historique YouTube.',
   'history.collectionEmpty': 'Rien n’a encore été regardé dans cette collection.',
+  'history.search': 'Rechercher dans l’historique par titre ou chaîne',
+  'history.noSearchResults': 'Aucune vidéo de l’historique ne correspond à votre recherche.',
   'history.remove': 'Retirer de l’historique',
   'history.clearAll': 'Tout supprimer',
   'history.clearAllConfirm':

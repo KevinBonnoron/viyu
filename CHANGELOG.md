@@ -5,6 +5,7 @@
 ### Features
 
 * Discover videos outside subscriptions through cached public searches based on each profile's likes and subscription videos, without platform cookies; retain relevance order, diversify channels and apply discovery visibility preferences before the feed limit.
+* Search the history by video title or channel name; the search is kept in the page address with the collection filter.
 
 ### Fixed
 

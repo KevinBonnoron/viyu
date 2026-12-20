@@ -19,6 +19,6 @@ test('unknown or empty values fall back to the defaults', () => {
 
 test('values the router parsed as JSON are taken back as text', () => {
   expect(parseSubscriptionsSearch({ q: 2024, collection: 123 })).toEqual({ q: '2024', collection: '123' });
-  expect(parseHistorySearch({ collection: 'kids' })).toEqual({ collection: 'kids' });
-  expect(parseHistorySearch({})).toEqual({});
+  expect(parseHistorySearch({ collection: 'kids', q: 2024 })).toEqual({ collection: 'kids', q: '2024' });
+  expect(parseHistorySearch({ q: '  ' })).toEqual({});
 });

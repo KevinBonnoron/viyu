@@ -1,6 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
 import { FolderInput, Users } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribedVideoCollection } from '@/collections/subscribed-video.collection';
 import type { WatchHistoryScope } from '@/collections/watch-history.collection';
 import { ChannelFilters } from '@/components/channel-filters';
@@ -23,6 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { useContinueWatching } from '@/hooks/useContinueWatching';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useSearchParamText } from '@/hooks/useSearchParamText';
 import { useGroupSubscriptions } from '@/hooks/useSubscriptions';
 import { useSubscriptionsLive } from '@/hooks/useSubscriptionsLive';
 import { useHideSubscriberOnly, useUserSettings } from '@/hooks/useUserSettings';
@@ -69,27 +70,11 @@ function SubscriptionsPage() {
   const { data: subscriptions, byChannel, isReady } = useSubscriptions();
   const { collections } = useCollections();
   const { items: newVideos } = useNotifications();
-  const [search, setSearch] = useState(q ?? '');
-  const [seenQuery, setSeenQuery] = useState(q);
-  // A query changed from outside the field (the sidebar link, the browser history) replaces what was typed.
-  if (q !== seenQuery) {
-    setSeenQuery(q);
-    if (q !== (search.trim() || undefined)) {
-      setSearch(q ?? '');
-    }
-  }
-  const typed = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
-  const currentQuery = useRef(q);
-  useEffect(() => {
-    currentQuery.current = q;
-  });
-  // Only a change of the typed text writes the URL: with `q` as a dependency, a query just replaced from outside would be written back over.
-  useEffect(() => {
-    const next = typed || undefined;
-    if (next !== currentQuery.current) {
-      void navigate({ search: (current) => ({ ...current, q: next }), state: (current) => current, replace: true });
-    }
-  }, [typed, navigate]);
+  const writeQuery = useCallback(
+    (next: string | undefined) => void navigate({ search: (current) => ({ ...current, q: next }), state: (current) => current, replace: true }),
+    [navigate],
+  );
+  const [search, setSearch] = useSearchParamText(q, writeQuery);
   const query = foldSearch(search.trim());
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [seriesCount, setSeriesCount] = useState<number | null>(null);
