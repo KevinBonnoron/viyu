@@ -575,7 +575,8 @@ export const en = {
   'settings.playback.hideShorts': 'Hide Shorts',
   'settings.playback.hideShortsDescription': 'Hide short-form videos from search results and feed',
   'settings.playback.hideWatched': 'Hide watched videos',
-  'settings.playback.hideWatchedDescription': 'Hide videos known as watched by Viyu from discovery lists. This is not your complete YouTube watch history.',
+  'settings.playback.hideWatchedDescription':
+    'Hide videos known as watched by Viyu from the feed, subscriptions and end-of-video suggestions. Search, channel pages and history still show them. This is not your complete YouTube watch history.',
   'settings.playback.hideSubscriberOnly': 'Hide subscriber-only videos',
   'settings.playback.hideSubscriberOnlyDescription':
     'Hide Twitch videos reserved for a channel’s subscribers from lists, search and new-video notifications. Leave it off if a connected account subscribes to those channels.',

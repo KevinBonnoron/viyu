@@ -583,7 +583,7 @@ export const fr = {
   'settings.playback.hideShortsDescription': 'Masquer les vidéos courtes dans les résultats de recherche et le fil',
   'settings.playback.hideWatched': 'Masquer les vidéos vues',
   'settings.playback.hideWatchedDescription':
-    'Masquer des listes de découverte les vidéos connues comme vues par Viyu. Cela ne correspond pas à votre historique YouTube complet.',
+    'Masquer du fil, des abonnements et des suggestions de fin de vidéo les vidéos connues comme vues par Viyu. La recherche, les pages de chaîne et l’historique les affichent toujours. Cela ne correspond pas à votre historique YouTube complet.',
   'settings.playback.hideSubscriberOnly': 'Masquer les vidéos réservées aux abonnés',
   'settings.playback.hideSubscriberOnlyDescription':
     'Masquer des listes, de la recherche et des notifications de nouvelles vidéos les vidéos Twitch réservées aux abonnés d’une chaîne. Laissez désactivé si un compte connecté est abonné à ces chaînes.',

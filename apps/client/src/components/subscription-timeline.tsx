@@ -7,6 +7,7 @@ import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { VideoGrid } from '@/features/video/components/video-grid';
 import { TRANSLATION_LANGUAGE } from '@/features/video/utils/titles';
 import { videoRecordToResult } from '@/features/video/utils/video-utils';
+import type { HiddenVideos } from '@/hooks/useVisibleVideos';
 import { useI18n } from '@/providers/i18n-provider';
 import type { ChannelRecord, VideoRecord, VideoResult } from '@/types';
 
@@ -100,6 +101,7 @@ export function SubscriptionVideoPages({
   emptyMessage,
   decorate,
   excludedPlatformId,
+  hidden,
 }: {
   collection: VideoCollection;
   /** Narrows the collection to these `channels` record ids; absent, the whole collection is shown. */
@@ -118,6 +120,7 @@ export function SubscriptionVideoPages({
   emptyMessage?: string;
   decorate?: (video: VideoResult) => VideoResult;
   excludedPlatformId?: string;
+  hidden?: HiddenVideos;
 }) {
   const { t } = useI18n();
   const [narrowing] = useState(channelIds);
@@ -200,6 +203,7 @@ export function SubscriptionVideoPages({
           videos={shown}
           sortByPublication={false}
           historyActions
+          hidden={hidden}
           filterPlatforms={false}
           onEndReached={visible && frontier && !fetching && !failed ? () => void frontier.fetchNextPage() : undefined}
         />

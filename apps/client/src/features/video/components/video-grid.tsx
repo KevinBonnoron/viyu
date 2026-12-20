@@ -5,7 +5,7 @@ import { PlatformFilters } from '@/components/platform-filters';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { comparePublicationsNewestFirst } from '@/features/video/utils/publication';
 import { useUserSettings } from '@/hooks/useUserSettings';
-import { useVisibleVideos } from '@/hooks/useVisibleVideos';
+import { DISCOVERY_HIDDEN, type HiddenVideos, useVisibleVideos } from '@/hooks/useVisibleVideos';
 import { resumeProgress, type VideoStatus } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import type { VideoResult } from '@/types';
@@ -19,7 +19,7 @@ export function VideoGrid({
   videos,
   sortByPublication = true,
   historyActions = false,
-  showWatched = false,
+  hidden = DISCOVERY_HIDDEN,
   filterPlatforms = true,
   onEndReached,
   loadWhenEmpty = false,
@@ -27,7 +27,7 @@ export function VideoGrid({
   videos: VideoResult[];
   sortByPublication?: boolean;
   historyActions?: boolean;
-  showWatched?: boolean;
+  hidden?: HiddenVideos;
   filterPlatforms?: boolean;
   /** Called when the end of the list comes into view; pass it only while more can be loaded. */
   onEndReached?: () => void;
@@ -39,17 +39,7 @@ export function VideoGrid({
   const [selectedPlatform, setSelectedPlatform] = useState<string>();
   const platform = filterPlatforms && selectedPlatform && platforms.includes(selectedPlatform) ? selectedPlatform : undefined;
   const candidates = useMemo(() => (platform ? videos.filter((video) => video.platform === platform) : videos), [videos, platform]);
-  // History is a personal list: what was opened stays visible, so it is only filtered in discovery lists.
-  const {
-    visible,
-    statuses,
-    isReady: statusesReady,
-    isError: statusesError,
-    retry: retryStatuses,
-  } = useVisibleVideos(candidates, asVideo, {
-    discovery: !showWatched,
-    hideDismissed: !showWatched,
-  });
+  const { visible, statuses, isReady: statusesReady, isError: statusesError, retry: retryStatuses } = useVisibleVideos(candidates, asVideo, hidden);
   const { isReady: settingsReady, isError: settingsError } = useUserSettings();
   const isReady = statusesReady && settingsReady;
   const isError = statusesError || settingsError;

@@ -13,7 +13,7 @@ import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useLocalSearch } from '@/hooks/useLocalSearch';
 import { useSearch, useTypedSearchSettle } from '@/hooks/useSearch';
-import { useVisibleVideos } from '@/hooks/useVisibleVideos';
+import { LOOKUP_HIDDEN, useVisibleVideos } from '@/hooks/useVisibleVideos';
 import { requestError } from '@/lib/api-error';
 import { useOpenLink } from '@/lib/links';
 import { localVideoResult } from '@/lib/local-search';
@@ -207,7 +207,7 @@ function SearchResults({ query, source, searchPlatform, reuse }: { query: string
   // The library (followed channels and their videos) and the search results are two sections, never one mixed grid.
   const libraryResults = useMemo(() => filteredResults.filter((result) => localIds.has(`${result.platform}:${result.id}`)), [filteredResults, localIds]);
   const searchResults = useMemo(() => filteredResults.filter((result) => !localIds.has(`${result.platform}:${result.id}`)), [filteredResults, localIds]);
-  const { visible } = useVisibleVideos(filteredResults, videoOf, { discovery: true, hideDismissed: false });
+  const { visible } = useVisibleVideos(filteredResults, videoOf, LOOKUP_HIDDEN);
 
   return (
     <div className="space-y-4">

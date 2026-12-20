@@ -28,7 +28,7 @@ Viyu plays videos in its own player, streamed through your Viyu server.
 - **Preview**: on a desktop with a hover-capable pointer, hovering the timeline shows a small preview frame when the platform
   provides one. Mobile and touch interfaces do not show hover previews or tooltips.
 - **Resume**: Viyu saves your position in your account and resumes from it, also after a reload. Videos you watched at least 90 %
-  of show a **Watched** badge.
+  of show a **Watched** badge; a video left past that point starts over from the beginning.
 - **Fullscreen**: the player fills the screen without rounded corners or page margins, and the video's proportions are
   preserved. On a phone, the fullscreen button turns the screen to landscape (a vertical video stays upright) and leaving
   fullscreen frees the rotation again. Turning a phone sideways shows the video alone; turning it upright returns to the
@@ -88,7 +88,8 @@ channel is not live right now.
 When you watch an episode, the controls gain a **Next episode** button, and playback advances only after the media ends. Opening
 an episode from History brings back its series.
 
-When no next episode follows, the end screen offers **Replay** and recommended videos. Cards use a wider layout with larger
+When no next episode follows, the end screen offers **Replay** and recommended videos, without those your settings hide (watched
+or subscriber-only videos). Cards use a wider layout with larger
 titles on large players. The column count follows the player's width rather than the browser window; short players scroll
 instead of shrinking the recommendations.
 
