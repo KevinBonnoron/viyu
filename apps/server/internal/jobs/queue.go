@@ -145,6 +145,18 @@ type Options[K comparable, In, Out any] struct {
 	// Final says a failure is not worth another attempt (the video was removed, the key is never retried):
 	// the job then fails for good. Nil means no failure is final. Only used with Backoff.
 	Final func(key K, err error) bool
+	// MaxFailures, with Backoff, is how many failures in a row (PriorFailures included) a job may have
+	// before it fails for good. Zero is no limit.
+	MaxFailures int
+	// PriorFailures is how many times in a row the work of an input had already failed (in an earlier process,
+	// say): the backoff and MaxFailures count them. It is asked once, when the job is admitted. Nil means none.
+	PriorFailures func(in In) int
+	// Limiter, when set, is a slot every run takes before it starts, shared with other queues and workers. A
+	// job that waits for its slot is pending: it leaves the running slots of the queue to Unlimited jobs.
+	Limiter *Limiter
+	// Unlimited exempts the jobs of some keys from Limiter (the work a person waits for) and starts them
+	// before the others. Promote does the same for one job.
+	Unlimited func(key K) bool
 	// OnFinish is called, without a lock held, when a job completes or fails for good.
 	OnFinish func(key K, entry Entry[In, Out])
 	// OnRetry is called, without a lock held, when a job failed and was left to try again later.
@@ -154,12 +166,15 @@ type Options[K comparable, In, Out any] struct {
 }
 
 type job[K comparable, In, Out any] struct {
-	key      K
-	entry    Entry[In, Out]
-	started  bool
-	cancel   context.CancelFunc
-	accessed time.Time
-	done     chan struct{}
+	key       K
+	entry     Entry[In, Out]
+	prior     int                // Options.PriorFailures at admission
+	unlimited bool               // takes no slot of Options.Limiter
+	started   bool               // a goroutine has the job
+	acquiring bool               // started, but still waiting for its slot of Options.Limiter
+	cancel    context.CancelFunc // ends the run, or the wait for a slot
+	accessed  time.Time
+	done      chan struct{}
 }
 
 // Queue runs keyed jobs under bounds: a number running at once, a number unfinished, a number of finished
@@ -272,7 +287,10 @@ func (q *Queue[K, In, Out]) admitLocked(key K, in In) (Entry[In, Out], Admission
 		return Entry[In, Out]{Status: Pending, In: in}, Refused
 	}
 	now := q.now()
-	j := &job[K, In, Out]{key: key, entry: Entry[In, Out]{Status: Pending, In: in, Updated: now}, accessed: now, done: make(chan struct{})}
+	j := &job[K, In, Out]{key: key, entry: Entry[In, Out]{Status: Pending, In: in, Updated: now}, unlimited: q.exempt(key), accessed: now, done: make(chan struct{})}
+	if q.opts.PriorFailures != nil {
+		j.prior = q.opts.PriorFailures(in)
+	}
 	q.jobs[key] = j
 	q.order = append(q.order, key)
 	q.evictLocked()
@@ -338,31 +356,70 @@ func (q *Queue[K, In, Out]) nextWakeLocked() (time.Time, bool) {
 	return next, !next.IsZero()
 }
 
-func (q *Queue[K, In, Out]) startLocked() {
-	running := 0
+func (q *Queue[K, In, Out]) exempt(key K) bool {
+	return q.opts.Limiter == nil || (q.opts.Unlimited != nil && q.opts.Unlimited(key))
+}
+
+// activeLocked counts the jobs running and the ones waiting for their slot of Limiter.
+func (q *Queue[K, In, Out]) activeLocked() (running, acquiring int) {
 	for _, key := range q.order {
-		if q.jobs[key].started {
+		switch j := q.jobs[key]; {
+		case j.acquiring:
+			acquiring++
+		case j.started:
 			running++
 		}
 	}
+	return running, acquiring
+}
+
+func (q *Queue[K, In, Out]) startLocked() {
+	running, acquiring := q.activeLocked()
 	// A job that cannot be started finishes, which edits q.order: walk a copy.
-	for _, key := range slices.Clone(q.order) {
-		if running >= q.opts.Concurrency {
+	var exempt, limited []*job[K, In, Out]
+	for _, key := range q.order {
+		switch j := q.jobs[key]; {
+		case j.started:
+		case j.unlimited:
+			exempt = append(exempt, j)
+		default:
+			limited = append(limited, j)
+		}
+	}
+	for _, j := range append(exempt, limited...) {
+		if running >= q.opts.Concurrency || (!j.unlimited && running+acquiring >= q.opts.Concurrency) {
 			return
 		}
-		j := q.jobs[key]
-		if j.started {
-			continue
-		}
-		j.started = true
+		j.started, j.acquiring = true, !j.unlimited
 		if !q.opts.Spawn(func(ctx context.Context) { q.run(ctx, j) }) {
 			// The owner is stopping: nothing will ever run this job.
-			j.started = false
+			j.started, j.acquiring = false, false
 			q.finishLocked(j, Failed, "unavailable")
 			continue
 		}
-		running++
+		if j.acquiring {
+			acquiring++
+		} else {
+			running++
+		}
 	}
+}
+
+// Promote exempts the pending job of key from Limiter for its next run: a person now waits for it. A job
+// that sleeps until its next attempt is left asleep.
+func (q *Queue[K, In, Out]) Promote(key K) {
+	q.mu.Lock()
+	j := q.jobs[key]
+	if j == nil || j.unlimited || j.entry.Status != Pending || !j.entry.RetryAt.IsZero() {
+		q.mu.Unlock()
+		return
+	}
+	j.unlimited = true
+	if j.cancel != nil {
+		j.cancel()
+	}
+	q.drainLocked()
+	q.unlock()
 }
 
 // armTimerLocked drains the queue again at the given time, unless a timer that fires no later is armed
@@ -393,10 +450,54 @@ func (q *Queue[K, In, Out]) armTimerLocked(at time.Time) {
 	}
 }
 
+// acquireLocked takes the slot of Limiter a started job needs, releasing the lock while it waits. ok is false
+// when the job must not run now: it was forgotten, the owner is stopping (which finishes it), or meanwhile the
+// queue was paused or Unlimited jobs took its running slots, which puts it back among the pending ones.
+func (q *Queue[K, In, Out]) acquireLocked(ctx context.Context, j *job[K, In, Out]) (release func(), ok bool) {
+	release = func() {}
+	if j.acquiring && !j.unlimited && q.jobs[j.key] == j {
+		waitCtx, stop := context.WithCancel(ctx)
+		j.cancel = stop
+		q.mu.Unlock()
+		slot, err := q.opts.Limiter.Acquire(waitCtx)
+		stop()
+		q.mu.Lock()
+		j.cancel = nil
+		switch {
+		case err != nil:
+		case j.unlimited: // promoted just as it got its slot
+			slot()
+		default:
+			release = slot
+		}
+	}
+	if q.jobs[j.key] != j {
+		release()
+		return release, false
+	}
+	if ctx.Err() != nil {
+		j.started, j.acquiring = false, false
+		q.finishLocked(j, Failed, "unavailable")
+		release()
+		return release, false
+	}
+	if j.acquiring {
+		if running, _ := q.activeLocked(); running >= q.opts.Concurrency || q.paused.After(q.now()) {
+			j.started, j.acquiring = false, false
+			release()
+			return release, false
+		}
+		j.acquiring = false
+	}
+	return release, true
+}
+
 func (q *Queue[K, In, Out]) run(ctx context.Context, j *job[K, In, Out]) {
 	q.mu.Lock()
-	if q.jobs[j.key] != j { // forgotten while it waited
-		q.mu.Unlock()
+	release, ok := q.acquireLocked(ctx, j)
+	if !ok {
+		q.drainLocked()
+		q.unlock()
 		return
 	}
 	runCtx, cancel := context.WithCancel(ctx)
@@ -414,6 +515,7 @@ func (q *Queue[K, In, Out]) run(ctx context.Context, j *job[K, In, Out]) {
 	cancel()
 
 	q.mu.Lock()
+	release() // under the lock: the next job to get the slot sees the pause this one may ask for
 	j.cancel = nil
 	if q.jobs[j.key] != j { // forgotten while it ran: nobody is waiting for the answer
 		q.mu.Unlock()
@@ -462,12 +564,17 @@ func (q *Queue[K, In, Out]) sleepLocked(j *job[K, In, Out], err error) bool {
 	if q.opts.Backoff == nil || (q.opts.Final != nil && q.opts.Final(j.key, err)) {
 		return false
 	}
+	failures := j.prior + j.entry.Failures + 1
+	if q.opts.MaxFailures > 0 && failures >= q.opts.MaxFailures {
+		return false
+	}
 	now := q.now()
 	j.entry.Failures++
 	j.entry.Status = Pending
 	j.entry.Code = q.opts.Code(err)
-	j.entry.RetryAt = now.Add(q.opts.Backoff.Delay(j.entry.Failures))
+	j.entry.RetryAt = now.Add(q.opts.Backoff.Delay(failures))
 	j.entry.Updated = now
+	j.unlimited = q.exempt(j.key)
 	q.order = slices.DeleteFunc(q.order, func(key K) bool { return key == j.key })
 	q.waiting[j.key] = j
 	q.outbox = append(q.outbox, finished[K, In, Out]{key: j.key, entry: j.entry, retry: true})

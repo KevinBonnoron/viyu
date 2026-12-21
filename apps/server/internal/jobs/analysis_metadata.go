@@ -63,9 +63,19 @@ func canonicalChannel(p platform.Platform, id string) string {
 	return id
 }
 
+// pageKey names the page of a video in the ledger: its record id, as the publication backfill does.
+func pageKey(v platform.Video) string { return v.RecordID }
+
 func (a *Analysis) metadataFinished(key workKey, entry Entry[platform.Video, struct{}]) {
-	if entry.Status == Failed {
+	switch entry.Status {
+	case Failed:
 		logging.Of(a.app).Warn("Series publication metadata unavailable", "video", key.video, "code", entry.Code)
+		a.recordFailure(a.pages, pageKey(entry.In), false, entry.Attempts, entry.Code)
+	case Complete:
+		a.prior.Delete(pageKey(entry.In))
+		if err := a.pages.Succeeded(pageKey(entry.In)); err != nil {
+			logging.Of(a.app).Warn("Failed to record a video lookup", "video", key.video, "error", err)
+		}
 	}
 	a.jobFinished(key.channel, a.metadata.Unfinished(), a.opts.MetadataQueueLimit)
 }
@@ -74,6 +84,7 @@ func (a *Analysis) metadataFinished(key workKey, entry Entry[platform.Video, str
 // what the other jobs brought, as if this one had finished.
 func (a *Analysis) metadataRetrying(key workKey, entry Entry[platform.Video, struct{}]) {
 	logging.Of(a.app).Warn("Series publication metadata unavailable, trying again later", "video", key.video, "code", entry.Code, "failures", entry.Failures, "retryAt", entry.RetryAt)
+	a.recordFailure(a.pages, pageKey(entry.In), true, entry.Attempts, entry.Code)
 	a.jobFinished(key.channel, a.metadata.Unfinished(), a.opts.MetadataQueueLimit)
 }
 

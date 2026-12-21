@@ -7,6 +7,7 @@ import (
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/logging"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/series"
 )
 
@@ -23,7 +24,7 @@ func (a *Analysis) analyseChannel(ctx context.Context, channel *core.Record, inU
 	if !ok {
 		return
 	}
-	status, deferred, err := a.catalogs.Ensure(key, false)
+	status, deferred, err := a.catalogs.ensure(key, false, false)
 	if err != nil {
 		if ctx.Err() == nil {
 			logging.Of(a.app).Warn("Failed to discover a channel catalog", "channel", id, "error", err)
@@ -34,6 +35,25 @@ func (a *Analysis) analyseChannel(ctx context.Context, channel *core.Record, inU
 		a.deferred.add(id)
 	}
 	a.infer(ctx, channel, status == Complete)
+}
+
+// reviewChannel is what a pass over every channel does for a channel nothing woke. Listing the catalogs that
+// came due is the scheduler's (Catalogs.Run): the series of a channel are inferred again only when they may
+// be out of date, that is when they do not come from its latest complete listing, and only once per process.
+// Everything that changes a channel's series (its catalog, a fetched date, a thumbnail read) wakes it.
+func (a *Analysis) reviewChannel(ctx context.Context, channel *core.Record, inUse bool) {
+	switch {
+	case seriesSettled(channel):
+		a.marks.put(channel.Id, Complete)
+	case a.marks.get(channel.Id) != Complete:
+		a.analyseChannel(ctx, channel, inUse)
+	}
+}
+
+// seriesSettled tells whether the stored series of a channel were inferred from its latest complete listing.
+func seriesSettled(channel *core.Record) bool {
+	synced := catalog.SyncedOf(channel)
+	return !synced.ListingAt.IsZero() && synced.SeriesAt.Time().Equal(synced.ListingAt.Time())
 }
 
 // settleMark records that the worker is done with a channel, or that it has to come back.
@@ -68,25 +88,74 @@ func (a *Analysis) infer(ctx context.Context, channel *core.Record, catalogCompl
 }
 
 // requestPublications queues the fetch of the pages of the videos the series need dates from, unless what
-// is stored of a video already is as good as a fetch would make it.
+// is stored of a video already is as good as a fetch would make it, or its last fetch failed and waits for
+// its next attempt.
 func (a *Analysis) requestPublications(channelID string, list []series.Series, records []*core.Record) {
 	stored := make(map[string]*core.Record, len(records))
 	for _, r := range records {
 		stored[r.GetString("platform")+":"+r.GetString("platform_id")] = r
 	}
 	seen := map[string]bool{}
+	var wanted []platform.Video
 	for _, v := range series.MissingPublications(list) {
 		id := v.Platform + ":" + v.ID
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
-		if publicationSettled(stored[id]) {
-			continue
+		if !publicationSettled(stored[id]) {
+			wanted = append(wanted, v)
 		}
+	}
+	for _, v := range a.due(a.pages, wanted, pageKey) {
 		if !a.submitMetadata(channelID, v) {
 			a.deferred.add(channelID)
 		}
+	}
+}
+
+// due keeps the videos whose work (named by key in ledger) does not wait for its next attempt, and
+// remembers how often in a row each one failed so far.
+func (a *Analysis) due(ledger *Ledger, videos []platform.Video, key func(platform.Video) string) []platform.Video {
+	if len(videos) == 0 {
+		return nil
+	}
+	keys := make([]string, len(videos))
+	for i, v := range videos {
+		keys[i] = key(v)
+	}
+	states, err := ledger.States(keys)
+	if err != nil {
+		logging.Of(a.app).Warn("Failed to read the failures of the analysis", "error", err)
+		return nil
+	}
+	kept := videos[:0:0]
+	for i, v := range videos {
+		state := states[keys[i]]
+		if state.Waiting {
+			continue
+		}
+		a.prior.Store(keys[i], state.Failures)
+		kept = append(kept, v)
+	}
+	return kept
+}
+
+func (a *Analysis) priorFailures(key string) int {
+	failures, _ := a.prior.Load(key)
+	n, _ := failures.(int)
+	return n
+}
+
+// recordFailure writes a failed fetch or reading in its ledger: one that will be tried again, or one that
+// failed for good, which is parked. A job that never ran (its queue was stopping) or that was cancelled
+// says nothing of the work.
+func (a *Analysis) recordFailure(ledger *Ledger, key string, retrying bool, attempts int, code string) {
+	if key == "" || attempts == 0 || code == "cancelled" || code == "rate_limited" {
+		return
+	}
+	if _, err := ledger.Failed(key, !retrying, code); err != nil {
+		logging.Of(a.app).Warn("Failed to record the failure of an analysis job", "error", err)
 	}
 }
 

@@ -41,6 +41,12 @@ type AnalysisOptions struct {
 	// again: RetryBase after the first failure, doubling after each one, up to RetryMax (defaults 5 minutes
 	// and 6 hours).
 	RetryBase, RetryMax time.Duration
+	// MaxFailures is how many failures in a row a metadata fetch or a thumbnail reading may have, across
+	// restarts, before it is given up for Park (defaults 5 and 30 days).
+	MaxFailures int
+	Park        time.Duration
+	// Limiter is the background slot each fetch and reading takes; nil limits nothing.
+	Limiter *Limiter
 	// OCRConcurrency, OCRQueueLimit, OCRCacheLimit: the thumbnails read at once, the readings pending or
 	// running at most, and the finished readings remembered (defaults 2, 32 and 256).
 	OCRConcurrency int
@@ -62,6 +68,8 @@ func (o AnalysisOptions) withDefaults() AnalysisOptions {
 	o.RateLimitPause = positiveDuration(o.RateLimitPause, 30*time.Second)
 	o.RetryBase = positiveDuration(o.RetryBase, defaultRetryBase)
 	o.RetryMax = positiveDuration(o.RetryMax, defaultRetryMax)
+	o.MaxFailures = positive(o.MaxFailures, 5)
+	o.Park = positiveDuration(o.Park, 30*24*time.Hour)
 	o.OCRConcurrency = positive(o.OCRConcurrency, 2)
 	o.OCRQueueLimit = positive(o.OCRQueueLimit, 32)
 	o.OCRCacheLimit = positive(o.OCRCacheLimit, 256)
@@ -72,8 +80,9 @@ func (o AnalysisOptions) withDefaults() AnalysisOptions {
 	return o
 }
 
-// markLimit bounds the channels the analysis remembers having analysed.
-const markLimit = 1024
+// markLimit bounds the channels the analysis remembers having analysed. It is well above the subscribed
+// channels of a large library: a forgotten mark makes a read wake its channel, analysed once more.
+const markLimit = 1 << 16
 
 // workKey names a job of the analysis: a video of a channel (the record id of the channel the analysis
 // works for).
@@ -102,12 +111,18 @@ type Analysis struct {
 	signal   *Signal
 	wakes    wakeSet
 	deferred wakeSet // channels that found a queue full, woken again when jobs finish
+	force    atomic.Bool
 	marks    marks
 	ocrOn    atomic.Bool
 	readings completedReadings
 
 	metadata *Queue[workKey, platform.Video, struct{}]
 	ocr      *Queue[workKey, platform.Video, int]
+	// pages and thumbnails remember the failures of the fetches and readings, across restarts; prior holds
+	// what they said of the jobs admitted (failures in a row by ledger key).
+	pages      *Ledger
+	thumbnails *Ledger
+	prior      sync.Map
 }
 
 // NewAnalysis builds the analysis. reader may be nil: thumbnail recognition is then unavailable, whatever the
@@ -120,11 +135,15 @@ func NewAnalysis(app core.App, platforms *platform.Registry, store *catalog.Stor
 		wakes:    wakeSet{limit: opts.WakeLimit},
 		deferred: wakeSet{limit: opts.WakeLimit},
 		marks:    marks{state: map[string]Status{}},
-		readings: completedReadings{byVideo: map[workKey]completedReading{}},
+		readings: completedReadings{byVideo: map[string]completedReading{}},
 	}
 	if enabled, err := series.OCREnabled(app); err == nil {
 		a.ocrOn.Store(enabled)
 	}
+	ledger := LedgerOptions{RetryBase: opts.RetryBase, RetryMax: opts.RetryMax, MaxFailures: opts.MaxFailures, Park: opts.Park, Now: opts.Now}
+	a.pages = NewLedger(app, videoMetadataKind, ledger)
+	a.thumbnails = NewLedger(app, thumbnailReadingKind, ledger)
+	a.loadReadings()
 	a.metadata = NewQueue(Options[workKey, platform.Video, struct{}]{
 		Concurrency:   opts.MetadataConcurrency,
 		MaxUnfinished: opts.MetadataQueueLimit,
@@ -136,6 +155,9 @@ func NewAnalysis(app core.App, platforms *platform.Registry, store *catalog.Stor
 		Retry:         rateLimitPause(opts.RateLimitPause),
 		Backoff:       newBackoff(opts.RetryBase, opts.RetryMax),
 		Final:         func(_ workKey, err error) bool { return permanentFailure(err) },
+		MaxFailures:   opts.MaxFailures,
+		PriorFailures: func(v platform.Video) int { return a.priorFailures(pageKey(v)) },
+		Limiter:       opts.Limiter,
 		Run:           a.fetchMetadata,
 		OnFinish:      a.metadataFinished,
 		OnRetry:       a.metadataRetrying,
@@ -150,6 +172,9 @@ func NewAnalysis(app core.App, platforms *platform.Registry, store *catalog.Stor
 		Code:          taskCode("ocr"),
 		Backoff:       newBackoff(opts.RetryBase, opts.RetryMax),
 		Final:         func(_ workKey, err error) bool { return permanentFailure(err) },
+		MaxFailures:   opts.MaxFailures,
+		PriorFailures: func(v platform.Video) int { return a.priorFailures(readingKey(v)) },
+		Limiter:       opts.Limiter,
 		Run:           a.readThumbnails,
 		OnFinish:      a.ocrFinished,
 		OnRetry:       a.ocrRetrying,
@@ -172,10 +197,17 @@ func (a *Analysis) Wake(channelRecordID string) {
 	a.signal.Wake()
 }
 
-// WakeAll asks the worker for a pass over every subscribed channel.
+// WakeAll asks the worker for a pass over every subscribed channel. Such a pass infers the series only of
+// the channels whose stored series may be out of date (see reviewChannel).
 func (a *Analysis) WakeAll() {
 	a.wakes.add("")
 	a.signal.Wake()
+}
+
+// wakeEvery asks for a pass that analyses every subscribed channel as if each had been woken.
+func (a *Analysis) wakeEvery() {
+	a.force.Store(true)
+	a.WakeAll()
 }
 
 // OCRSettingChanged tells the analysis that an administrator turned thumbnail recognition on or off. Turning
@@ -188,8 +220,11 @@ func (a *Analysis) OCRSettingChanged(enabled bool) {
 		a.readings.Lock()
 		clear(a.readings.byVideo)
 		a.readings.Unlock()
+		if err := a.thumbnails.Forget(); err != nil {
+			logging.Of(a.app).Warn("Failed to drop the thumbnail readings", "error", err)
+		}
 	}
-	a.WakeAll()
+	a.wakeEvery()
 }
 
 // ocrReady tells whether thumbnails are read: the build has a reader and the administrator allowed it.
@@ -250,15 +285,17 @@ func (a *Analysis) settle(ctx context.Context) bool {
 	return true
 }
 
-// pass is the work one wake-up of the worker asks for.
+// pass is the work one wake-up of the worker asks for: the channels woken (ids), and every subscribed
+// channel (all), each analysed as if woken when force is set.
 type pass struct {
-	all bool
-	ids []string
+	all   bool
+	force bool
+	ids   []string
 }
 
 func (a *Analysis) take() pass {
 	all, ids := a.wakes.take()
-	return pass{all: all, ids: ids}
+	return pass{all: all, force: all && a.force.Swap(false), ids: ids}
 }
 
 // discover analyses the channels of a pass.
@@ -269,6 +306,10 @@ func (a *Analysis) discover(ctx context.Context, p pass) {
 			logging.Of(a.app).Warn("Failed to discover the channels to analyse", "error", err)
 		}
 		return
+	}
+	woken := make(map[string]bool, len(p.ids))
+	for _, id := range p.ids {
+		woken[id] = true
 	}
 	inUse := map[string]bool{}
 	for _, channel := range channels {
@@ -282,7 +323,11 @@ func (a *Analysis) discover(ctx context.Context, p pass) {
 			used = a.sources.PlatformInUse(platformID)
 			inUse[platformID] = used
 		}
-		a.analyseChannel(ctx, channel, used)
+		if p.force || woken[channel.Id] {
+			a.analyseChannel(ctx, channel, used)
+		} else {
+			a.reviewChannel(ctx, channel, used)
+		}
 	}
 }
 

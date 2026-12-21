@@ -44,7 +44,8 @@ func TestProfileBackfillFillsIncompleteChannelsAndDoesNotRetryTooSoon(t *testing
 		}
 		return listing(ctx, id, limit)
 	}
-	b := NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{})
+	now := time.Now()
+	b := NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{Ledger: LedgerOptions{Now: func() time.Time { return now }}})
 	ctx := context.Background()
 
 	if tried := b.pass(ctx); tried != 1 {
@@ -60,18 +61,21 @@ func TestProfileBackfillFillsIncompleteChannelsAndDoesNotRetryTooSoon(t *testing
 		t.Fatalf("a complete channel was touched: %+v", got.PublicExport())
 	}
 
-	// A channel still incomplete is not asked again before the retry delay.
+	// A failing lookup is not repeated before its retry delay; after it, it is attempted again, and a failing
+	// lookup changes nothing.
 	failing = true
 	record := w.findChannel(t, alpha, "UCfixture")
 	record.Set("thumbnail", "")
 	if err := w.app.Save(record); err != nil {
 		t.Fatal(err)
 	}
-	if tried := b.pass(ctx); tried != 0 {
-		t.Fatalf("recent attempt was repeated: %d", tried)
+	if tried := b.pass(ctx); tried != 1 {
+		t.Fatalf("the channel left incomplete was not looked up: %d", tried)
 	}
-	// After the delay it is attempted again, and a failing lookup changes nothing.
-	b.attempted[record.Id] = time.Now().Add(-b.opts.Retry - time.Minute)
+	if tried := b.pass(ctx); tried != 0 {
+		t.Fatalf("recent failed attempt was repeated: %d", tried)
+	}
+	now = now.Add(2 * time.Hour)
 	if tried := b.pass(ctx); tried != 1 {
 		t.Fatalf("expired attempt was not retried: %d", tried)
 	}
@@ -113,8 +117,7 @@ func TestProfileBackfillLooksUpAnOldChannelOnceWhetherOrNotTheProviderHasMetadat
 	if bare.CreatedAt != "" || bare.Country != "" || bare.VideoCount != nil || bare.ViewCount != nil {
 		t.Fatalf("absent metadata was invented: %+v", bare)
 	}
-	// Settled: even once the retry delay has passed, neither is looked up again.
-	clear(b.attempted)
+	// Settled: neither is looked up again.
 	if tried := b.pass(ctx); tried != 0 || asked["UCrich"] != 1 || asked["UCbare"] != 1 {
 		t.Fatalf("a settled channel was looked up again: tried=%d asked=%v", tried, asked)
 	}
@@ -149,7 +152,6 @@ func TestProfileBackfillNeverLooksUpAgainAChannelWithZeroSubscribers(t *testing.
 		t.Fatalf("tried=%d asked=%v", tried, asked)
 	}
 	for range 3 {
-		clear(b.attempted)
 		if missing, err := b.missing(20); err != nil || len(missing) != 0 {
 			t.Fatalf("a channel with 0 subscribers is missing again: %v %v", ids(missing), err)
 		}
@@ -192,10 +194,12 @@ func TestProfileBackfillListsSubscribedChannelsFirstAndIncludesChannelsWithoutMe
 	if seen["UCunsupported"] || seen["UCunused"] || !seen["UCavatarOnly"] {
 		t.Fatalf("unknown or unused platform listed, or avatar-only channel missing: %v", seen)
 	}
-	b.attempted[channels[0].Id] = time.Now()
+	if _, err := b.ledger.Failed(channels[0].Id, false, "profile"); err != nil {
+		t.Fatal(err)
+	}
 	next, err := b.missing(1)
 	if err != nil || len(next) != 1 || next[0].GetString("platform_id") == "UCzsubscribed" {
-		t.Fatalf("recently attempted channel was listed again: %v %v", ids(next), err)
+		t.Fatalf("a channel waiting for its next attempt was listed again: %v %v", ids(next), err)
 	}
 
 	// The platform nobody used is looked up as soon as an account turns it on.
@@ -289,8 +293,9 @@ func TestProfileBackfillFetchSkipsAnUnknownPlatform(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	b := NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{})
-	w.channel(t, alpha, "UCsame", "Same", "")
-	b.fetch(context.Background(), "peertube", "UCsame")
+	same := w.channel(t, alpha, "UCsame", "Same", "")
+	same.Set("platform", "peertube")
+	b.fetch(context.Background(), same)
 	if thumbnail, count := profileOf(w.findChannel(t, alpha, "UCsame")); thumbnail != "" || count != 0 {
 		t.Fatalf("a lookup on an unknown platform changed a channel: %q %v", thumbnail, count)
 	}

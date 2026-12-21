@@ -48,7 +48,8 @@ func TestPublicationBackfillFillsUndatedVideosAndDoesNotLoopOnFailure(t *testing
 	if _, err := w.app.DB().NewQuery("UPDATE videos SET created = '2000-01-01 00:00:00.000Z' WHERE id = {:id}").Bind(map[string]any{"id": subscribed.Id}).Execute(); err != nil {
 		t.Fatal(err)
 	}
-	b := NewPublicationBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{})
+	now := time.Now()
+	b := NewPublicationBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{Ledger: LedgerOptions{Now: func() time.Time { return now }}})
 
 	missing, err := b.missing(10)
 	if err != nil || !slices.Equal(ids(missing), []string{"subscribed01", "other000001"}) {
@@ -71,9 +72,7 @@ func TestPublicationBackfillFillsUndatedVideosAndDoesNotLoopOnFailure(t *testing
 	}
 
 	// After the delay one pass dates both, through the normal store path.
-	for id := range b.attempted {
-		b.attempted[id] = time.Now().Add(-b.opts.Retry - time.Minute)
-	}
+	now = now.Add(2 * time.Hour)
 	if tried := b.pass(ctx); tried != 2 {
 		t.Fatalf("expired attempts were not retried: %d", tried)
 	}

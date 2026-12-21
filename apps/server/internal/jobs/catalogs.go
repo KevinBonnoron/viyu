@@ -47,6 +47,16 @@ type CatalogOptions struct {
 	// RetryBase after the first failure and doubles after each one, up to RetryMax (defaults 5 minutes and
 	// 6 hours).
 	RetryBase, RetryMax time.Duration
+	// MaxFailures is how many failures in a row, across restarts, a public synchronization may have before
+	// its channel is parked for Park: not listed again in the background until then, or until someone asks
+	// for a retry (defaults 8 and 7 days).
+	MaxFailures int
+	Park        time.Duration
+	// StartDelay is the wait before the scheduler (Run) first looks for due catalogs, and ScheduleInterval
+	// how often it looks again when no slot freed meanwhile (defaults 1 minute each).
+	StartDelay, ScheduleInterval time.Duration
+	// Limiter is the background slot each public synchronization takes; nil limits nothing.
+	Limiter *Limiter
 	// Now replaces the clock (tests).
 	Now func() time.Time
 }
@@ -65,6 +75,10 @@ func (o CatalogOptions) withDefaults() CatalogOptions {
 	o.RateLimitPause = positiveDuration(o.RateLimitPause, 30*time.Second)
 	o.RetryBase = positiveDuration(o.RetryBase, defaultRetryBase)
 	o.RetryMax = positiveDuration(o.RetryMax, defaultRetryMax)
+	o.MaxFailures = positive(o.MaxFailures, 8)
+	o.Park = positiveDuration(o.Park, 7*24*time.Hour)
+	o.StartDelay = positiveDuration(o.StartDelay, time.Minute)
+	o.ScheduleInterval = positiveDuration(o.ScheduleInterval, time.Minute)
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -126,6 +140,10 @@ type Catalogs struct {
 	opts      CatalogOptions
 	queue     *Queue[CatalogKey, CatalogKey, struct{}]
 	ensureMu  sync.Mutex // serializes ensurePublic
+	// prior is how many times in a row the listing of a public key had failed, while it is being queued.
+	prior sync.Map
+	// freed wakes the scheduler when a public synchronization ends.
+	freed *Signal
 
 	listenMu  sync.RWMutex
 	listeners []func(CatalogEvent)
@@ -135,7 +153,7 @@ type Catalogs struct {
 // (jobs.Group.Go).
 func NewCatalogs(app core.App, platforms *platform.Registry, store *catalog.Store, sources *sources.Service, spawn cache.Spawner, opts CatalogOptions) *Catalogs {
 	opts = opts.withDefaults()
-	c := &Catalogs{app: app, platforms: platforms, store: store, sources: sources, spawn: spawn, opts: opts}
+	c := &Catalogs{app: app, platforms: platforms, store: store, sources: sources, spawn: spawn, opts: opts, freed: NewSignal()}
 	c.queue = NewQueue(Options[CatalogKey, CatalogKey, struct{}]{
 		Concurrency:   opts.Concurrency,
 		MaxUnfinished: opts.MaxUnfinished,
@@ -148,7 +166,15 @@ func NewCatalogs(app core.App, platforms *platform.Registry, store *catalog.Stor
 		Backoff:       newBackoff(opts.RetryBase, opts.RetryMax),
 		// A connected listing only runs while a page asks for it and for the connection it was made for: it
 		// is never retried behind the user's back.
-		Final: func(key CatalogKey, err error) bool { return key.Connected() || permanentFailure(err) },
+		Final:       func(key CatalogKey, err error) bool { return key.Connected() || permanentFailure(err) },
+		MaxFailures: opts.MaxFailures,
+		PriorFailures: func(key CatalogKey) int {
+			failures, _ := c.prior.Load(key)
+			n, _ := failures.(int)
+			return n
+		},
+		Limiter:   opts.Limiter,
+		Unlimited: CatalogKey.Connected,
 		Run: func(ctx context.Context, key CatalogKey, _ CatalogKey) (struct{}, error) {
 			return struct{}{}, c.run(ctx, key)
 		},
@@ -176,15 +202,16 @@ func (c *Catalogs) notify(event CatalogEvent) {
 }
 
 func (c *Catalogs) finished(key CatalogKey, entry Entry[CatalogKey, struct{}]) {
-	if entry.Status == Failed {
+	if entry.Status == Failed && entry.Attempts > 0 {
 		logging.Of(c.app).Warn("Channel catalog synchronization failed", "platform", key.Platform, "connected", key.Connected(), "code", entry.Code)
 	}
 	if key.Connected() {
 		return
 	}
-	if entry.Status == Failed && entry.Code != "cancelled" && entry.Code != "unavailable" {
+	if entry.Status == Failed && entry.Attempts > 0 && entry.Code != "cancelled" {
 		c.record(c.markFailed(key, entry.Code))
 	}
+	c.freed.Wake()
 	c.notify(CatalogEvent{Key: key, Done: true})
 }
 
@@ -192,6 +219,7 @@ func (c *Catalogs) retrying(key CatalogKey, entry Entry[CatalogKey, struct{}]) {
 	logging.Of(c.app).Warn("Channel catalog synchronization failed, trying again later", "platform", key.Platform, "code", entry.Code, "failures", entry.Failures, "retryAt", entry.RetryAt)
 	if !key.Connected() {
 		c.record(c.markRetry(key, entry.RetryAt, entry.Code))
+		c.freed.Wake()
 	}
 }
 
@@ -254,8 +282,13 @@ func (c *Catalogs) canonicalKey(channel *core.Record) (CatalogKey, bool) {
 // stands: Failed only for a synchronization that failed for good, which retry starts again. A public key
 // reads the stored listing date, a connected key (what ConnectedKey makes) a listing run within
 // ConnectedLifetime. deferred is true when the work could not be queued because the queue is full: the
-// caller is expected to ask again once a job finished.
+// caller is expected to ask again once a job finished. A person waits for the answer: the listing, already
+// queued in the background or not, does not wait for the background slots.
 func (c *Catalogs) Ensure(key CatalogKey, retry bool) (status Status, deferred bool, err error) {
+	return c.ensure(key, retry, true)
+}
+
+func (c *Catalogs) ensure(key CatalogKey, retry, awaited bool) (status Status, deferred bool, err error) {
 	key, _, err = c.resolve(key)
 	if err != nil {
 		return Pending, false, err
@@ -264,6 +297,9 @@ func (c *Catalogs) Ensure(key CatalogKey, retry bool) (status Status, deferred b
 		status, admitted := c.ensureConnected(key, retry)
 		return status, !admitted, nil
 	}
-	channel, admitted := c.ensurePublic(key, retry)
-	return c.statusOf(key, channel), !admitted, nil
+	channel, job, admitted := c.ensurePublic(key, retry)
+	if awaited {
+		c.queue.Promote(key)
+	}
+	return c.statusOf(key, channel, job), !admitted, nil
 }

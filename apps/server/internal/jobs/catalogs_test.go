@@ -240,11 +240,12 @@ func TestCatalogFailureIsRetriedAfterABackoffAndStaysPending(t *testing.T) {
 	}
 }
 
-// The error a restart finds in storage says nothing of whether it can pass: the new process tries again.
+// A failure stored by an earlier process is honoured by the next one: the catalog is pending, it is not
+// listed again before its next attempt, and when it is, its failures carry over to its backoff.
 func TestStoredCatalogFailureIsPendingAndTriedAgainAfterARestart(t *testing.T) {
 	t.Parallel()
 	w := newSyncWorld(t)
-	c := w.catalogs(CatalogOptions{RetryBase: time.Hour})
+	c := w.catalogs(CatalogOptions{RetryBase: time.Hour, RetryMax: 24 * time.Hour})
 	var fail atomic.Bool
 	fail.Store(true)
 	w.syncer.run = func(context.Context, int, platform.Channel, string, func(platform.Video) error) error {
@@ -259,14 +260,33 @@ func TestStoredCatalogFailureIsPendingAndTriedAgainAfterARestart(t *testing.T) {
 	if row := jobRow(t, w, "chan"); row.GetString("status") != jobPending || row.GetString("error") != "catalog" || row.GetInt("attempts") != 1 || row.GetDateTime("run_after").IsZero() {
 		t.Fatalf("stored: %s %s %d", row.GetString("status"), row.GetString("error"), row.GetInt("attempts"))
 	}
-	fail.Store(false)
-	restarted := w.catalogs(CatalogOptions{})
+	restarted := w.catalogs(CatalogOptions{RetryBase: time.Hour, RetryMax: 24 * time.Hour})
 	if sync := catalogStatus(t, restarted, "chan"); sync.Status != Pending {
 		t.Fatalf("a stored failure was reported: %+v", sync)
 	}
 	if status := ensure(t, restarted, publicKey("chan"), false); !unfinished(status) {
 		t.Fatalf("restart: %s", status)
 	}
+	if _, queued := restarted.queue.Get(publicKey("chan")); queued || w.syncer.calls.Load() != 1 {
+		t.Fatalf("the restarted process listed the catalog before its next attempt: queued=%v runs=%d", queued, w.syncer.calls.Load())
+	}
+
+	// Due, it is listed again; failing once more, it waits longer than after a first failure.
+	w.clock.advance(time.Hour)
+	if status := ensure(t, restarted, publicKey("chan"), false); !unfinished(status) {
+		t.Fatalf("due: %s", status)
+	}
+	waitUntil(t, "the second failure", func() bool { e, _ := restarted.queue.Get(publicKey("chan")); return e.Failures == 1 })
+	if e, _ := restarted.queue.Get(publicKey("chan")); e.RetryAt.Sub(w.clock.Now()) <= time.Hour {
+		t.Fatalf("the failure before the restart was forgotten: next attempt in %s", e.RetryAt.Sub(w.clock.Now()))
+	}
+	if row := jobRow(t, w, "chan"); row.GetInt("attempts") != 2 {
+		t.Fatalf("failures in a row: %d", row.GetInt("attempts"))
+	}
+
+	fail.Store(false)
+	w.clock.advance(3 * time.Hour)
+	poke(restarted.queue)
 	if entry := waitCatalog(t, restarted, publicKey("chan")); entry.Status != Complete {
 		t.Fatalf("after the restart: %+v", entry)
 	}

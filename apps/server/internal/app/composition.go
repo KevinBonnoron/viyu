@@ -39,6 +39,9 @@ type JobOptions struct {
 	Catalogs     jobs.CatalogOptions
 	Analysis     jobs.AnalysisOptions
 	UpkeepEvery  time.Duration
+	// Limiter bounds the background jobs running at once, every kind together; nil reads
+	// VIYU_BACKGROUND_CONCURRENCY (jobs.NewBackgroundLimiter).
+	Limiter *jobs.Limiter
 }
 
 // janitorEvery is how often the in-memory caches drop what expired.
@@ -51,6 +54,9 @@ const analysisEvery = time.Hour
 // upkeepEvery is longer than the refresher's retry delay (10 minutes), so a channel whose refresh failed is
 // tried again at the next pass rather than on every one.
 const upkeepEvery = time.Hour
+
+// upkeepStartDelay leaves the first minutes after a start to the requests and to the catalog scheduler.
+const upkeepStartDelay = 2 * time.Minute
 
 // running is what a started application holds on to.
 type running struct {
@@ -110,6 +116,7 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	}
 	profilesWake, publicationsWake := jobs.NewSignal(), jobs.NewSignal()
 	store := catalog.New(app, platforms, catalog.Options{OnProfilesWanted: profilesWake.Wake, OnPublicationsWanted: publicationsWake.Wake})
+	limitBackground(&opts.Jobs)
 
 	refresher := jobs.NewRefresher(app, platforms, store, accountSources, group.Go, opts.Jobs.Refresher)
 	catalogs := jobs.NewCatalogs(app, platforms, store, accountSources, group.Go, opts.Jobs.Catalogs)
@@ -163,6 +170,7 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	if err := catalogs.Resume(); err != nil {
 		log.Warn("Failed to resume the channel listings", "error", err)
 	}
+	group.Go(catalogs.Run)
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, janitorEvery, mediaProxy.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
 	})
@@ -171,11 +179,29 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	})
 	upkeep := jobs.NewUpkeep(app, accountSources, refresher, liveService)
 	group.Go(func(ctx context.Context) {
+		every := cmp.Or(opts.Jobs.UpkeepEvery, upkeepEvery)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(min(upkeepStartDelay, every)):
+		}
 		upkeep.Run(ctx)
-		janitor(ctx, cmp.Or(opts.Jobs.UpkeepEvery, upkeepEvery), func() { upkeep.Run(ctx) })
+		janitor(ctx, every, func() { upkeep.Run(ctx) })
 	})
 	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
 	return nil
+}
+
+// limitBackground gives every background worker the one limiter they share.
+func limitBackground(o *JobOptions) {
+	if o.Limiter == nil {
+		o.Limiter = jobs.NewBackgroundLimiter()
+	}
+	for _, limiter := range []**jobs.Limiter{&o.Profiles.Limiter, &o.Publications.Limiter, &o.Refresher.Limiter, &o.Catalogs.Limiter, &o.Analysis.Limiter} {
+		if *limiter == nil {
+			*limiter = o.Limiter
+		}
+	}
 }
 
 // platformNames lists the lowercase display names of the platforms: a title that merely names a platform is no

@@ -28,6 +28,11 @@ type RefresherOptions struct {
 	Retry time.Duration
 	// Timeout bounds one background refresh (default 2 minutes).
 	Timeout time.Duration
+	// Ledger tunes when a channel whose background refresh failed is refreshed again (it shares the failures
+	// of the profile backfill, which asks for the same page).
+	Ledger LedgerOptions
+	// Limiter is the background slot each refresh takes; nil limits nothing.
+	Limiter *Limiter
 	// Now replaces the clock (tests).
 	Now func() time.Time
 }
@@ -54,6 +59,7 @@ type Refresher struct {
 	opts      RefresherOptions
 	now       func() time.Time
 	queue     *Queue[string, refreshTarget, struct{}]
+	ledger    *Ledger
 }
 
 // NewRefresher builds a Refresher. spawn owns the goroutines of the background queue (jobs.Group.Go).
@@ -74,6 +80,11 @@ func NewRefresher(app core.App, platforms *platform.Registry, store *catalog.Sto
 	if r.now == nil {
 		r.now = time.Now
 	}
+	ledgerOptions := opts.Ledger
+	if ledgerOptions.Now == nil {
+		ledgerOptions.Now = r.now
+	}
+	r.ledger = NewLedger(app, channelProfileKind, ledgerOptions)
 	r.queue = NewQueue(Options[string, refreshTarget, struct{}]{
 		Concurrency:   opts.Concurrency,
 		MaxUnfinished: 256,
@@ -81,12 +92,17 @@ func NewRefresher(app core.App, platforms *platform.Registry, store *catalog.Sto
 		Timeout:       opts.Timeout,
 		Spawn:         spawn,
 		Now:           opts.Now,
-		Run: func(ctx context.Context, _ string, target refreshTarget) (struct{}, error) {
+		Limiter:       opts.Limiter,
+		Run: func(ctx context.Context, channelID string, target refreshTarget) (struct{}, error) {
 			_, err := r.Channel(ctx, target.platform, target.id)
+			if recordErr := recordLookup(ctx, r.ledger, channelID, err, taskCode("refresh")); recordErr != nil {
+				logging.Of(r.app).Warn("Failed to record a channel lookup", "id", target.id, "error", recordErr)
+			}
 			return struct{}{}, err
 		},
 		OnFinish: func(_ string, entry Entry[refreshTarget, struct{}]) {
-			if entry.Status == Failed {
+			// A job that never ran was dropped by a stopping server: there is nothing to report.
+			if entry.Status == Failed && entry.Attempts > 0 {
 				logging.Of(r.app).Warn("Failed to refresh subscribed channel", "id", entry.In.id, "platform", entry.In.platform, "code", entry.Code)
 			}
 		},
@@ -162,7 +178,19 @@ func (r *Refresher) stale(channels []*core.Record) []*core.Record {
 			needing = append(needing, channel)
 		}
 	}
-	return needing
+	states, err := r.ledger.States(recordIDs(needing))
+	if err != nil {
+		logging.Of(r.app).Warn("Failed to read the channels waiting for a refresh", "error", err)
+	}
+	return slices.DeleteFunc(needing, func(channel *core.Record) bool { return states[channel.Id].Waiting })
+}
+
+func recordIDs(records []*core.Record) []string {
+	ids := make([]string, len(records))
+	for i, record := range records {
+		ids[i] = record.Id
+	}
+	return ids
 }
 
 // Schedule queues the stale channels for a background refresh and returns at once: a read of the feed or

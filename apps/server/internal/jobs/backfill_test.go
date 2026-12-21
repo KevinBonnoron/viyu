@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ func TestForEachBoundedRunsEveryItemWithinTheLimit(t *testing.T) {
 	}
 	var running, peak, done atomic.Int32
 	var seen atomic.Int32
-	started := forEachBounded(context.Background(), items, 3,
+	started := forEachBounded(context.Background(), items, 3, nil,
 		func(int) { seen.Add(1) },
 		func(int) {
 			now := running.Add(1)
@@ -45,7 +46,7 @@ func TestForEachBoundedWaitsForRunningItemsWhenCancelled(t *testing.T) {
 	var finished atomic.Bool
 	result := make(chan bool)
 	go func() {
-		result <- forEachBounded(ctx, []int{1, 2, 3}, 1, nil, func(int) {
+		result <- forEachBounded(ctx, []int{1, 2, 3}, 1, nil, nil, func(int) {
 			close(entered)
 			<-release
 			finished.Store(true)
@@ -66,12 +67,12 @@ func TestForEachBoundedWaitsForRunningItemsWhenCancelled(t *testing.T) {
 
 func TestBackfillOptionsDefaults(t *testing.T) {
 	t.Parallel()
-	got := BackfillOptions{Batch: 3}.withDefaults(45 * time.Second)
-	want := BackfillOptions{IdleInterval: time.Minute, BusyInterval: 15 * time.Second, StartDelay: 10 * time.Second, Batch: 3, Concurrency: 2, Retry: 6 * time.Hour, FetchTimeout: 45 * time.Second}
-	if got != want {
+	got := BackfillOptions{Batch: 3}.withDefaults(45*time.Second, true)
+	want := BackfillOptions{IdleInterval: time.Minute, BusyInterval: 15 * time.Second, WakeInterval: 15 * time.Second, StartDelay: 10 * time.Second, Batch: 3, Concurrency: 2, FetchTimeout: 45 * time.Second}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("defaults: %+v", got)
 	}
-	if got := (BackfillOptions{FetchTimeout: time.Second}).withDefaults(0); got.FetchTimeout != time.Second {
+	if got := (BackfillOptions{FetchTimeout: time.Second}).withDefaults(0, false); got.FetchTimeout != time.Second || got.WakeInterval != 0 {
 		t.Fatalf("an explicit timeout was replaced: %v", got.FetchTimeout)
 	}
 }
