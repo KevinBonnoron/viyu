@@ -29,7 +29,12 @@ func clientFor(f roundTrip) *http.Client { return &http.Client{Transport: f} }
 // textPNG draws text in black on white, the way a thumbnail would carry an episode label.
 func textPNG(t testing.TB, text string) []byte {
 	t.Helper()
-	parsed, err := opentype.Parse(gobold.TTF)
+	return fontPNG(t, gobold.TTF, text)
+}
+
+func fontPNG(t testing.TB, ttf []byte, text string) []byte {
+	t.Helper()
+	parsed, err := opentype.Parse(ttf)
 	if err != nil {
 		t.Fatal(err)
 	}
