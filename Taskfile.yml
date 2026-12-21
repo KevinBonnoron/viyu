@@ -45,6 +45,14 @@ tasks:
       - mkdir -p bin
       - cd apps/server && go build -tags ocr -trimpath -ldflags='-s -w' -o ../../bin/viyu .
 
+  # Measures the server process only: the yt-dlp stand-ins are child processes. VIYU_LOADTEST_DURATION (default 3m),
+  # VIYU_LOADTEST_PROFILE (a directory for cpu/heap/allocs profiles) and VIYU_LOADTEST_REPORT (a JSON file) tune a run.
+  server:loadtest:
+    desc: Replay the background work of ~3,600 channels and ~100,000 videos against fake platforms; report CPU, RSS and outgoing requests
+    deps: [client:build]
+    cmds:
+      - cd apps/server && VIYU_LOADTEST=1 go test -tags ocr -count=1 -timeout 60m -run TestBackgroundLoad -v ./internal/loadtest/
+
   # The desktop shell's UI (VITE_CLIENT_TARGET=desktop shows the server-setup screen), embedded by apps/desktop.
   desktop:ui:
     internal: true
