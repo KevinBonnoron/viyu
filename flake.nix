@@ -11,12 +11,12 @@
       pkgs = nixpkgs.legacyPackages.${system};
       mediaPkgs = media.legacyPackages.${system};
       tesseract = pkgs.tesseract.override { enableLanguages = [ "eng" ]; };
-      # Go 1.27.4 fixes GO-2026-6859 (net/http); nixpkgs still ships 1.27.3. Drop this override once it catches up.
+      # Go 1.27.5 fixes GO-2026-7052 (net/http) and others; nixpkgs still ships 1.27.4. Drop this override once it catches up.
       go = pkgs.go_1_27.overrideAttrs (old: rec {
-        version = "1.27.4";
+        version = "1.27.5";
         src = pkgs.fetchurl {
           url = "https://go.dev/dl/go${version}.src.tar.gz";
-          hash = "sha256-c8+4VxrsDAEXdofbhxY9Rqog6XeWcncokaoXZU2aYJk=";
+          hash = "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=";
         };
       });
       # Biome at the exact version biome.json is written for, from its official static build: nixpkgs lags behind, and

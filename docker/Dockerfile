@@ -21,7 +21,7 @@ COPY .ci/ui/ /src/client/dist/
 
 FROM ${UI_BUILD} AS ui
 
-FROM golang:1.27-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS backend
+FROM golang:1.27-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS backend
 WORKDIR /src
 RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc g++ libc6-dev pkg-config libtesseract-dev libleptonica-dev \
