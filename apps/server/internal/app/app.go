@@ -21,6 +21,7 @@ import (
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/accounts"
 	_ "github.com/KevinBonnoron/viyu/apps/server/internal/migrations"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/profiling"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/subscriptions"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/ui"
 )
@@ -49,6 +50,12 @@ func New(opts Options) *pocketbase.PocketBase {
 		return nil
 	})
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		log.Printf("Runtime limits: %s", profiling.Limits())
+		if addr, err := profiling.Start(); err != nil {
+			return err
+		} else if addr != "" {
+			log.Printf("Serving the runtime profiles on http://%s/debug/pprof/", addr)
+		}
 		server = se.Server
 		server.WriteTimeout = 0
 		server.ReadHeaderTimeout = 30 * time.Second
