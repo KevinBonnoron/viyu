@@ -17,7 +17,7 @@ func TestJobSelectsMatchTheConstants(t *testing.T) {
 	}
 	for name, constants := range map[string][]string{
 		"status": {jobPending, jobRunning, jobComplete, jobFailed},
-		"kind":   {listingKind},
+		"kind":   {listingKind, videoMetadataKind, channelProfileKind, channelAvatarKind, thumbnailReadingKind},
 	} {
 		field, ok := collection.Fields.GetByName(name).(*core.SelectField)
 		if !ok || field.MaxSelect != 1 || !field.Required {

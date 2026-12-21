@@ -72,4 +72,6 @@ var (
 	errOwnerMismatch = errors.New("public metadata owner does not match catalog")
 	errNotCached     = errors.New("public metadata was not cached")
 	errNoReader      = errors.New("thumbnail recognition is unavailable")
+	errUndated       = errors.New("the page gave no publication date")
+	errNoAvatar      = errors.New("the channel has no avatar")
 )

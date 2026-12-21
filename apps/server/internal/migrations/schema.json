@@ -426,7 +426,8 @@
         "CREATE UNIQUE INDEX idx_unique_video ON videos (platform_id, platform)",
         "CREATE INDEX idx_videos_channel_published ON videos (channel, published)",
         "CREATE INDEX idx_videos_channel_delisted ON videos (channel, delisted_at, published)",
-        "CREATE INDEX idx_videos_timeline ON videos (delisted_at, published, id)"
+        "CREATE INDEX idx_videos_timeline ON videos (delisted_at, published, id)",
+        "CREATE INDEX idx_videos_undated ON videos (created) WHERE published = ''"
       ],
       "listRule": "@request.auth.id != ''",
       "viewRule": "@request.auth.id != ''",
@@ -1100,7 +1101,13 @@
           "name": "kind",
           "required": true,
           "type": "select",
-          "values": ["channel_listing"]
+          "values": [
+            "channel_listing",
+            "video_metadata",
+            "channel_profile",
+            "channel_avatar",
+            "thumbnail_reading"
+          ]
         },
         {
           "id": "text4020100132",

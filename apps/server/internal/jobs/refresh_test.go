@@ -213,7 +213,7 @@ func TestChannelProfileStoresDoNotHideAnExpiredListing(t *testing.T) {
 		t.Fatalf("a channel card renewed the listing (name=%q, needs refresh=%v)", got, needsRefresh())
 	}
 
-	NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{}).fetch(context.Background(), alpha, "UCfixture")
+	NewProfileBackfill(w.app, w.registry, w.store, w.sources, nil, BackfillOptions{}).fetch(context.Background(), w.findChannel(t, alpha, "UCfixture"))
 	if got := w.findChannel(t, alpha, "UCfixture"); got.GetString("thumbnail") != fixtureAvatar || !catalog.MetadataFresh(got, time.Now()) || !needsRefresh() {
 		t.Fatalf("the profile backfill renewed the listing (avatar=%q, needs refresh=%v)", got.GetString("thumbnail"), needsRefresh())
 	}

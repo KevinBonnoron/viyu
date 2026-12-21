@@ -36,17 +36,27 @@ func (c *Catalogs) states(channels []*core.Record) (map[string]catalogState, err
 	if err != nil {
 		return nil, err
 	}
+	jobs, err := c.listingJobs(ids)
+	if err != nil {
+		return nil, err
+	}
+	now := c.opts.Now()
 	out := make(map[string]catalogState, len(keys))
 	for channelID, key := range keys {
 		channel := stored[channelID]
+		job := jobs[channelID]
 		state := catalogState{Sync: Sync{Status: c.storedStatus(channel), Loaded: loaded[channelID]}}
-		state.Stale = !listingAt(channel).IsZero() && state.Status == Pending
+		// A listing that waits for its next attempt is not due yet, and a parked one is not awaited at all.
+		state.Stale = !listingAt(channel).IsZero() && state.Status == Pending && !job.waiting(now)
+		if job.parked(now) {
+			state.Status = Complete
+		}
 		if entry, ok := c.queue.Get(key); ok {
 			switch {
 			case !entry.Status.Terminal():
 				state.Status, state.Live, state.Stale = entry.Status, true, false
-			case entry.Status == Failed:
-				// It failed for good: nothing is going to change, so nothing is awaited.
+			case c.gaveUp(entry):
+				// Nothing is going to change before its park ends, so nothing is awaited.
 				state.Status, state.Stale = Complete, false
 			}
 		}

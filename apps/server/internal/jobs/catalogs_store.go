@@ -63,12 +63,69 @@ func (c *Catalogs) storedStatus(channel *core.Record) Status {
 }
 
 // statusOf is the status of a public catalog: the job that is working on it (a failed job waiting for its
-// next attempt included), a failure that is final (Failed: nothing will change), or else what is stored.
-func (c *Catalogs) statusOf(key CatalogKey, channel *core.Record) Status {
-	if entry, ok := c.queue.Get(key); ok && (!entry.Status.Terminal() || entry.Status == Failed) {
+// next attempt included), a failure that is final (Failed: nothing will change, in this process or as the
+// parked row of an earlier one says), or else what is stored.
+func (c *Catalogs) statusOf(key CatalogKey, channel *core.Record, job listingJob) Status {
+	if entry, ok := c.queue.Get(key); ok && (!entry.Status.Terminal() || c.gaveUp(entry)) {
 		return entry.Status
 	}
+	if job.parked(c.opts.Now()) {
+		return Failed
+	}
 	return c.storedStatus(channel)
+}
+
+// gaveUp tells that a listing of this process failed for good and that its park has not ended.
+func (c *Catalogs) gaveUp(entry Entry[CatalogKey, struct{}]) bool {
+	return entry.Status == Failed && c.opts.Now().Before(entry.Updated.Add(c.opts.Park))
+}
+
+// listingJob is what the jobs row of a public listing says of it.
+type listingJob struct {
+	status   string
+	attempts int
+	runAfter time.Time
+	// failed: the last run failed (its code is stored).
+	failed bool
+}
+
+// waiting tells that the listing must not run in the background before runAfter: it failed and backs off,
+// or it is parked.
+func (j listingJob) waiting(now time.Time) bool { return j.runAfter.After(now) }
+
+// parked tells that the listing failed too often, or for good, and is left alone until runAfter.
+func (j listingJob) parked(now time.Time) bool { return j.status == jobFailed && j.waiting(now) }
+
+// failures is how many times in a row the listing failed.
+func (j listingJob) failures() int {
+	if !j.failed {
+		return 0
+	}
+	return j.attempts
+}
+
+// listingJobs reads the jobs rows of the listings of channels, by channel record id.
+func (c *Catalogs) listingJobs(ids []any) (map[string]listingJob, error) {
+	jobs := make(map[string]listingJob, len(ids))
+	for chunk := range slices.Chunk(ids, statusBatch) {
+		var rows []struct {
+			Key      string `db:"key"`
+			Status   string `db:"status"`
+			Attempts int    `db:"attempts"`
+			RunAfter string `db:"run_after"`
+			Error    string `db:"error"`
+		}
+		err := c.app.DB().Select("key", "status", "attempts", "run_after", "error").From(jobsCollection).
+			Where(dbx.HashExp{"kind": listingKind}).AndWhere(dbx.In("key", chunk...)).All(&rows)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			runAfter, _ := types.ParseDateTime(row.RunAfter)
+			jobs[row.Key] = listingJob{status: row.Status, attempts: row.Attempts, runAfter: runAfter.Time(), failed: row.Error != ""}
+		}
+	}
+	return jobs, nil
 }
 
 func (c *Catalogs) findChannel(app core.App, key CatalogKey) (*core.Record, error) {
@@ -79,7 +136,10 @@ func (c *Catalogs) findChannel(app core.App, key CatalogKey) (*core.Record, erro
 	return channel, err
 }
 
-func (c *Catalogs) ensurePublic(key CatalogKey, retry bool) (channel *core.Record, admitted bool) {
+// ensurePublic queues the listing of a public catalog that is not current, unless it is being listed, or it
+// failed and waits for its next attempt (in this process or, as its row says, in an earlier one): only an
+// explicit retry starts it again then, its failures forgotten.
+func (c *Catalogs) ensurePublic(key CatalogKey, retry bool) (channel *core.Record, job listingJob, admitted bool) {
 	c.ensureMu.Lock()
 	defer c.ensureMu.Unlock()
 	channel, err := c.findChannel(c.app, key)
@@ -90,28 +150,44 @@ func (c *Catalogs) ensurePublic(key CatalogKey, retry bool) (channel *core.Recor
 			err = ensureErr
 		}
 	}
+	var jobs map[string]listingJob
+	if err == nil && channel != nil {
+		jobs, err = c.listingJobs([]any{channel.Id})
+	}
 	if err != nil {
 		logging.Of(c.app).Warn("Failed to read a channel catalog", "platform", key.Platform, "error", err)
-		return nil, true
+		return nil, job, true
 	}
 	if channel == nil {
-		return nil, true
+		return nil, job, true
 	}
+	job = jobs[channel.Id]
 	if entry, ok := c.queue.Get(key); ok {
 		switch {
 		case !entry.Status.Terminal():
-			return channel, true
-		case entry.Status == Failed && !retry:
-			// It failed for good: asking again would fail again.
-			return channel, true
+			return channel, job, true
+		case !retry && c.gaveUp(entry):
+			return channel, job, true
 		}
 	}
-	if c.storedStatus(channel) == Complete {
-		return channel, true
+	if c.storedStatus(channel) == Complete || (!retry && job.waiting(c.opts.Now())) {
+		return channel, job, true
 	}
-	c.record(c.markQueued(channel.Id, key))
+	return channel, job, c.admit(channel.Id, key, job, !retry)
+}
+
+// admit queues the listing of a public catalog. keepFailures carries the failures in a row of the listing
+// over to this run (a background start); otherwise they are forgotten (a retry someone asked for).
+func (c *Catalogs) admit(channelID string, key CatalogKey, job listingJob, keepFailures bool) bool {
+	prior := 0
+	if keepFailures {
+		prior = job.failures()
+	}
+	c.record(c.markQueued(channelID, key, keepFailures))
+	c.prior.Store(key, prior)
+	defer c.prior.Delete(key)
 	_, admission := c.queue.Restart(key, key)
-	return channel, admission != Refused
+	return admission != Refused
 }
 
 func (c *Catalogs) records(channelID string) ([]*core.Record, error) {
@@ -151,14 +227,18 @@ func (c *Catalogs) saveJob(app core.App, channelID string, key CatalogKey, edit 
 	})
 }
 
-func (c *Catalogs) markQueued(channelID string, key CatalogKey) error {
+// markQueued stores that a listing waits for its turn. keepFailures keeps the count of the failures in a
+// row, and the code of the last one, when the last run failed.
+func (c *Catalogs) markQueued(channelID string, key CatalogKey, keepFailures bool) error {
 	return c.saveJob(c.app, channelID, key, func(job *core.Record) {
 		job.Set("status", jobPending)
-		job.Set("attempts", 0)
+		if !keepFailures || job.GetString("error") == "" {
+			job.Set("attempts", 0)
+			job.Set("error", "")
+		}
 		job.Set("run_after", "")
 		job.Set("started_at", "")
 		job.Set("finished_at", "")
-		job.Set("error", "")
 	})
 }
 
@@ -180,11 +260,14 @@ func (c *Catalogs) markRetry(key CatalogKey, retryAt time.Time, code string) err
 	})
 }
 
+// markFailed parks a listing that failed for good, or too many times in a row: the scheduler leaves it
+// alone for Park.
 func (c *Catalogs) markFailed(key CatalogKey, code string) error {
 	return c.markJob(key, func(job *core.Record) {
+		now := c.opts.Now()
 		job.Set("status", jobFailed)
-		job.Set("run_after", "")
-		job.Set("finished_at", c.opts.Now())
+		job.Set("run_after", now.Add(c.opts.Park))
+		job.Set("finished_at", now)
 		job.Set("error", code)
 	})
 }
