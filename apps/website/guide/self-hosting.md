@@ -41,6 +41,23 @@ rebuilt every week with the latest release, so pulling the image is usually enou
 
 PeerTube only contacts the instances in `VIYU_PEERTUBE_INSTANCES`; add the ones your users follow.
 
+## Background work
+
+The server keeps subscribed channels up to date on its own, at most `VIYU_BACKGROUND_CONCURRENCY` jobs at once (default
+3). Keep it below `VIYU_YTDLP_CONCURRENCY` (default 6), so that yt-dlp slots stay free for the work you wait for (a page,
+a search, a video):
+
+- The whole catalog of a subscribed channel is listed again 24 to 30 hours after its last complete listing, the oldest
+  first; channels drift apart instead of all coming due together. Opening a channel lists it as before.
+- After a start, catalog listings resume after a minute and feed refreshes after two, instead of all at once.
+- A lookup that fails (a channel listing, a video page, a channel profile, a thumbnail) is retried later and later: from
+  minutes or an hour, doubling each time. After several failures in a row it is parked: tried again after a week for a
+  channel catalog, a month for the rest. A restart does not reset this.
+- Series are inferred again when a channel's catalog changes, not on every start, and thumbnails are read once.
+
+See [Resources on a shared host](https://github.com/KevinBonnoron/viyu#resources-on-a-shared-host) for container limits
+and profiling.
+
 ## Connected-source key
 
 Connected-source cookies are encrypted with `source_connections.key` in the data directory, or the file named by

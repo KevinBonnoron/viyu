@@ -104,6 +104,9 @@ Compose also reads a `.env` file next to `compose.yaml` for substitution.
 | `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD` | server             | unset                                                                      | Create the first dashboard superuser when both are set and none exists.              |
 | `VIYU_SOURCE_KEY_FILE`                        | server             | `<data dir>/source_connections.key`                                        | Absolute path of the key that encrypts connected-source cookies.                     |
 | `VIYU_YTDLP_CONCURRENCY`                      | server             | `6`                                                                        | Maximum yt-dlp processes running at once, for requests and background jobs together. |
+| `VIYU_BACKGROUND_CONCURRENCY`                 | server             | `3`                                                                        | Maximum background jobs (listings, refreshes, dates, profiles, OCR) running at once. |
+| `VIYU_PPROF_ADDR`                             | server             | unset (off)                                                                | Private address serving the Go profiles at `/debug/pprof/`, such as `127.0.0.1:6060` |
+| `GOMAXPROCS`, `GOMEMLIMIT`                    | Go runtime         | CPU quota of the container, no limit                                       | CPU threads and soft heap limit of the server; logged at startup.                    |
 | `VIYU_PEERTUBE_INSTANCES`                     | server             | `framatube.org, video.blender.org, tilvids.com, diode.zone, makertube.net` | Comma-separated PeerTube hosts the server may contact, read once at startup.         |
 | `VIYU_HEALTHCHECK_URL`                        | `viyu healthcheck` | `http://127.0.0.1:8090/api/health`                                         | Probe address when the server listens elsewhere than the image default.              |
 | `VIYU_SERVER_URL`                             | Vite dev server    | `http://127.0.0.1:8090`                                                    | Backend the dev server proxies to.                                                   |
@@ -114,6 +117,37 @@ build argument; every Monday `release.yml` rebuilds the image of the latest rele
 it under the same tags, so extractor fixes arrive without a release.
 
 Server flags are PocketBase's: `viyu serve --http=127.0.0.1:8090 --dir=db/pb_data`.
+
+### Resources on a shared host
+
+Background work (catalog listings, feed refreshes, publication dates, channel profiles, thumbnail OCR) runs at most
+`VIYU_BACKGROUND_CONCURRENCY` jobs at once. Requests and background jobs share the `VIYU_YTDLP_CONCURRENCY` yt-dlp
+slots: keep that number above `VIYU_BACKGROUND_CONCURRENCY`, as the defaults do, or background jobs can hold every slot
+and a page or a search then waits for one of them to finish. A library of a few thousand channels and about 100,000
+videos uses a few percent of a CPU and 200 to 350 MB of memory for the server process; each yt-dlp process (Python) adds
+up to about 100 MB while it runs, in the same container.
+
+On a host shared with other services, cap the container, which also bounds the yt-dlp processes:
+
+```yaml
+services:
+  viyu:
+    cpus: "2" # GOMAXPROCS follows the quota
+    mem_limit: 1g # the server, SQLite's page cache, OCR and the yt-dlp processes together
+    environment:
+      GOMEMLIMIT: 400MiB # soft limit of the Go heap only: keep it well below mem_limit
+      VIYU_YTDLP_CONCURRENCY: "4"
+      VIYU_BACKGROUND_CONCURRENCY: "2"
+```
+
+`GOMEMLIMIT` makes the Go garbage collector work harder near the limit; it does not cover SQLite's page cache, the
+Tesseract engine or the yt-dlp processes, which `mem_limit` does. The startup log prints the limits in effect.
+
+To profile a running server, set `VIYU_PPROF_ADDR=127.0.0.1:6060` (inside the container, use `0.0.0.0:6060` and publish
+the port on loopback only, `127.0.0.1:6060:6060`), then for example
+`go tool pprof -top 'http://127.0.0.1:6060/debug/pprof/profile?seconds=60'`. The profiles are served without
+authentication: never expose that port. With `0.0.0.0:6060`, the containers on the same Docker network reach it whatever
+is published, and before Docker 28.0.0 so can the machines of the host's local network: unset the variable once done.
 
 ## Security and privacy
 
