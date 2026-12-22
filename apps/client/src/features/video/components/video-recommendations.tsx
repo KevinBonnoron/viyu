@@ -1,5 +1,5 @@
 import { ErrorSnackbar } from '@/components/error-snackbar';
-import { Skeleton } from '@/components/ui/skeleton';
+import { VideoCardSkeleton } from '@/components/video-grid-skeleton';
 import { VideoCard } from '@/features/video/components/video-card';
 import { VideoCardMenu } from '@/features/video/components/video-card-menu';
 import { visibleRecommendations } from '@/lib/recommendations';
@@ -55,11 +55,7 @@ export function VideoRecommendations({
           className="grid grid-cols-1 gap-4 stacked:grid-cols-2 min-[1400px]:stacked:grid-cols-4"
         >
           {['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'].map((position) => (
-            <div key={position} aria-hidden="true" className="space-y-2">
-              <Skeleton className="aspect-video w-full rounded-xl" />
-              <Skeleton className="h-4 w-4/5" />
-              <Skeleton className="h-3 w-3/5" />
-            </div>
+            <VideoCardSkeleton key={position} />
           ))}
         </div>
       )}

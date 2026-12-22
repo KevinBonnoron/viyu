@@ -6,7 +6,7 @@ import { ChannelAvatar } from '@/components/channel-avatar';
 import { ChannelCollectionsButton } from '@/components/channel-collections-button';
 import { ChannelNotify } from '@/components/channel-notify';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
-import { CoverImage } from '@/components/cover-image';
+import { COVER_GRID, CoverGridSkeleton, CoverImage } from '@/components/cover-image';
 import { PageTitle } from '@/components/page-title';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
 import { Button } from '@/components/ui/button';
@@ -445,7 +445,7 @@ function ChannelSeries({
     );
   }
   if (!channelSeries) {
-    return <VideoGridSkeleton fillViewport={false} />;
+    return <CoverGridSkeleton kind="channelSeries" />;
   }
   const needle = foldSearch(query.trim());
   const visibleSeries = (needle ? channelSeries.filter((series) => foldSearch(series.title).includes(needle)) : [...channelSeries]).sort((a, b) => {
@@ -471,7 +471,7 @@ function ChannelSeries({
         <VirtualGrid
           items={visibleSeries}
           getKey={(series) => series.id}
-          className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+          className={COVER_GRID}
           renderItem={(series) => {
             const published = series.latestPublishedAt ? Date.parse(series.latestPublishedAt) : Number.NaN;
             const publicationDate = Number.isFinite(published)
@@ -537,7 +537,7 @@ function ChannelPlaylists({
     );
   }
   if (!isReady) {
-    return <VideoGridSkeleton fillViewport={false} />;
+    return <CoverGridSkeleton kind="playlists" />;
   }
   const needle = foldSearch(query.trim());
   const visiblePlaylists = needle ? playlists.filter((playlist) => foldSearch(playlist.name).includes(needle)) : playlists;
@@ -547,7 +547,7 @@ function ChannelPlaylists({
         <VirtualGrid
           items={visiblePlaylists}
           getKey={(playlist) => playlist.id}
-          className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+          className={COVER_GRID}
           renderItem={(playlist) => {
             const first = playlist.videos[0];
             const cover = (

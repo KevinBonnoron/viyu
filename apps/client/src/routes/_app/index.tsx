@@ -159,6 +159,14 @@ function LocalFeed({ sources }: { sources: Source[] }) {
   const shownResume = platform ? resume.items.filter((item) => item.video.platform === platform) : resume.items;
   const feedPending = loading || (!likesReady && !likesError) || (!subscriptionsReady && !subscriptionsError) || remoteFeeds.some((feed) => feed.loading);
   const pending = feedPending || (!resume.isReady && !resume.isError);
+  const loadingPlatforms = pending && platforms.length === 0 ? new Set(sources.map((source) => source.platform)) : undefined;
+  if (loadingPlatforms) {
+    for (const subscription of subscriptions) {
+      if (subscription.channelInfo) {
+        loadingPlatforms.add(subscription.channelInfo.platform);
+      }
+    }
+  }
   const hasErrors = !!error || resume.isError || likesError || subscriptionsError || remoteFeeds.some((feed) => feed.error);
   const more = remoteFeeds.filter((feed) => feed.hasMore && !feed.loading && !feed.error && (!platform || feed.source.platform === platform));
   const loadMore = useCallback(() => {
@@ -187,8 +195,12 @@ function LocalFeed({ sources }: { sources: Source[] }) {
   }
   return (
     <div className="space-y-4">
-      <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />
-      <ContinueWatching items={shownResume} isError={resume.isError} onRetry={resume.retry} />
+      {loadingPlatforms ? (
+        <FilterSkeleton platforms={loadingPlatforms} />
+      ) : (
+        <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />
+      )}
+      <ContinueWatching items={shownResume} isPending={!resume.isReady && resume.items.length === 0} isError={resume.isError} onRetry={resume.retry} />
       {(likesError || subscriptionsError) && (
         <p role="alert" className="text-destructive">
           {t('ui.library.loadError')}
@@ -202,7 +214,6 @@ function LocalFeed({ sources }: { sources: Source[] }) {
           </Button>
         </div>
       )}
-      {pending && combined.length === 0 && <FilterSkeleton />}
       {(shownVideos.length > 0 || more.length > 0) && (
         <VideoGrid
           videos={shownVideos}

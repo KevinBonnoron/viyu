@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import { CircleAlert, FileText, ListVideo, MessageSquare, RotateCcw, SkipForward, Sparkles } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PageTitle } from '@/components/page-title';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageTitle, PageTitleSkeleton } from '@/components/page-title';
 import { SeriesEpisodeList, SeriesSyncStatus } from '@/components/series';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -55,24 +55,58 @@ import type { SponsorSegment, VideoResult } from '@/types';
 // the poster goes: a paused video (autoplay off or blocked) would otherwise keep showing it instead of that frame.
 const TRANSPARENT_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
-/** The page before the video is known: player frame, then the title, the channel line and description. */
-export function PlayerSkeleton() {
-  const { t } = useI18n();
+function PlayerLayout({ children, panel, loading }: { children: ReactNode; panel: ReactNode; loading?: boolean }) {
+  const pageRef = useRef<HTMLDivElement>(null);
+  const placement = useSidePanelPlacement(pageRef);
   return (
-    <div aria-busy="true" className="w-full space-y-5">
-      <Skeleton aria-hidden="true" className="aspect-video w-full rounded-2xl" />
-      <PageTitle>
-        <Skeleton aria-label={t('common.loading')} className="h-7 w-64 max-w-full" />
-      </PageTitle>
-      <div aria-hidden="true" className="space-y-4">
-        <Skeleton className="h-7 w-3/4" />
-        <div className="flex items-center gap-3">
-          <Skeleton className="size-10 rounded-full" />
-          <Skeleton className="h-5 w-32" />
-        </div>
-        <Skeleton className="h-24 w-full rounded-lg" />
+    <div ref={pageRef} data-player-layout={placement} className="w-full space-y-5" aria-busy={loading}>
+      <div className={panel ? 'beside:flex beside:items-stretch beside:gap-4' : undefined}>
+        <div className="min-w-0 space-y-5 beside:flex-1">{children}</div>
+        {panel && <div className="stacked:mt-5 beside:flex beside:shrink-0">{panel}</div>}
       </div>
     </div>
+  );
+}
+
+function InformationSkeleton() {
+  return (
+    <div aria-hidden="true" className="@container/information">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-3 @3xl/information:w-auto @3xl/information:flex-1">
+          <div className="flex min-w-0 flex-1 items-center gap-3 @3xl/information:flex-none">
+            <Skeleton className="size-12 shrink-0 rounded-full" />
+            <div className="min-w-0 space-y-0.5">
+              <Skeleton className="h-5 w-28 max-w-full" />
+              <Skeleton className="h-4 w-20 max-w-full" />
+            </div>
+          </div>
+          <Skeleton className="h-8 w-24 rounded-full" />
+          <div className="w-full @3xl/information:w-auto">
+            <Skeleton className="h-5 w-36" />
+          </div>
+        </div>
+        <div className="flex w-full justify-between gap-2 @3xl/information:w-auto">
+          <Skeleton className="h-8 w-24 rounded-full" />
+          <Skeleton className="h-8 w-32 rounded-full" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PlayerSkeleton() {
+  const { t } = useI18n();
+  const frameRef = useRef<HTMLDivElement>(null);
+  const informationRef = useRef<HTMLDivElement>(null);
+  const maxHeight = usePlayerLayout(frameRef, informationRef, false, []);
+  return (
+    <PlayerLayout loading panel={<SidePanel sections={[]} context="video" loading />}>
+      <Skeleton ref={frameRef} role="status" aria-label={t('common.loading')} className="aspect-video w-full rounded-2xl" style={{ maxHeight }} />
+      <PageTitleSkeleton description={false} />
+      <div ref={informationRef}>
+        <InformationSkeleton />
+      </div>
+    </PlayerLayout>
   );
 }
 
@@ -135,8 +169,6 @@ function VideoPlayer({
   const attachVideo = useMemo(() => audioPreservingRef(videoRef), []);
   const frameRef = useRef<HTMLElement>(null);
   const informationRef = useRef<HTMLDivElement>(null);
-  const pageRef = useRef<HTMLDivElement>(null);
-  const placement = useSidePanelPlacement(pageRef);
   const mounted = useRef(true);
   const advancedOnEnd = useRef(false);
   const sponsorSkipPending = useRef(false);
@@ -537,237 +569,215 @@ function VideoPlayer({
   const panelContext = liveChat ? 'live' : listContext ? 'series' : 'video';
   const showSide = videoMeta ? sections.length > 0 : !metaError;
   return (
-    <div ref={pageRef} data-player-layout={placement} className="w-full space-y-5">
-      <div className={showSide ? 'beside:flex beside:items-stretch beside:gap-4' : undefined}>
-        <div className="min-w-0 space-y-5 beside:flex-1">
-          <section
-            ref={frameRef}
-            style={{ maxHeight: fullscreen ? undefined : playerMaxHeight }}
-            aria-label={t('player.controls.player')}
-            className={cn(
-              'player-frame relative aspect-video touch-pan-y touch-pinch-zoom select-none overflow-hidden rounded-2xl bg-black shadow-sm [-webkit-touch-callout:none]',
-              immersive && 'player-immersive',
-            )}
-          >
-            {/* biome-ignore lint/a11y/useMediaCaption: HLS text tracks are provided dynamically by hls.js */}
-            <video
-              key={streamVersion}
-              ref={attachVideo}
-              tabIndex={playerError || showEndScreen ? -1 : 0}
-              aria-label={t('player.controls.player')}
-              playsInline
-              poster={framedVersion === streamVersion ? undefined : TRANSPARENT_POSTER}
-              autoPlay={autoplay.autoPlay}
-              className="w-full h-full object-contain outline-none"
-              onPlay={() => {
-                setEnded(false);
-                startPlayback();
-              }}
-              onCanPlay={autoplay.handleCanPlay}
-              onPlaying={() => {
-                if (!checkpoint.progress.current.active) {
-                  startPlayback();
-                }
-              }}
-              onTimeUpdate={() => {
-                samplePlayback();
-                updateSponsorSegment();
-                checkpoint.persistIfDue();
-              }}
-              onWaiting={stopPlayback}
-              onSeeking={() => {
-                setEnded(false);
-                resetSample();
-              }}
-              onSeeked={() => {
-                sponsorSkipPending.current = false;
-                resetSample();
-                persist();
-                updateSponsorSegment();
-                if (!videoRef.current?.paused) {
-                  startPlayback();
-                }
-              }}
-              onRateChange={() => {
-                stopPlayback();
-                if (!videoRef.current?.paused) {
-                  startPlayback();
-                }
-              }}
-              onPause={() => {
-                stopPlayback();
-                persist();
-              }}
-              onEnded={(event) => {
-                if (!event.currentTarget.ended) {
-                  return;
-                }
-                autoplay.setPlaybackPaused(true);
-                stopPlayback();
-                persist({ ended: true });
-                if (endKind) {
-                  setEnded(true);
-                }
-              }}
-              onError={(event) => {
-                if (event.currentTarget === videoRef.current && event.currentTarget.getAttribute('src')) {
-                  mediaError();
-                }
-              }}
-              onEmptied={() => setFramedVersion(undefined)}
-              onLoadedData={() => setFramedVersion(streamVersion)}
-              onLoadedMetadata={() => {
-                checkpoint.noteLoaded();
-                if (videoRef.current) {
-                  applyResume(videoRef.current);
-                }
-                updateSponsorSegment();
-              }}
-            />
-            {activeSponsorSegment && !playerError && (
-              <Button type="button" size="sm" onClick={() => skipSponsor(activeSponsorSegment)} className="absolute right-3 top-3 z-10 shadow-lg">
-                <SkipForward aria-hidden="true" className="size-4" />
-                {t('player.sponsor.skip')}
+    <PlayerLayout panel={showSide && <SidePanel sections={sections} preferred={preferredSection} context={panelContext} loading={!videoMeta} />}>
+      <section
+        ref={frameRef}
+        style={{ maxHeight: fullscreen ? undefined : playerMaxHeight }}
+        aria-label={t('player.controls.player')}
+        className={cn(
+          'player-frame relative aspect-video touch-pan-y touch-pinch-zoom select-none overflow-hidden rounded-2xl bg-black shadow-sm [-webkit-touch-callout:none]',
+          immersive && 'player-immersive',
+        )}
+      >
+        {/* biome-ignore lint/a11y/useMediaCaption: HLS text tracks are provided dynamically by hls.js */}
+        <video
+          key={streamVersion}
+          ref={attachVideo}
+          tabIndex={playerError || showEndScreen ? -1 : 0}
+          aria-label={t('player.controls.player')}
+          playsInline
+          poster={framedVersion === streamVersion ? undefined : TRANSPARENT_POSTER}
+          autoPlay={autoplay.autoPlay}
+          className="w-full h-full object-contain outline-none"
+          onPlay={() => {
+            setEnded(false);
+            startPlayback();
+          }}
+          onCanPlay={autoplay.handleCanPlay}
+          onPlaying={() => {
+            if (!checkpoint.progress.current.active) {
+              startPlayback();
+            }
+          }}
+          onTimeUpdate={() => {
+            samplePlayback();
+            updateSponsorSegment();
+            checkpoint.persistIfDue();
+          }}
+          onWaiting={stopPlayback}
+          onSeeking={() => {
+            setEnded(false);
+            resetSample();
+          }}
+          onSeeked={() => {
+            sponsorSkipPending.current = false;
+            resetSample();
+            persist();
+            updateSponsorSegment();
+            if (!videoRef.current?.paused) {
+              startPlayback();
+            }
+          }}
+          onRateChange={() => {
+            stopPlayback();
+            if (!videoRef.current?.paused) {
+              startPlayback();
+            }
+          }}
+          onPause={() => {
+            stopPlayback();
+            persist();
+          }}
+          onEnded={(event) => {
+            if (!event.currentTarget.ended) {
+              return;
+            }
+            autoplay.setPlaybackPaused(true);
+            stopPlayback();
+            persist({ ended: true });
+            if (endKind) {
+              setEnded(true);
+            }
+          }}
+          onError={(event) => {
+            if (event.currentTarget === videoRef.current && event.currentTarget.getAttribute('src')) {
+              mediaError();
+            }
+          }}
+          onEmptied={() => setFramedVersion(undefined)}
+          onLoadedData={() => setFramedVersion(streamVersion)}
+          onLoadedMetadata={() => {
+            checkpoint.noteLoaded();
+            if (videoRef.current) {
+              applyResume(videoRef.current);
+            }
+            updateSponsorSegment();
+          }}
+        />
+        {activeSponsorSegment && !playerError && (
+          <Button type="button" size="sm" onClick={() => skipSponsor(activeSponsorSegment)} className="absolute right-3 top-3 z-10 shadow-lg">
+            <SkipForward aria-hidden="true" className="size-4" />
+            {t('player.sponsor.skip')}
+          </Button>
+        )}
+        <SponsorSkipNotice visible={noticeVisible && !playerError && !showEndScreen} fullscreen={fullscreen} />
+        {ended && !playerError && endKind === 'next' && nextEpisode && (
+          <NextEpisodeCard
+            key={videoId}
+            title={nextEpisode.video.title}
+            countdown={autoplayOn ? NEXT_EPISODE_COUNTDOWN : null}
+            onPlay={advance}
+            onReplay={replay}
+          />
+        )}
+        {ended && !playerError && endKind === 'suggestions' && <SuggestionsCard videos={endSuggestions} onReplay={replay} />}
+        {playerError ? (
+          <div role="alert" className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-black/90 p-3 text-white sm:p-6">
+            <div className="max-w-md space-y-2 text-center sm:space-y-3">
+              <CircleAlert aria-hidden="true" className="mx-auto hidden size-9 text-white/70 sm:block" />
+              <h2 className="text-sm font-semibold sm:text-lg">{t('player.errorTitle')}</h2>
+              <p className="text-xs leading-relaxed text-white/70 sm:text-sm">{t(playerError)}</p>
+              <Button size="sm" onClick={streamError ? restartStream : () => setMetaRetry((value) => value + 1)}>
+                <RotateCcw aria-hidden="true" className="size-4" />
+                {t(streamError ? 'player.retry' : 'player.retryDetails')}
               </Button>
-            )}
-            <SponsorSkipNotice visible={noticeVisible && !playerError && !showEndScreen} fullscreen={fullscreen} />
-            {ended && !playerError && endKind === 'next' && nextEpisode && (
-              <NextEpisodeCard
-                key={videoId}
-                title={nextEpisode.video.title}
-                countdown={autoplayOn ? NEXT_EPISODE_COUNTDOWN : null}
-                onPlay={advance}
-                onReplay={replay}
-              />
-            )}
-            {ended && !playerError && endKind === 'suggestions' && <SuggestionsCard videos={endSuggestions} onReplay={replay} />}
-            {playerError ? (
-              <div role="alert" className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-black/90 p-3 text-white sm:p-6">
-                <div className="max-w-md space-y-2 text-center sm:space-y-3">
-                  <CircleAlert aria-hidden="true" className="mx-auto hidden size-9 text-white/70 sm:block" />
-                  <h2 className="text-sm font-semibold sm:text-lg">{t('player.errorTitle')}</h2>
-                  <p className="text-xs leading-relaxed text-white/70 sm:text-sm">{t(playerError)}</p>
-                  <Button size="sm" onClick={streamError ? restartStream : () => setMetaRetry((value) => value + 1)}>
-                    <RotateCcw aria-hidden="true" className="size-4" />
-                    {t(streamError ? 'player.retry' : 'player.retryDetails')}
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <VideoControls
-                videoRef={videoRef}
-                frameRef={frameRef}
-                endScreen={showEndScreen}
-                fullscreen={fullscreen}
-                title={videoMeta?.title}
-                touch={playerFullscreen.touch}
-                onToggleFullscreen={playerFullscreen.toggle}
-                version={streamVersion}
-                quality={displayedQuality}
-                actualQuality={actualQuality}
-                qualities={qualities}
-                onQualityChange={setQualityOverride}
-                audioTracks={audioTracks}
-                onAudioChange={setAudioLanguage}
-                loading={!streamUrl || manifestLoading}
-                chapters={videoMeta?.chapters}
-                previewVideoId={videoMeta?.platform === 'youtube' ? nativeId : undefined}
-                knownDuration={videoMeta?.duration || storedDuration}
-                resumePosition={resume.resumePosition}
-                onSeek={seekTo}
-                onPlaybackIntentChange={autoplay.setPlaybackPaused}
-                onNext={listContext && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
-                nextTitle={nextEpisode?.video.title}
-                live={videoMeta?.live}
-              />
-            )}
-          </section>
-          <PageTitle>{videoMeta?.title ?? <Skeleton aria-label={t('common.loading')} className="h-7 w-64 max-w-full" />}</PageTitle>
-          {source && (
-            <p className="rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-              {t('player.connectedSession', { name: sourceInfo?.name ?? source })}
-            </p>
-          )}
-          {canMarkWatched && !privatePlayback && (
-            <div className="space-y-2 rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
-              {sourceWatch.status === 'waiting' && <p>{t('player.history.waiting')}</p>}
-              {sourceWatch.status === 'marking' && <p>{t('player.history.marking')}</p>}
-              {sourceWatch.status === 'marked' && <p>{t('player.history.marked')}</p>}
-              {sourceWatch.status === 'failed' && (
-                <>
-                  <p role="alert" className="text-destructive">
-                    {t('player.history.failed')} {sourceWatch.error && t(sourceWatch.error)}
-                  </p>
-                  <Button variant="outline" onClick={() => void sourceWatch.submit(true)}>
-                    {t('player.history.retry')}
-                  </Button>
-                </>
-              )}
             </div>
-          )}
-          {!videoMeta ? (
-            <div
-              ref={metaError ? undefined : informationRef}
-              hidden={!!metaError}
-              aria-hidden="true"
-              className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3"
-            >
-              <div className="flex items-center gap-3">
-                <Skeleton className="size-12 rounded-full" />
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-28" />
-                  <Skeleton className="h-3 w-20" />
-                </div>
-                <Skeleton className="h-8 w-24 rounded-full" />
-              </div>
-              <Skeleton className="h-10 w-36 rounded-full" />
-            </div>
-          ) : (
-            <div className="space-y-5">
-              <div ref={informationRef}>
-                <VideoInformation
-                  video={videoMeta}
-                  channelAvatar={videoMeta.channelThumbnail || channelAvatar}
-                  subscriberCount={channelSubscriberCount}
-                  viewers={liveNow?.viewers}
-                  nativeId={nativeId}
-                  subscribed={subscription.subscribed}
-                  subscriptionDisabled={subscription.disabled}
-                  reaction={reaction}
-                  pending={reactionPending || !reactionReady}
-                  onSubscribe={() => void subscription.toggle()}
-                  onReact={(kind) => void toggleReaction(kind)}
-                  onShare={() => setShareOpen(true)}
-                />
-              </div>
-              {shareOpen && (
-                <ShareDialog
-                  video={videoMeta}
-                  series={seriesId}
-                  playlist={playlistId}
-                  getTime={() => videoRef.current?.currentTime ?? 0}
-                  onClose={() => setShareOpen(false)}
-                />
-              )}
-              {subscription.error && (
-                <p role="alert" className="text-sm text-destructive">
-                  {t('channel.subscription.failed')}
-                </p>
-              )}
-              {reactionError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {t('player.reactions.failed')}
-                </p>
-              )}
-            </div>
+          </div>
+        ) : (
+          <VideoControls
+            videoRef={videoRef}
+            frameRef={frameRef}
+            endScreen={showEndScreen}
+            fullscreen={fullscreen}
+            title={videoMeta?.title}
+            touch={playerFullscreen.touch}
+            onToggleFullscreen={playerFullscreen.toggle}
+            version={streamVersion}
+            quality={displayedQuality}
+            actualQuality={actualQuality}
+            qualities={qualities}
+            onQualityChange={setQualityOverride}
+            audioTracks={audioTracks}
+            onAudioChange={setAudioLanguage}
+            loading={!streamUrl || manifestLoading}
+            chapters={videoMeta?.chapters}
+            previewVideoId={videoMeta?.platform === 'youtube' ? nativeId : undefined}
+            knownDuration={videoMeta?.duration || storedDuration}
+            resumePosition={resume.resumePosition}
+            onSeek={seekTo}
+            onPlaybackIntentChange={autoplay.setPlaybackPaused}
+            onNext={listContext && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
+            nextTitle={nextEpisode?.video.title}
+            live={videoMeta?.live}
+          />
+        )}
+      </section>
+      {videoMeta?.title != null ? <PageTitle>{videoMeta.title}</PageTitle> : <PageTitleSkeleton description={false} />}
+      {source && (
+        <p className="rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+          {t('player.connectedSession', { name: sourceInfo?.name ?? source })}
+        </p>
+      )}
+      {canMarkWatched && !privatePlayback && (
+        <div className="space-y-2 rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
+          {sourceWatch.status === 'waiting' && <p>{t('player.history.waiting')}</p>}
+          {sourceWatch.status === 'marking' && <p>{t('player.history.marking')}</p>}
+          {sourceWatch.status === 'marked' && <p>{t('player.history.marked')}</p>}
+          {sourceWatch.status === 'failed' && (
+            <>
+              <p role="alert" className="text-destructive">
+                {t('player.history.failed')} {sourceWatch.error && t(sourceWatch.error)}
+              </p>
+              <Button variant="outline" onClick={() => void sourceWatch.submit(true)}>
+                {t('player.history.retry')}
+              </Button>
+            </>
           )}
         </div>
-        {showSide && (
-          <div className="stacked:mt-5 beside:flex beside:shrink-0">
-            <SidePanel sections={sections} preferred={preferredSection} context={panelContext} loading={!videoMeta} />
+      )}
+      {!videoMeta ? (
+        <div ref={metaError ? undefined : informationRef} hidden={!!metaError}>
+          <InformationSkeleton />
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div ref={informationRef}>
+            <VideoInformation
+              video={videoMeta}
+              channelAvatar={videoMeta.channelThumbnail || channelAvatar}
+              subscriberCount={channelSubscriberCount}
+              viewers={liveNow?.viewers}
+              nativeId={nativeId}
+              subscribed={subscription.subscribed}
+              subscriptionDisabled={subscription.disabled}
+              reaction={reaction}
+              pending={reactionPending || !reactionReady}
+              onSubscribe={() => void subscription.toggle()}
+              onReact={(kind) => void toggleReaction(kind)}
+              onShare={() => setShareOpen(true)}
+            />
           </div>
-        )}
-      </div>
-    </div>
+          {shareOpen && (
+            <ShareDialog
+              video={videoMeta}
+              series={seriesId}
+              playlist={playlistId}
+              getTime={() => videoRef.current?.currentTime ?? 0}
+              onClose={() => setShareOpen(false)}
+            />
+          )}
+          {subscription.error && (
+            <p role="alert" className="text-sm text-destructive">
+              {t('channel.subscription.failed')}
+            </p>
+          )}
+          {reactionError && (
+            <p role="alert" className="text-sm text-destructive">
+              {t('player.reactions.failed')}
+            </p>
+          )}
+        </div>
+      )}
+    </PlayerLayout>
   );
 }

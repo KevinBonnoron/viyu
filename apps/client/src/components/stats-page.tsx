@@ -125,12 +125,10 @@ function StatsSkeleton() {
   return (
     <div aria-busy="true" aria-live="polite" className="space-y-6">
       <span className="sr-only">{t('stats.loading')}</span>
-      <div aria-hidden="true" className="grid gap-4 sm:grid-cols-3">
-        {['watchTime', 'videos', 'channels'].map((card) => (
-          <Skeleton key={card} className="h-[4.5rem] rounded-xl" />
-        ))}
-      </div>
-      <Skeleton aria-hidden="true" className="h-64 rounded-xl" />
+      <Summary />
+      <Section title={t('stats.months.title')}>
+        <Skeleton aria-hidden="true" className="h-48" />
+      </Section>
       <div aria-hidden="true" className="grid gap-6 lg:grid-cols-2">
         {['tags', 'categories', 'channels', 'platforms'].map((section) => (
           <Skeleton key={section} className="h-64 rounded-xl" />
@@ -140,18 +138,18 @@ function StatsSkeleton() {
   );
 }
 
-function Summary({ stats }: { stats: Stats }) {
+function Summary({ stats }: { stats?: Stats }) {
   const { t, language } = useI18n();
   return (
     <div className="grid gap-4 sm:grid-cols-3">
-      <SummaryCard icon={Clock} label={t('stats.card.watchTime')} value={formatWatchTime(stats.totals.seconds, language)} />
-      <SummaryCard icon={Film} label={t('stats.card.videos')} value={stats.totals.videos.toLocaleString(language)} />
-      <SummaryCard icon={Users} label={t('stats.card.channels')} value={stats.totals.channels.toLocaleString(language)} />
+      <SummaryCard icon={Clock} label={t('stats.card.watchTime')} value={stats && formatWatchTime(stats.totals.seconds, language)} />
+      <SummaryCard icon={Film} label={t('stats.card.videos')} value={stats?.totals.videos.toLocaleString(language)} />
+      <SummaryCard icon={Users} label={t('stats.card.channels')} value={stats?.totals.channels.toLocaleString(language)} />
     </div>
   );
 }
 
-function SummaryCard({ icon: Icon, label, value }: { icon: typeof Clock; label: string; value: string }) {
+function SummaryCard({ icon: Icon, label, value }: { icon: typeof Clock; label: string; value?: string }) {
   return (
     <div className="flex items-center gap-3 rounded-xl border bg-card p-4">
       <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
@@ -159,7 +157,7 @@ function SummaryCard({ icon: Icon, label, value }: { icon: typeof Clock; label: 
       </span>
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">{label}</p>
-        <p className="truncate text-xl font-semibold tabular-nums">{value}</p>
+        <div className="truncate text-xl font-semibold tabular-nums">{value ?? <Skeleton aria-hidden="true" className="h-lh w-20 max-w-full" />}</div>
       </div>
     </div>
   );

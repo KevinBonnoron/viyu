@@ -9,6 +9,7 @@ import { SearchGrid } from '@/components/search-grid';
 import { SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useLocalSearch } from '@/hooks/useLocalSearch';
@@ -223,6 +224,7 @@ function SearchResults({ query, source, searchPlatform, reuse }: { query: string
         </ul>
       )}
       {combinedResults.length > 0 && <p className="text-xs text-muted-foreground">{t('ui.library.resultCount', { count: visible.length })}</p>}
+      {loading && combinedResults.length === 0 && <Skeleton aria-hidden="true" className="h-4 w-24" />}
       {libraryResults.length > 0 && (
         <section aria-label={t('search.localSection')} className="space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('search.localSection')}</h2>

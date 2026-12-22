@@ -1,20 +1,21 @@
 import { Skeleton } from '@/components/ui/skeleton';
+import { platformName } from '@/lib/platforms';
+import { useI18n } from '@/providers/i18n-provider';
 
-const CHIPS = [
-  { id: 'first', width: 'w-16' },
-  { id: 'second', width: 'w-24' },
-  { id: 'third', width: 'w-20' },
-  { id: 'fourth', width: 'w-28' },
-  { id: 'fifth', width: 'w-16' },
-];
-
-/** The row of a filter (platforms) while what it filters is still loading: same chip height as the real one, so nothing jumps when it arrives. */
-export function FilterSkeleton() {
+export function FilterSkeleton({ platforms }: { platforms: ReadonlySet<string> }) {
+  const { t } = useI18n();
+  if (platforms.size < 2) {
+    return null;
+  }
   return (
-    <div aria-hidden="true" className="flex flex-wrap items-center gap-2">
-      <Skeleton className="mr-1 h-3 w-12" />
-      {CHIPS.map((chip) => (
-        <Skeleton key={chip.id} className={`h-8 rounded-full ${chip.width}`} />
+    <div aria-hidden="true" className="flex flex-wrap items-center gap-2 text-xs font-medium text-transparent">
+      <Skeleton className="mr-1 h-3">{t('platform.filter')}</Skeleton>
+      <Skeleton className="h-8 rounded-full border border-transparent px-3">{t('platform.all')}</Skeleton>
+      {[...platforms].sort().map((platform) => (
+        <Skeleton key={platform} className="flex h-8 gap-1.5 rounded-full border border-transparent px-3">
+          <span className="size-5" />
+          {platformName(platform)}
+        </Skeleton>
       ))}
     </div>
   );
