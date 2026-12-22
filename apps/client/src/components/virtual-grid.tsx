@@ -31,7 +31,8 @@ export function VirtualGrid<T>({
     count: rowCount,
     estimateSize: () => (asList ? 116 : 320) + layout.gap,
     measureElement: (element, entry, instance) => {
-      const size = measureElement(element, entry, instance);
+      // Rounding each row separately accumulates drift against the CSS grid used during loading.
+      const size = entry?.borderBoxSize?.[0]?.blockSize ?? measureElement(element, entry, instance);
       if (size > 0) {
         return size;
       }

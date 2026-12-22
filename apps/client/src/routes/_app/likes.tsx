@@ -58,12 +58,12 @@ function LikedVideos() {
     );
   }
   if (!isReady) {
-    return <VideoGridSkeleton />;
+    return <VideoGridSkeleton saved />;
   }
   return data.length > 0 ? (
     <>
       <SavedVideoGrid entries={entries} onEndReached={hasNextPage && !isFetchingNextPage ? () => void fetchNextPage() : undefined} />
-      {isFetchingNextPage && <VideoGridSkeleton fillViewport={false} />}
+      {isFetchingNextPage && <VideoGridSkeleton saved fillViewport={false} />}
     </>
   ) : (
     <EmptyState icon={Heart} title={t('likes.emptyTitle')} description={t('ui.library.likesEmptyDescription')}>

@@ -36,8 +36,8 @@ export function SourceModes({
   const { t } = useI18n();
   const modes = sources.filter((item) => isSourceActive(item) && item.capabilities.includes(capability));
   // Platforms are filtered in the results, not chosen here: a search only offers a choice when a connected source adds one.
-  if (modes.length === 0 && !source && !loading && !error) {
-    return null;
+  if (modes.length === 0 && !source && !error) {
+    return loading ? <output className="sr-only">{t('sourceFeed.loadingConnections')}</output> : null;
   }
   return (
     <div className={cn('space-y-2', className)}>
@@ -87,7 +87,7 @@ export function SourceModes({
           )}
         </section>
       </div>
-      {loading && <output className="text-xs text-muted-foreground">{t('sourceFeed.loadingConnections')}</output>}
+      {loading && <output className="sr-only">{t('sourceFeed.loadingConnections')}</output>}
       {error && <ErrorSnackbar message={`${t('sourceFeed.listError')} ${t(error)}`} action={t('common.retry')} onAction={refresh} />}
     </div>
   );
@@ -160,8 +160,8 @@ function ConnectedFeed({ platform, kind }: { platform: string; kind: SourceFeedK
           />
         ))}
       {loading && (
-        <div aria-live="polite" aria-busy="true" className="space-y-4">
-          <span className={kind === 'home' ? 'sr-only' : 'text-xs text-muted-foreground'}>{t('sourceFeed.loading', { name, kind: kindLabel })}</span>
+        <div aria-live="polite" aria-busy="true">
+          <span className="sr-only">{t('sourceFeed.loading', { name, kind: kindLabel })}</span>
           <VideoGridSkeleton fillViewport={videos.length === 0} />
         </div>
       )}

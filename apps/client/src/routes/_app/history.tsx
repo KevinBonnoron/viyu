@@ -17,6 +17,7 @@ import { type SavedVideoEntry, SavedVideoGrid } from '@/components/saved-video-g
 import { SourceFeedView, SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { useSearchParamText } from '@/hooks/useSearchParamText';
@@ -159,7 +160,16 @@ function LocalHistory() {
       </p>
     );
   } else if (!isReady) {
-    content = <VideoGridSkeleton />;
+    content = (
+      <>
+        {!q && (
+          <div className="-mt-2 mb-4 flex justify-end" aria-hidden="true">
+            <Skeleton className="h-8 w-40" />
+          </div>
+        )}
+        <VideoGridSkeleton saved />
+      </>
+    );
   } else {
     content = (
       <>
@@ -188,7 +198,7 @@ function LocalHistory() {
           showProgress
           onEndReached={hasNextPage && !isFetchingNextPage ? () => void fetchNextPage() : undefined}
         />
-        {isFetchingNextPage && <VideoGridSkeleton fillViewport={false} />}
+        {isFetchingNextPage && <VideoGridSkeleton saved fillViewport={false} />}
         {confirmClear && (
           <ConfirmDialog
             title={t('history.clearAll')}

@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Skeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/utils';
 
 /** The page heading, at the top of the content. Its description is a desktop aid: mobile keeps the height for the content. */
@@ -33,9 +32,10 @@ export function PageTitle({
 /** What stands in for the title while it is unknown: in the same place as the real one and the same size, so nothing jumps. */
 export function PageTitleSkeleton({ description = true }: { description?: boolean }) {
   return (
-    <div aria-hidden="true" className="min-w-0 space-y-1.5">
-      <Skeleton className="h-6 w-72 max-w-full desktop:h-8" />
-      {description && <Skeleton className="hidden h-5 w-40 desktop:block" />}
+    <div aria-hidden="true">
+      <PageTitle description={description && <span className="block h-lh w-40 max-w-full animate-pulse rounded-lg bg-muted" />}>
+        <span className="block h-lh w-72 max-w-full animate-pulse rounded-lg bg-muted" />
+      </PageTitle>
     </div>
   );
 }

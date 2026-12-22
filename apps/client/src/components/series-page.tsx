@@ -2,11 +2,10 @@ import { Link } from '@tanstack/react-router';
 import { ListVideo } from 'lucide-react';
 import { useEffect } from 'react';
 import type { ChronologicalOrder } from '@/components/chronological-order-select';
-import { CoverImage } from '@/components/cover-image';
+import { COVER_GRID, CoverGridSkeleton, CoverImage } from '@/components/cover-image';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
 import { VirtualGrid } from '@/components/virtual-grid';
 import { thumbnailCandidates } from '@/features/video/utils/video-presentation';
 import { useSubscribedSeries } from '@/hooks/useSeriesRecords';
@@ -54,13 +53,13 @@ export function SeriesPage({
   return (
     <div className="space-y-6">
       {failed && <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={retry} />}
-      {!stored && !failed && <SeriesGridSkeleton />}
+      {!stored && !failed && <CoverGridSkeleton kind="series" />}
       {stored && synchronizing && !failed && <output className="block text-sm text-muted-foreground">{t('series.pending')}</output>}
       {visibleSeries.length > 0 && (
         <VirtualGrid
           items={visibleSeries}
           getKey={(series) => series.id}
-          className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+          className={COVER_GRID}
           renderItem={(series) => {
             const published = Date.parse(series.latestPublishedAt);
             const publicationDate = Number.isFinite(published)
@@ -73,7 +72,7 @@ export function SeriesPage({
                   <h2 className="px-4 pt-4 font-semibold group-hover:underline">{series.title}</h2>
                 </Link>
                 <div className="space-y-2 p-4 pt-2 text-sm text-muted-foreground">
-                  <ChannelLink channel={{ id: series.channelRecordId, platform: series.platform }} className="hover:underline">
+                  <ChannelLink channel={{ id: series.channelRecordId, platform: series.platform }} className="block w-fit hover:underline">
                     {series.channelName}
                   </ChannelLink>
                   <p>{t('series.videoCount', { count: series.videoCount })}</p>
@@ -104,26 +103,6 @@ export function SeriesPage({
           </Button>
         </EmptyState>
       )}
-    </div>
-  );
-}
-
-function SeriesGridSkeleton() {
-  const { t } = useI18n();
-  return (
-    <div aria-busy="true" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-      <span className="sr-only">{t('common.loading')}</span>
-      {['first', 'second', 'third', 'fourth', 'fifth', 'sixth'].map((position) => (
-        <div key={position} aria-hidden="true" className="overflow-hidden rounded-2xl border bg-card">
-          <Skeleton className="aspect-video w-full rounded-none" />
-          <div className="space-y-2 p-4">
-            <Skeleton className="h-6 w-4/5" />
-            <Skeleton className="h-5 w-1/2" />
-            <Skeleton className="h-5 w-1/3" />
-            <Skeleton className="h-5 w-2/3" />
-          </div>
-        </div>
-      ))}
     </div>
   );
 }

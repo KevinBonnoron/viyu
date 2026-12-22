@@ -73,7 +73,7 @@ export function VideoGrid({
       {filterPlatforms && <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />}
       {isReady && videos.length > 0 && ordered.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('video.allHidden')}</p>
-      ) : (
+      ) : ordered.length > 0 ? (
         <MediaGrid
           items={ordered}
           identity={identityOf}
@@ -101,7 +101,7 @@ export function VideoGrid({
             );
           }}
         />
-      )}
+      ) : null}
       {!isReady && !isError && (
         <div aria-live="polite" aria-busy="true">
           <span className="sr-only">{t('search.moreLoading')}</span>

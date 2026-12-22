@@ -34,11 +34,11 @@ function SeriesRowsSkeleton({ count }: { count: number }) {
     <div aria-hidden="true" className="overflow-hidden rounded-2xl border bg-card">
       {ROW_SKELETONS.slice(0, count).map((position) => (
         <div key={position} className="flex items-center gap-4 border-b p-4 last:border-b-0">
-          <Skeleton className="h-4 w-8" />
-          <Skeleton className="aspect-video w-32 rounded-lg" />
-          <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-5 w-3/5" />
-            <Skeleton className="h-4 w-1/4" />
+          <Skeleton className="h-5 w-8 shrink-0" />
+          <Skeleton className="aspect-video w-32 shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1 space-y-1">
+            <Skeleton className="h-lh w-3/5" />
+            <Skeleton className="h-5 w-1/4" />
           </div>
         </div>
       ))}
@@ -46,13 +46,13 @@ function SeriesRowsSkeleton({ count }: { count: number }) {
   );
 }
 
-/** The page before the series is known. The title lives in the topbar, so its placeholder does too; the episodes follow. */
 function SeriesSkeleton() {
   const { t } = useI18n();
   return (
     <main aria-busy="true" className="space-y-6">
       <PageTitleSkeleton />
-      <output className="block" aria-label={t('common.loading')}>
+      <output className="block space-y-4" aria-label={t('common.loading')}>
+        <Skeleton aria-hidden="true" className="h-8 w-32" />
         <SeriesRowsSkeleton count={4} />
       </output>
     </main>

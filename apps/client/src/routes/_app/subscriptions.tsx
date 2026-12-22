@@ -7,7 +7,7 @@ import { ChannelFilters } from '@/components/channel-filters';
 import { ChannelGroupBar } from '@/components/channel-group-bar';
 import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
 import { CollectionFilters } from '@/components/collection-filters';
-import { ContinueWatching } from '@/components/continue-watching';
+import { ContinueWatching, ContinueWatchingSkeleton } from '@/components/continue-watching';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { useNotifications } from '@/components/notifications';
@@ -148,7 +148,7 @@ function SubscriptionsPage() {
     <div className="space-y-6">
       <PageTitle description={t('ui.library.subscriptionsDescription')}>{t('nav.subscriptions')}</PageTitle>
       <div className="space-y-2">
-        {isReady && (
+        {isReady ? (
           <CollectionFilters
             collections={collections}
             selected={scope}
@@ -157,6 +157,10 @@ function SubscriptionsPage() {
             manage
             onSelect={(next) => updateSearch((current) => ({ ...current, collection: next === ALL_SCOPE ? undefined : next, channel: undefined }))}
           />
+        ) : (
+          <div aria-hidden="true" className="py-1">
+            <Skeleton className="h-8 w-40 rounded-full" />
+          </div>
         )}
         <div className="min-w-0">
           {!isReady ? (
@@ -380,6 +384,8 @@ function LocalSubscriptions({
   );
   const resume = useContinueWatching(resumeScope, !searched);
   const waitingForResume = !resume.isFirstPageReady && !resume.isError;
+  // A narrowed scope often has nothing to resume: its placeholder would only flash.
+  const shelfPending = waitingForResume && resumeScope.kind === 'subscribed';
   const empty = isReady && subscriptions.length === 0;
   // Streams in progress come first, whatever the page of videos loaded below: they honour the selected channels, the platform and the search.
   const liveVideos = useMemo<VideoResult[]>(() => {
@@ -446,8 +452,9 @@ function LocalSubscriptions({
   }
   if (!isReady || !settingsReady) {
     return (
-      <div aria-live="polite" aria-busy="true">
+      <div aria-live="polite" aria-busy="true" className="space-y-6">
         <span className="sr-only">{t('subscriptions.loading')}</span>
+        {shelfPending && <ContinueWatchingSkeleton />}
         <VideoGridSkeleton />
       </div>
     );
@@ -455,7 +462,7 @@ function LocalSubscriptions({
   return (
     <>
       <PlatformFilters platforms={platforms} selected={activePlatform} onChange={onPlatformChange} />
-      <ContinueWatching items={resume.items} isError={resume.isError} onRetry={resume.retry} />
+      <ContinueWatching items={resume.items} isPending={shelfPending} isError={resume.isError} onRetry={resume.retry} />
       {waitingForResume && (
         <div aria-live="polite" aria-busy="true">
           <span className="sr-only">{t('subscriptions.loading')}</span>
