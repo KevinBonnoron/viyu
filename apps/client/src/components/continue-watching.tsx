@@ -8,7 +8,7 @@ import type { Resumable } from '@/hooks/useContinueWatching';
 import { playbackProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 
-const SHELF = '-mx-1 flex snap-x gap-5 overflow-x-auto px-1 pb-2';
+const SHELF = '-mx-1 flex snap-x scroll-px-1 gap-5 overflow-x-auto px-1 pb-2';
 const SHELF_ITEM = 'w-64 shrink-0 snap-start sm:w-72';
 
 export function ContinueWatchingSkeleton() {
