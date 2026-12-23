@@ -6,6 +6,7 @@
 
 * Discover videos outside subscriptions through cached public searches based on each profile's likes and subscription videos, without platform cookies; retain relevance order, diversify channels and apply discovery visibility preferences before the feed limit.
 * Search the history by video title or channel name; the search is kept in the page address with the collection filter.
+* Give phones their own subscription controls: collections and channels swipe from edge to edge, search and sort order are buttons beside the tabs, and platforms show only their icon. The feed, search, history and channel pages use the same compact controls.
 
 ### Fixed
 
@@ -19,6 +20,7 @@
 * Keep the subscriptions, watch history and series loaded for an hour, so coming back from a video shows them at once.
 * Show the title, channel, duration and resume position of a video as soon as its page opens, instead of `0:00` until YouTube answered.
 * Start playback at the quality the connection carried last time instead of testing it first.
+* Stop the labels of the mobile navigation bar from overlapping on narrow screens.
 * Show a black player with the loading spinner while a video loads on Android instead of the WebView's default grey play icon.
 * Keep the player settings menu above the seek bar and buttons in full screen on touch screens, such as a phone held sideways; longer lists scroll inside it.
 * Show watched videos in search results and on channel pages, as quick search already did. **Hide watched videos** still applies to the feed and subscriptions, except for streams that are still live. Channel pages also show videos marked **Not interested**.

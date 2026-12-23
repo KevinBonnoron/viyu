@@ -1,6 +1,7 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
-import { FolderInput, Users } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { FolderInput, Search, Users, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { subscribedVideoCollection } from '@/collections/subscribed-video.collection';
 import type { WatchHistoryScope } from '@/collections/watch-history.collection';
 import { ChannelFilters } from '@/components/channel-filters';
@@ -16,6 +17,7 @@ import { PlatformBadge } from '@/components/platform-badge';
 import { PlatformFilters } from '@/components/platform-filters';
 import { SeriesPage } from '@/components/series-page';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
+import { swipeRowClass, swipeRowContentClass } from '@/components/swipe-row';
 import { TriageDialog } from '@/components/triage-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -23,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { useContinueWatching } from '@/hooks/useContinueWatching';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSearchParamText } from '@/hooks/useSearchParamText';
 import { useGroupSubscriptions } from '@/hooks/useSubscriptions';
 import { useSubscriptionsLive } from '@/hooks/useSubscriptionsLive';
@@ -42,6 +45,7 @@ import { platformName } from '@/lib/platforms';
 import { parseSubscriptionsSearch, type SubscriptionsSearch } from '@/lib/route-search';
 import { SEARCH_DEBOUNCE_MS } from '@/lib/search-query';
 import { foldSearch } from '@/lib/text';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/providers/auth-provider';
 import { useCollections } from '@/providers/collections-provider';
 import { useI18n } from '@/providers/i18n-provider';
@@ -76,6 +80,25 @@ function SubscriptionsPage() {
   );
   const [search, setSearch] = useSearchParamText(q, writeQuery);
   const query = foldSearch(search.trim());
+  // Only the phone layout hides the search field; an active query keeps it open.
+  const [searchOpen, setSearchOpen] = useState(search !== '');
+  if (search && !searchOpen) {
+    setSearchOpen(true);
+  }
+  const desktop = useMediaQuery('(min-width: 768px) and (hover: hover) and (pointer: fine)');
+  const searchRowId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchToggle = useRef<HTMLButtonElement>(null);
+  const openSearch = () => {
+    // Phones only show the keyboard for a focus made within the tap itself.
+    flushSync(() => setSearchOpen(true));
+    searchInput.current?.focus();
+  };
+  const closeSearch = () => {
+    setSearch('');
+    setSearchOpen(false);
+    searchToggle.current?.focus();
+  };
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [seriesCount, setSeriesCount] = useState<number | null>(null);
   // The series are read once their tab has been opened, never before.
@@ -164,13 +187,15 @@ function SubscriptionsPage() {
         )}
         <div className="min-w-0">
           {!isReady ? (
-            <div aria-hidden="true" className="flex max-w-full gap-2 overflow-hidden py-1">
-              {['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'].map((position) => (
-                <div key={position} className="flex w-16 shrink-0 flex-col items-center gap-1.5 py-1">
-                  <Skeleton className="size-12 rounded-full" />
-                  <Skeleton className="h-4 w-12" />
-                </div>
-              ))}
+            <div aria-hidden="true" className={cn(swipeRowClass, 'overflow-x-hidden')}>
+              <div className={cn('flex gap-2 py-1', swipeRowContentClass)}>
+                {['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'].map((position) => (
+                  <div key={position} className="flex w-16 shrink-0 flex-col items-center gap-1.5 py-1">
+                    <Skeleton className="size-12 rounded-full" />
+                    <Skeleton className="h-4 w-12" />
+                  </div>
+                ))}
+              </div>
             </div>
           ) : filters.length > 0 ? (
             <ChannelFilters
@@ -238,18 +263,30 @@ function SubscriptionsPage() {
           />
         )}
         {grouping.error && <ErrorSnackbar message={t('subscriptions.group.failed')} action={t('common.dismiss')} onAction={grouping.dismissError} />}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b">
-          <nav aria-label={t('nav.subscriptions')} className="flex gap-2">
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-x-1 border-b desktop:gap-x-4 desktop:gap-y-2',
+            searchOpen && 'border-b-0 desktop:border-b',
+          )}
+        >
+          <nav aria-label={t('nav.subscriptions')} className="flex self-end desktop:gap-2 desktop:self-auto">
             <Link
               from="/subscriptions"
               to="/subscriptions"
               search={(current) => ({ ...current, tab: 'videos' })}
               aria-current={!series ? 'page' : undefined}
-              className={`border-b-2 px-3 py-2 text-sm font-medium ${!series ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              className={`border-b-2 px-2 py-2.5 text-sm font-medium desktop:px-3 desktop:py-2 ${!series ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
               {t('subscriptions.videos')}
               {videoCount !== null && (
-                <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{videoCount.toLocaleString(language)}</span>
+                <span
+                  className={cn(
+                    'ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground desktop:ml-2 desktop:px-2',
+                    series && 'max-[359px]:hidden',
+                  )}
+                >
+                  {videoCount.toLocaleString(language)}
+                </span>
               )}
             </Link>
             <Link
@@ -257,27 +294,67 @@ function SubscriptionsPage() {
               to="/subscriptions"
               search={(current) => ({ ...current, tab: 'series' })}
               aria-current={series ? 'page' : undefined}
-              className={`border-b-2 px-3 py-2 text-sm font-medium ${series ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+              className={`border-b-2 px-2 py-2.5 text-sm font-medium desktop:px-3 desktop:py-2 ${series ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
             >
               {t('nav.series')}
               {seriesCount !== null && (
-                <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{seriesCount.toLocaleString(language)}</span>
+                <span
+                  className={cn(
+                    'ml-1.5 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground desktop:ml-2 desktop:px-2',
+                    !series && 'max-[359px]:hidden',
+                  )}
+                >
+                  {seriesCount.toLocaleString(language)}
+                </span>
               )}
             </Link>
           </nav>
-          <div className="mb-1 flex w-full min-w-0 items-center gap-2 sm:max-w-md">
-            <Input
-              type="search"
-              aria-label={t('subscriptions.search')}
-              placeholder={t('subscriptions.search')}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="min-w-0 flex-1"
-            />
-            <ChronologicalOrderSelect
-              value={order}
-              onChange={(next) => updateSearch((current) => ({ ...current, order: next === 'asc' ? 'asc' : undefined }))}
-            />
+          <div className="contents desktop:mb-1 desktop:flex desktop:w-full desktop:min-w-0 desktop:max-w-md desktop:items-center desktop:gap-2">
+            <div
+              id={searchRowId}
+              className={cn(
+                'order-last w-full items-center gap-1 border-t py-2 desktop:order-none desktop:flex desktop:w-auto desktop:min-w-0 desktop:flex-1 desktop:border-t-0 desktop:py-0',
+                searchOpen ? 'flex' : 'hidden',
+              )}
+            >
+              <Input
+                ref={searchInput}
+                type="search"
+                aria-label={t('subscriptions.search')}
+                placeholder={t(desktop ? 'subscriptions.search' : 'subscriptions.searchShort')}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    closeSearch();
+                  }
+                }}
+                className="min-w-0 flex-1"
+              />
+              <Button type="button" variant="ghost" size="icon" aria-label={t('search.quick.close')} onClick={closeSearch} className="desktop:hidden">
+                <X aria-hidden="true" />
+              </Button>
+            </div>
+            <div className="mb-1 ml-auto flex items-center gap-1 desktop:contents">
+              <Button
+                ref={searchToggle}
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label={t('subscriptions.search')}
+                aria-expanded={searchOpen}
+                aria-controls={searchRowId}
+                onClick={searchOpen ? closeSearch : openSearch}
+                className="border-input aria-expanded:border-primary aria-expanded:bg-primary/15 aria-expanded:text-primary desktop:hidden"
+              >
+                <Search aria-hidden="true" />
+              </Button>
+              <ChronologicalOrderSelect
+                value={order}
+                onChange={(next) => updateSearch((current) => ({ ...current, order: next === 'asc' ? 'asc' : undefined }))}
+              />
+            </div>
           </div>
         </div>
       </div>

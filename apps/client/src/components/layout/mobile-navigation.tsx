@@ -18,7 +18,9 @@ const primaryItems = [navigation[0].items[0], navigation[0].items[1], navigation
 /** The pages the account tab stands for: everything the sheet links to. */
 const accountPaths = ['/likes', '/stats', '/sources', '/settings', '/admin', '/notifications'];
 
-const tabClass = 'relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium';
+const tabClass =
+  'relative flex min-h-16 min-w-0 flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-medium max-[389px]:text-[10px] max-[389px]:tracking-tight max-[339px]:tracking-tighter';
+const tabLabelClass = 'block w-full truncate text-center';
 const rowClass = 'flex min-h-10 w-full items-center gap-3 rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted';
 const rowIconClass = 'size-4 shrink-0 text-muted-foreground';
 
@@ -50,7 +52,7 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
         aria-label={t('ui.shell.navigation')}
         className="fixed inset-x-0 bottom-0 z-40 border-t border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] desktop:hidden"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5 px-1">
+        <div className="mx-auto grid max-w-lg grid-cols-5">
           {primaryItems.map(({ label, icon: Icon, to }) => {
             const active = to === '/' ? currentPath === '/' : currentPath.startsWith(to) || (to === '/subscriptions' && currentPath.startsWith('/series'));
             return (
@@ -63,9 +65,9 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
                 className={cn(tabClass, active ? 'text-primary' : 'text-muted-foreground')}
               >
                 <Icon aria-hidden="true" className="size-5" strokeWidth={active ? 2.2 : 1.8} />
-                <span>{t(label)}</span>
+                <span className={tabLabelClass}>{t(label)}</span>
                 {to === '/subscriptions' && subscriptionsReady && subscriptions.length > 0 && (
-                  <span className="absolute right-2 top-1 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">
+                  <span className="absolute left-[calc(50%+0.375rem)] top-1 rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">
                     {subscriptions.length}
                   </span>
                 )}
@@ -94,7 +96,7 @@ export function MobileNavigation({ onOpenCommands }: { onOpenCommands: () => voi
                   <span aria-hidden="true" className="absolute -right-1 -top-1 size-2.5 rounded-full bg-primary ring-2 ring-sidebar" />
                 )}
               </span>
-              <span className="block w-full truncate text-center">{accountDisplayName(user)}</span>
+              <span className={tabLabelClass}>{accountDisplayName(user)}</span>
             </button>
           )}
         </div>
