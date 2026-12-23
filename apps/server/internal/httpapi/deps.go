@@ -4,6 +4,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/accounts"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/cache"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/chat"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/comments"
@@ -21,12 +22,14 @@ import (
 
 // Deps is everything the handlers call. The application composes it once; handlers never build a service.
 type Deps struct {
-	App           core.App
-	Group         *jobs.Group
-	Platforms     *platform.Registry
-	Store         *catalog.Store
-	Sources       *sources.Service
-	Media         *media.Proxy
+	App       core.App
+	Group     *jobs.Group
+	Platforms *platform.Registry
+	Store     *catalog.Store
+	Sources   *sources.Service
+	Media     *media.Proxy
+	// Details keeps what a connected session said about a video, which the store never holds.
+	Details       *cache.TTL[media.Key, platform.Video]
 	Chat          *chat.Service
 	Comments      *comments.Service
 	Live          *live.Service
