@@ -32,6 +32,26 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.6.0](https://github.com/KevinBonnoron/viyu/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **server:** opt-in pprof endpoint and runtime limits at start ([fb06083](https://github.com/KevinBonnoron/viyu/commit/fb06083ac6e0ed3f6c9934e6b3b3aa0c66f9a5e6))
+
+
+### Bug Fixes
+
+* **client:** align loading skeletons with the loaded layout ([6ad42c8](https://github.com/KevinBonnoron/viyu/commit/6ad42c81d83b4b3f42fb9c14a0614d311d69eb2d))
+* **client:** align the Continue watching shelf with the page ([75662b6](https://github.com/KevinBonnoron/viyu/commit/75662b6f54e958ce8d64d44553decd24f8cd0e01))
+* **deps:** update Go, x/net and plist for known vulnerabilities ([a8084a8](https://github.com/KevinBonnoron/viyu/commit/a8084a815d79f8cb66105a7f7931cf37f66f2c5b))
+
+
+### Performance Improvements
+
+* **jobs:** bound, back off and spread the background jobs ([0832898](https://github.com/KevinBonnoron/viyu/commit/08328984197e372182aac6c5b6c6701403e94692))
+* **ocr:** reuse the initialised Tesseract clients ([6b647e4](https://github.com/KevinBonnoron/viyu/commit/6b647e4f49e444d3816a40ab57f265dd682de51e))
+
 ## [0.5.0](https://github.com/KevinBonnoron/viyu/compare/v0.4.0...v0.5.0) (2026-12-20)
 
 
