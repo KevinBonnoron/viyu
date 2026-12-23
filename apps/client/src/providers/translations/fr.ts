@@ -23,6 +23,7 @@ export const fr = {
   'nav.series': 'Séries',
   'subscriptions.videos': 'Vidéos',
   'subscriptions.search': 'Rechercher des vidéos ou des séries',
+  'subscriptions.searchShort': 'Vidéos ou séries',
   'subscriptions.noSearchResults': 'Aucune vidéo ne correspond à votre recherche.',
   'series.noSearchResults': 'Aucune série ne correspond à votre recherche.',
   'notifications.title': 'Notifications',

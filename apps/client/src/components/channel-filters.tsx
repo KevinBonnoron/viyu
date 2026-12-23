@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ChannelAvatar } from '@/components/channel-avatar';
 import { PlatformBadge } from '@/components/platform-badge';
+import { swipeRowClass, swipeRowContentClass } from '@/components/swipe-row';
 import { Button } from '@/components/ui/button';
 import { filterIdentity, isChannelGroup } from '@/lib/channel-groups';
 import { cn } from '@/lib/utils';
@@ -67,13 +68,13 @@ export function ChannelFilters({
           title={t('subscriptions.filter.previous')}
           disabled={!canBack}
           onClick={() => scroll(-1)}
-          className="size-8 shrink-0 rounded-full"
+          className="hidden size-8 shrink-0 rounded-full desktop:inline-flex"
         >
           <ChevronLeft aria-hidden="true" className="size-4" />
         </Button>
       )}
-      <div ref={viewport} className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <div className="flex w-max gap-2 py-1">
+      <div ref={viewport} className={cn('min-w-0 flex-1', swipeRowClass)}>
+        <div className={cn('flex gap-2 py-1', swipeRowContentClass)}>
           {channels.map((channel) => {
             const key = filterIdentity(channel);
             const avatar = isChannelGroup(channel) ? channel.channels[0] : channel;
@@ -123,7 +124,7 @@ export function ChannelFilters({
           title={t('subscriptions.filter.next')}
           disabled={!canForward}
           onClick={() => scroll(1)}
-          className="size-8 shrink-0 rounded-full"
+          className="hidden size-8 shrink-0 rounded-full desktop:inline-flex"
         >
           <ChevronRight aria-hidden="true" className="size-4" />
         </Button>
