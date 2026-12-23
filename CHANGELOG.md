@@ -9,6 +9,9 @@
 
 ### Fixed
 
+* Load a page of the subscriptions timeline from an index instead of sorting every stored video.
+* Look up subscribed channels that are not live every five minutes instead of every two, so an open subscriptions page no longer keeps the server busy.
+* Keep the subscriptions, watch history and series loaded for an hour, so coming back from a video shows them at once.
 * Show a black player with the loading spinner while a video loads on Android instead of the WebView's default grey play icon.
 * Keep the player settings menu above the seek bar and buttons in full screen on touch screens, such as a phone held sideways; longer lists scroll inside it.
 * Show watched videos in search results and on channel pages, as quick search already did. **Hide watched videos** still applies to the feed and subscriptions, except for streams that are still live. Channel pages also show videos marked **Not interested**.
