@@ -99,7 +99,13 @@ func TestPausedPastManifestLifeRecovers(t *testing.T) {
 	proxy := newProxy(t, []*fakePlatform{plat}, func(o *Options) { o.Now = clock.Now })
 	handler := api(proxy)
 	segments := watch(t, handler, "record1")
-	clock.advance(manifestLife + time.Minute)
+	clock.advance(2 * time.Hour)
+	proxy.Purge()
+	watch(t, handler, "record1")
+	if plat.calls.Load() != 1 {
+		t.Fatalf("a manifest that is still honoured was looked up again: %d lookups", plat.calls.Load())
+	}
+	clock.advance(4 * time.Hour)
 	proxy.Purge()
 	if proxy.live(Key{VideoID: "native-record1", RecordID: "record1", Platform: defaultID, UserID: "user", Revision: "1"}) != nil {
 		t.Fatal("the manifest should have left memory")

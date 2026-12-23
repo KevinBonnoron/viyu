@@ -13,6 +13,9 @@
 * Look up subscribed channels that are not live every five minutes instead of every two, so an open subscriptions page no longer keeps the server busy.
 * Keep a yt-dlp slot free for opening a video while live lookups, searches and background jobs run.
 * Open YouTube videos a few seconds sooner by asking YouTube only for what playback needs.
+* Stop reading a video opened through a connected source from YouTube again on every reload.
+* Resume playback at once after a page reload: the server keeps recently played media in memory, and the stream address for as long as YouTube honours it.
+* Start long videos sooner on slow connections: the playlists of a two-hour video shrink from about 3 MB to under 100 KB each.
 * Keep the subscriptions, watch history and series loaded for an hour, so coming back from a video shows them at once.
 * Show the title, channel, duration and resume position of a video as soon as its page opens, instead of `0:00` until YouTube answered.
 * Start playback at the quality the connection carried last time instead of testing it first.

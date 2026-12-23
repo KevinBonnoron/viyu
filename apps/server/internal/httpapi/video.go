@@ -11,7 +11,8 @@ import (
 )
 
 // video answers GET /api/video/{videoId}: the record id of a stored video, never a platform-native id. A
-// verified, fresh record answers by itself; otherwise the platform is asked and what it says is stored.
+// verified, fresh record answers by itself; otherwise the platform is asked and what it says is stored. What a connected
+// session says is private to it: it answers again from Details, never from the store.
 func (s *Server) video(e *core.RequestEvent) error {
 	id := e.Request.PathValue("videoId")
 	conn, session, cleanup, err := s.session(e)
@@ -40,11 +41,19 @@ func (s *Server) video(e *core.RequestEvent) error {
 	if err = s.Sources.RequireEnabled(e.Auth.Id, platformID); err != nil {
 		return err
 	}
+	key, _, err := s.streamKey(e)
+	if err != nil {
+		return err
+	}
+	// The revision read before the cookies: a reconnection since then must not file what the old session says under the new one.
+	key.Revision = conn.Revision
 	if !conn.Connected() {
 		if cached, ok := s.Store.CachedAnswer(record, e.Request.URL.Query().Get("chapters") == "1"); ok {
 			cached.Comments = p.CommentsMode()
 			return s.respond(e, http.StatusOK, cached)
 		}
+	} else if cached, ok := s.Details.Get(key); ok {
+		return s.respond(e, http.StatusOK, cached)
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
@@ -55,9 +64,7 @@ func (s *Server) video(e *core.RequestEvent) error {
 	}
 	v.Source = conn.Source
 	if v.Manifest.URL != "" {
-		if key, _, keyErr := s.streamKey(e); keyErr == nil {
-			s.Media.Remember(key, v.Manifest)
-		}
+		s.Media.Remember(key, v.Manifest)
 	}
 	if !conn.Connected() {
 		if err = s.Store.StoreVideo(&v); err != nil {
@@ -76,6 +83,9 @@ func (s *Server) video(e *core.RequestEvent) error {
 		v.Thumbnail, v.Thumbnails = stored.Thumbnail, stored.Thumbnails
 	}
 	v.Comments = p.CommentsMode()
+	if conn.Connected() && !v.Live {
+		s.Details.Put(key, v)
+	}
 	return s.respond(e, http.StatusOK, v)
 }
 

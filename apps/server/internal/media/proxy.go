@@ -27,6 +27,8 @@ import (
 const (
 	defaultMaxEntries   = 128
 	defaultMaxResources = 8192
+	// defaultMaxBodies bounds the media kept in memory, enough for a viewer who reloads the page to play again at once.
+	defaultMaxBodies = 64 << 20
 	// lookupTimeout bounds the platform lookup of a manifest, which belongs to no single request.
 	lookupTimeout = 90 * time.Second
 	maxPlaylist   = 8 << 20
@@ -55,7 +57,9 @@ type Options struct {
 	Spawn cache.Spawner
 	// Defaults: 128 manifests and 8192 resources per manifest.
 	MaxEntries, MaxResources int
-	Now                      func() time.Time
+	// MaxBodies bounds, in bytes, the segments and finished playlists kept in memory; default 64 MiB.
+	MaxBodies int
+	Now       func() time.Time
 }
 
 // Proxy serves HLS manifests and their resources. It is safe for concurrent use.
@@ -70,6 +74,7 @@ type Proxy struct {
 	manifests *cache.TTL[Key, *entry]
 	lookups   *cache.Flight[Key, *entry]
 	tokens    resourceTokens
+	bodies    *bodyCache
 }
 
 func New(opts Options) *Proxy {
@@ -99,6 +104,11 @@ func New(opts Options) *Proxy {
 	if p.now == nil {
 		p.now = time.Now
 	}
+	maxBodies := opts.MaxBodies
+	if maxBodies <= 0 {
+		maxBodies = defaultMaxBodies
+	}
+	p.bodies = newBodyCache(maxBodies, p.now)
 	maxEntries := opts.MaxEntries
 	if maxEntries <= 0 {
 		maxEntries = defaultMaxEntries
@@ -115,25 +125,28 @@ func (p *Proxy) Remember(key Key, m platform.Manifest) { p.remember(key, m) }
 func (p *Proxy) remember(key Key, m platform.Manifest) *entry {
 	current, ok := p.manifests.Get(key)
 	if ok && current.manifest.URL == m.URL {
-		p.manifests.Touch(key, manifestLife)
+		p.manifests.Touch(key, current.life(p.now()))
 		return current
 	}
 	fresh := newEntry(m, p.maxResources, &p.tokens, scopeOf(key))
 	if ok {
 		fresh.resources = current.resources
 	}
-	p.manifests.PutFor(key, fresh, manifestLife)
+	p.manifests.PutFor(key, fresh, fresh.life(p.now()))
 	return fresh
 }
 
-func (p *Proxy) Purge() { p.manifests.Purge() }
+func (p *Proxy) Purge() {
+	p.manifests.Purge()
+	p.bodies.purge()
+}
 
 func (p *Proxy) live(key Key) *entry {
 	current, ok := p.manifests.Get(key)
 	if !ok {
 		return nil
 	}
-	if _, ok := p.manifests.Touch(key, manifestLife); !ok {
+	if _, ok := p.manifests.Touch(key, current.life(p.now())); !ok {
 		return nil
 	}
 	return current
@@ -181,7 +194,7 @@ func (p *Proxy) refresh(ctx context.Context, key Key, source string, stale *entr
 		if stale != nil {
 			fresh.resources = stale.resources
 		}
-		p.manifests.PutFor(key, fresh, manifestLife)
+		p.manifests.PutFor(key, fresh, fresh.life(p.now()))
 		return fresh, nil
 	})
 	if err != nil {
@@ -221,14 +234,25 @@ func (p *Proxy) ServeManifest(w http.ResponseWriter, r *http.Request, key Key, s
 // address) is expired, which tells the client to start the stream over.
 func (p *Proxy) ServeResource(w http.ResponseWriter, r *http.Request, key Key, resourceID, source string) error {
 	harden(w)
+	index, playlist, isNumbered := splitNumbered(resourceID)
+	sealed := resourceID
+	if isNumbered {
+		sealed = playlist
+	}
 	found := p.live(key)
 	if found == nil {
-		token, ok := p.tokens.openIn(scopeOf(key), resourceID)
+		token, ok := p.tokens.openIn(scopeOf(key), sealed)
 		if !ok || (token.Parent != "" && token.ParentSemantic == "") {
 			return errResourceExpired()
 		}
 		var err error
 		if found, err = p.manifest(r.Context(), key, source); err != nil {
+			return err
+		}
+	}
+	if isNumbered {
+		var err error
+		if found, resourceID, err = p.resolveNumbered(r.Context(), key, source, found, index, playlist); err != nil {
 			return err
 		}
 	}
@@ -267,8 +291,19 @@ func (p *Proxy) proxyAttempt(w http.ResponseWriter, r *http.Request, key Key, fo
 		request.Header.Set(name, value)
 	}
 	request.Header.Set("Accept-Encoding", "identity")
-	if byteRange := r.Header.Get("Range"); byteRange != "" {
+	byteRange := r.Header.Get("Range")
+	if byteRange != "" {
 		request.Header.Set("Range", byteRange)
+	}
+	if master := found.master.Load(); playlist && master != nil && found.ended.Load() {
+		return p.writePlaylist(w, r, key, found, remote, master, source, resourceID)
+	}
+	cacheKey := bodyKey{scope: found.scope, url: remote, byteRange: byteRange}
+	if kept, ok := p.bodies.get(cacheKey); ok {
+		if kept.playlist != nil {
+			return p.writePlaylist(w, r, key, found, remote, kept, source, resourceID)
+		}
+		return kept.write(w)
 	}
 	response, err := p.client.Do(request)
 	if err != nil {
@@ -306,16 +341,15 @@ func (p *Proxy) proxyAttempt(w http.ResponseWriter, r *http.Request, key Key, fo
 		if len(data) > maxPlaylist || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("#EXTM3U")) {
 			return apierr.Internal("Stream failed", errors.New("invalid HLS playlist"))
 		}
-		rewritten, err := p.rewriteAt(key, found, response.Request.URL, data, source, resourceID)
-		if err != nil {
-			return apierr.Internal("Stream failed", err)
+		list := playlistBody(response.Request.URL, data)
+		switch {
+		case finished(data):
+			p.bodies.put(cacheKey, list)
+			found.ended.Store(true)
+		case playlist:
+			found.master.Store(list)
 		}
-		w.Header().Set("Content-Type", "application/vnd.apple.mpegurl")
-		w.WriteHeader(http.StatusOK)
-		if _, err := io.WriteString(w, rewritten); err != nil {
-			abort()
-		}
-		return nil
+		return p.writePlaylist(w, r, key, found, remote, list, source, resourceID)
 	}
 	safeType, isMedia := contentType(upstreamType)
 	w.Header().Set("Content-Type", safeType)
@@ -327,11 +361,32 @@ func (p *Proxy) proxyAttempt(w http.ResponseWriter, r *http.Request, key Key, fo
 			w.Header().Set(name, value)
 		}
 	}
+	var kept *bytes.Buffer
+	target := io.Writer(w)
+	if size := response.ContentLength; isMedia && size > 0 && size <= int64(p.bodies.maxItem()) {
+		kept = bytes.NewBuffer(make([]byte, 0, size))
+		target = io.MultiWriter(w, kept)
+	}
+	header := w.Header().Clone()
 	w.WriteHeader(response.StatusCode)
-	if _, err := io.Copy(w, response.Body); err != nil {
+	if _, err := io.Copy(target, response.Body); err != nil {
 		abort()
 	}
+	if kept != nil {
+		p.bodies.put(cacheKey, &body{status: response.StatusCode, header: header, data: kept.Bytes()})
+	}
 	return nil
+}
+
+func (p *Proxy) writePlaylist(w http.ResponseWriter, r *http.Request, key Key, found *entry, remote string, list *body, source, resourceID string) error {
+	if text, ok := p.numberedText(key, found, remote, list, source, resourceID); ok {
+		return writeText(w, r, text)
+	}
+	rewritten, err := p.rewriteAt(key, found, list.playlist, list.data, source, resourceID)
+	if err != nil {
+		return apierr.Internal("Stream failed", err)
+	}
+	return writeText(w, r, rewritten)
 }
 
 // Abort incomplete responses so the player cannot mistake a truncated segment for a complete one.
@@ -554,15 +609,11 @@ func addCandidate(index map[string]string, key, candidate string) {
 	}
 }
 
-func (p *Proxy) findResource(ctx context.Context, key Key, found *entry, playlist string, original resource) (string, error) {
-	found.playlistMu.Lock()
-	defer found.playlistMu.Unlock()
-	if index := found.playlists[playlist]; index != nil {
-		return index.match(original)
-	}
+// fetchPlaylist reads a playlist as the upstream has it now; errPlaylistRefused says its signature lapsed.
+func (p *Proxy) fetchPlaylist(ctx context.Context, key Key, found *entry, playlist string) (*url.URL, []byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, playlist, nil)
 	if err != nil {
-		return "", upstreamUnavailable()
+		return nil, nil, upstreamUnavailable()
 	}
 	plat, _ := p.platforms.Get(key.Platform)
 	trusted := func(host string) bool { return plat != nil && plat.TrustedMediaHost(host) }
@@ -572,20 +623,33 @@ func (p *Proxy) findResource(ctx context.Context, key Key, found *entry, playlis
 	request.Header.Set("Accept-Encoding", "identity")
 	response, err := p.client.Do(request)
 	if err != nil {
-		return "", upstreamUnavailable()
+		return nil, nil, upstreamUnavailable()
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusGone {
-			return "", errPlaylistRefused
+			return nil, nil, errPlaylistRefused
 		}
-		return "", upstreamUnavailable()
+		return nil, nil, upstreamUnavailable()
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxPlaylist+1))
 	if err != nil || len(data) > maxPlaylist || !bytes.HasPrefix(bytes.TrimSpace(data), []byte("#EXTM3U")) {
-		return "", upstreamUnavailable()
+		return nil, nil, upstreamUnavailable()
 	}
-	lines := normalizedPlaylistLines(data, response.Request.URL)
+	return response.Request.URL, data, nil
+}
+
+func (p *Proxy) findResource(ctx context.Context, key Key, found *entry, playlist string, original resource) (string, error) {
+	found.playlistMu.Lock()
+	defer found.playlistMu.Unlock()
+	if index := found.playlists[playlist]; index != nil {
+		return index.match(original)
+	}
+	base, data, err := p.fetchPlaylist(ctx, key, found, playlist)
+	if err != nil {
+		return "", err
+	}
+	lines := normalizedPlaylistLines(data, base)
 	var index *playlistIndex
 	if len(found.playlists) < 4 {
 		for _, line := range lines {
@@ -603,7 +667,7 @@ func (p *Proxy) findResource(ctx context.Context, key Key, found *entry, playlis
 		if err != nil {
 			return
 		}
-		u = response.Request.URL.ResolveReference(u)
+		u = base.ResolveReference(u)
 		if u.Scheme != "http" && u.Scheme != "https" {
 			return
 		}
@@ -632,7 +696,7 @@ func (p *Proxy) findResource(ctx context.Context, key Key, found *entry, playlis
 	var semantics playlistSemantics
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
-		semantic := semanticLine(&semantics, line, response.Request.URL)
+		semantic := semanticLine(&semantics, line, base)
 		if strings.HasPrefix(line, "#") {
 			for _, attr := range playlistURI.FindAllStringSubmatch(line, -1) {
 				consider(attr[1], "")
@@ -676,35 +740,49 @@ func (p *Proxy) rewrite(key Key, found *entry, base *url.URL, data []byte, sourc
 	return p.rewriteAt(key, found, base, data, source, "")
 }
 
+func resolveResource(base *url.URL, raw string) (string, error) {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	resolved := base.ResolveReference(parsed)
+	if resolved.Scheme != "https" && resolved.Scheme != "http" {
+		return "", errors.New("unsupported HLS resource scheme")
+	}
+	return resolved.String(), nil
+}
+
+// resourcePath is what surrounds the id in the address of a resource.
+func (p *Proxy) resourcePath(key Key, source string) (before, after string) {
+	query := url.Values{}
+	if source != "" {
+		query.Set("source", source)
+	}
+	if key.Platform != p.defaultPlatform {
+		query.Set("platform", key.Platform)
+	}
+	if len(query) != 0 {
+		after = "?" + query.Encode()
+	}
+	return "/api/stream/" + url.PathEscape(key.RecordID) + "/resource/", after
+}
+
 func (p *Proxy) rewriteAt(key Key, found *entry, base *url.URL, data []byte, source, parent string) (string, error) {
-	var result strings.Builder
-	result.Grow(len(data))
 	var resourceErr error
-	// A variant named by its attributes alone can be found again in a fresh master, so its resources carry the
-	// name and outlive the manifest. Only a variant listed in the master itself qualifies.
 	parentSemantic := ""
 	if parent != "" {
-		if item, ok := found.resources.get(parent); ok && item.parent == "" {
-			parentSemantic = item.semantic
-		}
+		parentSemantic = found.variantSemantic(parent)
 	}
-	address := func(raw, semantic string, retained bool) string {
-		parsed, err := url.Parse(raw)
+	before, after := p.resourcePath(key, source)
+	rewritten := rewriteLines(data, base, func(raw, semantic string, retained bool) string {
+		remote, err := resolveResource(base, raw)
 		if err != nil {
 			resourceErr = err
 			return ""
 		}
-		resolved := base.ResolveReference(parsed)
-		if resolved.Scheme != "https" && resolved.Scheme != "http" {
-			resourceErr = fmt.Errorf("unsupported HLS resource scheme")
-			return ""
-		}
-		remote := resolved.String()
 		var id string
 		if retained {
-			digest := sha256.Sum256([]byte(parent + "\x00" + remote))
-			id = hex.EncodeToString(digest[:16])
-			found.resources.rememberChild(id, remote, parent, semantic, found.generation, true)
+			id = found.retain(remote, parent, semantic)
 		} else {
 			id, err = found.tokens.seal(resourceToken{
 				URL: remote, Parent: parent, ParentSemantic: parentSemantic, Semantic: semantic, Scope: found.scope, Generation: found.generation.id,
@@ -718,19 +796,19 @@ func (p *Proxy) rewriteAt(key Key, found *entry, base *url.URL, data []byte, sou
 				return ""
 			}
 		}
-		path := "/api/stream/" + url.PathEscape(key.RecordID) + "/resource/" + id
-		query := url.Values{}
-		if source != "" {
-			query.Set("source", source)
-		}
-		if key.Platform != p.defaultPlatform {
-			query.Set("platform", key.Platform)
-		}
-		if len(query) != 0 {
-			path += "?" + query.Encode()
-		}
-		return path
+		return before + id + after
+	})
+	if resourceErr != nil {
+		return "", resourceErr
 	}
+	return rewritten, nil
+}
+
+// rewriteLines replaces each resource of a playlist by what replace answers for it. A retained one is named by the playlist
+// itself (a variant, a key, an initialization segment), as opposed to its segments.
+func rewriteLines(data []byte, base *url.URL, replace func(raw, semantic string, retained bool) string) string {
+	var result strings.Builder
+	result.Grow(len(data))
 	var semantics playlistSemantics
 	for _, line := range normalizedPlaylistLines(data, base) {
 		line = strings.TrimSuffix(line, "\r")
@@ -743,16 +821,13 @@ func (p *Proxy) rewriteAt(key Key, found *entry, base *url.URL, data []byte, sou
 				retained = true
 			}
 			line = playlistURI.ReplaceAllStringFunc(line, func(attribute string) string {
-				return `URI="` + address(attribute[5:len(attribute)-1], "", retained) + `"`
+				return `URI="` + replace(attribute[5:len(attribute)-1], "", retained) + `"`
 			})
 		} else if strings.TrimSpace(line) != "" {
-			line = address(strings.TrimSpace(line), semantic, strings.HasPrefix(semantic, "variant:"))
+			line = replace(strings.TrimSpace(line), semantic, strings.HasPrefix(semantic, "variant:"))
 		}
 		result.WriteString(line)
 		result.WriteByte('\n')
 	}
-	if resourceErr != nil {
-		return "", resourceErr
-	}
-	return result.String(), nil
+	return result.String()
 }
