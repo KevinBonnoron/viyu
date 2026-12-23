@@ -1,13 +1,13 @@
 import { createCollection } from '@tanstack/react-db';
 import { pocketbaseCollectionOptions } from 'pocketbase-db-collection';
 import { pb } from '@/lib/pocketbase';
-import { shareSubsets } from '@/lib/shared-subsets';
+import { retainSubsets } from '@/lib/shared-subsets';
 import type { SeriesRecord } from '@/types/series.type';
 import type { SeriesCollection } from './series.collection';
 
 function createSeriesCollection(userId: string): SeriesCollection {
   return createCollection(
-    shareSubsets(
+    retainSubsets(
       pocketbaseCollectionOptions({
         recordService: pb.collection<SeriesRecord>('series'),
         syncMode: 'on-demand',

@@ -2,20 +2,20 @@ import { createCollection } from '@tanstack/react-db';
 import { pocketbaseCollectionOptions } from 'pocketbase-db-collection';
 import { TRANSLATION_LANGUAGE } from '@/features/video/utils/titles';
 import { pb } from '@/lib/pocketbase';
-import { shareSubsets } from '@/lib/shared-subsets';
+import { retainSubsets, shareSubsets } from '@/lib/shared-subsets';
 import type { WatchHistoryRecord } from '@/types';
 
 // A history row carries its video and the video's channel, which is what the history page renders from.
+function historyOptions(filter?: string) {
+  return pocketbaseCollectionOptions({
+    recordService: pb.collection<WatchHistoryRecord>('watch_history'),
+    syncMode: 'on-demand',
+    options: { expand: 'video,video.channel', ...(filter ? { filter } : {}) },
+  });
+}
+
 function createHistoryCollection(filter?: string) {
-  return createCollection(
-    shareSubsets(
-      pocketbaseCollectionOptions({
-        recordService: pb.collection<WatchHistoryRecord>('watch_history'),
-        syncMode: 'on-demand',
-        options: { expand: 'video,video.channel', ...(filter ? { filter } : {}) },
-      }),
-    ),
-  );
+  return createCollection(retainSubsets(historyOptions(filter)));
 }
 
 export const watchHistoryCollection = createHistoryCollection();
@@ -70,7 +70,7 @@ export function scopedWatchHistoryCollection(userId: string, scope: WatchHistory
  */
 export function searchedWatchHistoryCollection(userId: string, scope: WatchHistoryScope | undefined, term: string): WatchHistoryCollection {
   const search = pb.filter(`(video.titles.original ~ {:term} || video.titles.${TRANSLATION_LANGUAGE} ~ {:term} || video.channel.name ~ {:term})`, { term });
-  return createHistoryCollection(scope ? `${scopeFilter(userId, scope)} && ${search}` : search);
+  return createCollection(shareSubsets(historyOptions(scope ? `${scopeFilter(userId, scope)} && ${search}` : search)));
 }
 
 /** Reads again the histories scoped by the account's subscriptions or collections, after their membership changed. */

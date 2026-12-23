@@ -1,13 +1,13 @@
 import { createCollection } from '@tanstack/react-db';
 import { pocketbaseCollectionOptions } from 'pocketbase-db-collection';
 import { pb } from '@/lib/pocketbase';
-import { shareSubsets } from '@/lib/shared-subsets';
+import { retainSubsets } from '@/lib/shared-subsets';
 import type { VideoRecord } from '@/types';
 import type { VideoCollection } from './video.collection';
 
 function createVideoCollection(filter: string): VideoCollection {
   return createCollection(
-    shareSubsets(
+    retainSubsets(
       pocketbaseCollectionOptions({
         recordService: pb.collection<VideoRecord>('videos'),
         syncMode: 'on-demand',
