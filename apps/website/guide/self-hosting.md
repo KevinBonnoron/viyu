@@ -34,7 +34,7 @@ accounts from Administration → Users.
 
 All extraction goes through yt-dlp, and the server limits how many yt-dlp processes run at once (default 6,
 `VIYU_YTDLP_CONCURRENCY`). Raise it on a strong host, lower it on a small one. Searches and page views queue instead of
-overloading the machine.
+overloading the machine. From 3 processes up, one is always kept for opening a video.
 
 YouTube changes often. If videos fail to play while their metadata still loads, update yt-dlp: the published image is
 rebuilt every week with the latest release, so pulling the image is usually enough.

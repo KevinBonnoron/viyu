@@ -7,6 +7,7 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/ytdlp"
 )
 
 // video answers GET /api/video/{videoId}: the record id of a stored video, never a platform-native id. A
@@ -47,7 +48,7 @@ func (s *Server) video(e *core.RequestEvent) error {
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
-	v, err := p.VideoMetadata(ctx, nativeID, session.CookieFile)
+	v, err := p.VideoMetadata(ytdlp.Urgent(ctx), nativeID, session.CookieFile)
 	if err != nil {
 		// The cause carries what the downloader said; the ids make the log line actionable.
 		return apierr.From(err).WithCause(fmt.Errorf("video %s (%s) on %s: %w", id, nativeID, platformID, err))

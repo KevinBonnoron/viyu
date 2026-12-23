@@ -21,6 +21,7 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/cache"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/safehttp"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/ytdlp"
 )
 
 const (
@@ -172,7 +173,7 @@ func (p *Proxy) refresh(ctx context.Context, key Key, source string, stale *entr
 			}
 			cookies = path
 		}
-		manifest, err := plat.PlaybackManifest(ctx, key.VideoID, cookies)
+		manifest, err := plat.PlaybackManifest(ytdlp.Urgent(ctx), key.VideoID, cookies)
 		if err != nil {
 			return nil, err
 		}
