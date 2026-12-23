@@ -21,19 +21,44 @@ func channelURL(id string) string {
 	return "https://www.youtube.com/@" + strings.TrimPrefix(id, "@") + "/videos"
 }
 
+// quickClient is the one client that serves the HLS manifest without a JavaScript challenge to solve: asking it alone
+// halves the time a video takes to open. It accepts no cookies.
+const quickClient = "youtube:player_client=visionos"
+
+// watchPage reads a video from its own page: through quickClient, then through every client yt-dlp uses by default when
+// that one fails, or gives no HLS manifest and playable asks for one.
+func (p *Platform) watchPage(ctx context.Context, id, cookieFile string, playable bool) (ytEntry, error) {
+	args := []string{"--dump-json", "--no-download", "--extractor-args"}
+	if cookieFile == "" {
+		entries, err := ytdlp.All[ytEntry](ctx, p.runner, spec(append(args, quickClient, watchURL(id)), ""))
+		if err == nil && len(entries) == 1 && (!playable || entries[0].playbackManifest().URL != "") {
+			return entries[0], nil
+		}
+		// A video unavailable to this client may still be available to the others.
+		if err != nil && (ctx.Err() != nil || errors.Is(err, ytdlp.ErrRateLimited)) {
+			return ytEntry{}, fail(ctx, err, false)
+		}
+	}
+	entries, err := p.entries(ctx, append(args, "youtube:player_client=default,web_safari", watchURL(id)), cookieFile)
+	if err != nil {
+		return ytEntry{}, err
+	}
+	if len(entries) != 1 {
+		return ytEntry{}, apierr.RequestFailed().WithCause(errors.New("expected one video"))
+	}
+	return entries[0], nil
+}
+
 // VideoMetadata reads a video from its own page.
 func (p *Platform) VideoMetadata(ctx context.Context, id, cookieFile string) (platform.Video, error) {
-	entries, err := p.entries(ctx, []string{"--dump-json", "--no-download", watchURL(id)}, cookieFile)
+	entry, err := p.watchPage(ctx, id, cookieFile, false)
 	if err != nil {
 		return platform.Video{}, err
 	}
-	if len(entries) == 0 {
-		return platform.Video{}, apierr.RequestFailed().WithCause(errors.New("no video metadata"))
-	}
-	video := entries[0].video()
+	video := entry.video()
 	video.FullMetadata = true
 	video.OriginalTitleVerified = true
-	video.Manifest = entries[0].playbackManifest()
+	video.Manifest = entry.playbackManifest()
 	return video, nil
 }
 
@@ -72,14 +97,11 @@ func channelEntryVideo(entry ytEntry, info platform.Channel) platform.Video {
 
 // PlaybackManifest finds the HLS manifest the video plays from.
 func (p *Platform) PlaybackManifest(ctx context.Context, id, cookieFile string) (platform.Manifest, error) {
-	entries, err := p.entries(ctx, []string{"--skip-download", "--dump-single-json", "--extractor-args", "youtube:player_client=default,web_safari", watchURL(id)}, cookieFile)
+	entry, err := p.watchPage(ctx, id, cookieFile, true)
 	if err != nil {
 		return platform.Manifest{}, err
 	}
-	if len(entries) != 1 {
-		return platform.Manifest{}, apierr.RequestFailed().WithCause(errors.New("expected one video for playback"))
-	}
-	manifest := entries[0].playbackManifest()
+	manifest := entry.playbackManifest()
 	if manifest.URL == "" {
 		return platform.Manifest{}, apierr.RequestFailed().WithCause(errors.New("YouTube did not provide a playable HLS manifest"))
 	}

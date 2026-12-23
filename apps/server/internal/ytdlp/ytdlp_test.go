@@ -60,6 +60,47 @@ func TestSlotsBoundConcurrentProcessesAndWaitWithTheContext(t *testing.T) {
 	}
 }
 
+func TestOneSlotIsKeptForAViewer(t *testing.T) {
+	r := New(Options{Concurrency: 3})
+	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	defer stop()
+	brief := func() context.Context {
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		t.Cleanup(cancel)
+		return ctx
+	}
+	var ordinary []*Slot
+	for range 2 {
+		slot, err := r.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ordinary = append(ordinary, slot)
+	}
+	if _, err := r.Acquire(brief()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("ordinary work took the slot kept for a viewer: %v", err)
+	}
+	urgent, err := r.Acquire(Urgent(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Acquire(Urgent(brief())); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a viewer went over the cap: %v", err)
+	}
+	ordinary[0].Release()
+	if _, err := r.Acquire(Urgent(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	// An ordinary run that gives up waiting for the last slot must give back its place among the ordinary ones.
+	if _, err := r.Acquire(brief()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("over the cap: %v", err)
+	}
+	urgent.Release()
+	if _, err := r.Acquire(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConcurrencyComesFromTheEnvironment(t *testing.T) {
 	t.Setenv(ConcurrencyEnv, "3")
 	if got := New(Options{}).Slots(); got != 3 {

@@ -16,6 +16,7 @@ exhaust a small host if each started its own process.
   the image weekly with the latest one; the Nix devshell provides yt-dlp, FFmpeg and Deno.
 - All invocations go through one runner. It holds a global budget of concurrent processes (default 6, overridden by
   `VIYU_YTDLP_CONCURRENCY`), shared by request handlers and background jobs. A caller waits for a slot or for its context.
+  From three slots up, one is kept for the runs a viewer waits for to watch a video.
 - Each process is its own process group and is killed as a group when the request is cancelled or the server shuts down, so
   yt-dlp's FFmpeg and downloader children never outlive it. Standard error is read through a bounded buffer.
 - A YouTube HTTP 429 pauses background metadata dispatch across channels and resumes gradually.

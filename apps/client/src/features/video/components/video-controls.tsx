@@ -91,6 +91,7 @@ export function VideoControls({
   previewVideoId,
   knownDuration,
   resumePosition,
+  positionKnown,
   onSeek,
   onPlaybackIntentChange,
   onNext,
@@ -119,6 +120,8 @@ export function VideoControls({
   previewVideoId?: string;
   knownDuration: number;
   resumePosition: number;
+  /** False while where playback starts is still being looked up: no time shows rather than a wrong one. */
+  positionKnown: boolean;
   onSeek: (seconds: number) => void;
   onPlaybackIntentChange: (paused: boolean) => void;
   /** Plays the next item of the series or playlist being watched; the button only exists when there is one. */
@@ -1400,7 +1403,7 @@ export function VideoControls({
               </span>
             )
           ) : (
-            <span className="whitespace-nowrap text-[11px] tabular-nums sm:text-xs">
+            <span className={cn('whitespace-nowrap text-[11px] tabular-nums sm:text-xs', !positionKnown && 'invisible')}>
               {formatDuration(Math.floor(timelineTime))}
               <span className="hidden min-[360px]:inline">
                 <span className="px-1 text-white/50">/</span>

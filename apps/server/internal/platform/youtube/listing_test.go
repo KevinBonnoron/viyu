@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/ytdlp"
 )
 
 const listingScript = `
@@ -15,7 +16,7 @@ case "$*" in
  *--dump-single-json*'/channel/UCfixture/videos'*|*'/channel/UCfixture/videos'*--dump-single-json*) printf '%s\n' '{"_type":"playlist","id":"UCfixture","channel_id":"UCfixture","channel":"Fixture channel","title":"Fixture channel","description":"Channel description","channel_follower_count":1234,"thumbnail":"https://i.ytimg.com/vi/fixture-video/hqdefault.jpg","thumbnails":[{"id":"banner_uncropped","url":"https://yt3.googleusercontent.com/banner=s0","preference":10},{"id":"avatar_uncropped","url":"https://yt3.ggpht.com/fixture-avatar=s0","preference":1}],"entries":[{"id":"fixture-video","title":"Fixture video","thumbnail":"https://i.ytimg.com/vi/fixture-video/hqdefault.jpg","duration":120,"upload_date":"20260102","view_count":42},{"id":"owned-video","title":"Own","channel_id":"UCother","channel":"Other"}]}'; exit 0 ;;
  *'/channel/UCfixture/videos'*) printf '%s\n' '{"id":"fixture-video","title":"Fixture video","duration":120,"upload_date":"20260102"}' '{"id":"second-video","title":"Second","channel_id":"UCexplicit"}'; exit 0 ;;
  *'/@handle/videos'*) printf '%s\n' '{"id":"handle-video","title":"By handle"}'; exit 0 ;;
- *--dump-single-json*'youtube:player_client'*|*'youtube:player_client'*--dump-single-json*) printf '%s\n' '{"id":"dQw4w9WgXcQ","http_headers":{"Referer":"https://www.youtube.com/"},"formats":[{"protocol":"https","height":2160,"manifest_url":""},{"protocol":"m3u8_native","height":360,"manifest_url":"https://manifest.googlevideo.com/low.m3u8","http_headers":{"X-Format":"low"}},{"protocol":"m3u8_native","height":1080,"manifest_url":"https://manifest.googlevideo.com/high.m3u8"}]}'; exit 0 ;;
+ *watch?v=dQw4w9WgXcQ*) printf '%s\n' '{"id":"dQw4w9WgXcQ","http_headers":{"Referer":"https://www.youtube.com/"},"formats":[{"protocol":"https","height":2160,"manifest_url":""},{"protocol":"m3u8_native","height":360,"manifest_url":"https://manifest.googlevideo.com/low.m3u8","http_headers":{"X-Format":"low"}},{"protocol":"m3u8_native","height":1080,"manifest_url":"https://manifest.googlevideo.com/high.m3u8"}]}'; exit 0 ;;
 esac
 printf '%s\n' '{"id":"testvid0001","title":"Les eaux magiques face à la science","fulltitle":"Les eaux magiques face à la science","channel_id":"UCcreator","channel":"DEFAKATOR","upload_date":"20260304","duration":2529,"tags":["music"],"chapters":[{"title":"intro","start_time":0,"end_time":12.5},{"title":"Next","start_time":12.5,"end_time":42}],"formats":[{"acodec":"mp4a","language":"fr","language_preference":10},{"protocol":"m3u8_native","height":720,"manifest_url":"https://manifest.googlevideo.com/v.m3u8"}]}'
 `
@@ -39,9 +40,48 @@ func TestVideoMetadataReadsTheVideoPage(t *testing.T) {
 	if video.Manifest.URL != "https://manifest.googlevideo.com/v.m3u8" {
 		t.Fatalf("manifest: %+v", video.Manifest)
 	}
-	if got := calls(t, log); !strings.Contains(got, "--dump-json --no-download https://www.youtube.com/watch?v=testvid0001") || strings.Contains(got, "--cookies") || !strings.Contains(got, "--no-mark-watched") {
+	if got := calls(t, log); strings.Count(got, "\n") != 1 || !strings.Contains(got, "--dump-json --no-download --extractor-args youtube:player_client=visionos https://www.youtube.com/watch?v=testvid0001") || strings.Contains(got, "--cookies") || !strings.Contains(got, "--no-mark-watched") {
 		t.Fatalf("arguments: %s", got)
 	}
+}
+
+func TestAVideoTheQuickClientCannotPlayIsAskedToEveryClient(t *testing.T) {
+	t.Parallel()
+	const full = `printf '%s\n' '{"id":"testvid0001","title":"Full","formats":[{"protocol":"m3u8_native","height":720,"manifest_url":"https://manifest.googlevideo.com/full.m3u8"}]}'`
+	for name, quick := range map[string]string{
+		"refused":     "echo 'ERROR: Sign in to confirm your age' >&2; exit 1",
+		"unavailable": "echo 'ERROR: Video unavailable' >&2; exit 1",
+		"no manifest": `printf '%s\n' '{"id":"testvid0001","title":"Quick","formats":[]}'; exit 0`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p, log := fakeYTDLP(t, "case \"$*\" in *player_client=visionos*) "+quick+" ;; esac\n"+full)
+			manifest, err := p.PlaybackManifest(context.Background(), "testvid0001", "")
+			if err != nil || manifest.URL != "https://manifest.googlevideo.com/full.m3u8" {
+				t.Fatalf("manifest %+v: %v", manifest, err)
+			}
+			if got := calls(t, log); strings.Count(got, "\n") != 2 || !strings.Contains(got, "player_client=default,web_safari") {
+				t.Fatalf("runs: %s", got)
+			}
+		})
+	}
+	t.Run("rate limited", func(t *testing.T) {
+		t.Parallel()
+		p, log := fakeYTDLP(t, "echo 'ERROR: HTTP Error 429: Too Many Requests' >&2; exit 1")
+		if _, err := p.PlaybackManifest(context.Background(), "testvid0001", ""); err == nil {
+			t.Fatal("the failure was lost")
+		}
+		if got := calls(t, log); strings.Count(got, "\n") != 1 {
+			t.Fatalf("asking again cannot succeed: %s", got)
+		}
+	})
+	t.Run("removed", func(t *testing.T) {
+		t.Parallel()
+		p, _ := fakeYTDLP(t, "echo 'ERROR: Video unavailable' >&2; exit 1")
+		if _, err := p.VideoMetadata(context.Background(), "testvid0001", ""); !errors.Is(err, ytdlp.ErrUnavailable) {
+			t.Fatalf("a removed video is no longer told apart: %v", err)
+		}
+	})
 }
 
 func TestVideoMetadataFailuresAreSafeErrors(t *testing.T) {
@@ -63,7 +103,7 @@ func TestVideoMetadataPassesTheCookieJar(t *testing.T) {
 	if _, err := p.VideoMetadata(context.Background(), "testvid0001", "/private/jar.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if got := calls(t, log); !strings.Contains(got, "--cookies /private/jar.txt") {
+	if got := calls(t, log); strings.Count(got, "\n") != 1 || !strings.Contains(got, "player_client=default,web_safari") || !strings.Contains(got, "--cookies /private/jar.txt") {
 		t.Fatalf("cookies not passed: %s", got)
 	}
 }
@@ -113,11 +153,11 @@ func TestPlaybackManifestTakesTheTallestHLSFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := calls(t, log); strings.Count(got, "\n") != 1 {
+		t.Fatalf("runs: %s", got)
+	}
 	if manifest.URL != "https://manifest.googlevideo.com/high.m3u8" || manifest.Headers["Referer"] != "https://www.youtube.com/" {
 		t.Fatalf("manifest = %+v (the headers fall back to the video's)", manifest)
-	}
-	if got := calls(t, log); !strings.Contains(got, "--extractor-args youtube:player_client=default,web_safari https://www.youtube.com/watch?v=dQw4w9WgXcQ") {
-		t.Fatalf("arguments: %s", got)
 	}
 	none, _ := fakeYTDLP(t, `printf '%s\n' '{"id":"dQw4w9WgXcQ","formats":[{"protocol":"https","manifest_url":""}]}'`)
 	_, err = none.PlaybackManifest(context.Background(), "dQw4w9WgXcQ", "")
