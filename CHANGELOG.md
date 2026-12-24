@@ -44,6 +44,20 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.7.0](https://github.com/KevinBonnoron/viyu/compare/v0.6.0...v0.7.0) (2026-12-24)
+
+
+### Features
+
+* **client:** give phones their own filter controls ([9b86838](https://github.com/KevinBonnoron/viyu/commit/9b86838ff7f0925a4ff2c19aea25292deaa29563))
+
+
+### Performance Improvements
+
+* **player:** open videos sooner and show where they resume ([d6aac60](https://github.com/KevinBonnoron/viyu/commit/d6aac609f6eb4a77fc8cde6cd921828df566a9b8))
+* **player:** resume at once after a page reload ([397574f](https://github.com/KevinBonnoron/viyu/commit/397574f0e8b13dd947b7511dd3b9dac7f200a528))
+* **subscriptions:** show the subscriptions at once, and again when coming back from a video ([2574114](https://github.com/KevinBonnoron/viyu/commit/2574114167ac60d2e40c9bd5b7818ec795746058))
+
 ## [0.6.0](https://github.com/KevinBonnoron/viyu/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
