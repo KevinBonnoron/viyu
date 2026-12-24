@@ -8,7 +8,7 @@ ARG VERSION=dev
 ARG YT_DLP_VERSION=2026.10.26
 
 # Base images are pinned by tag AND digest (dependabot's docker ecosystem bumps both).
-FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS frontend
+FROM oven/bun:1.5.0@sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8 AS frontend
 WORKDIR /src
 COPY tsconfig.json LICENSE ./
 COPY apps/client/package.json apps/client/bun.lock ./apps/client/
@@ -35,9 +35,9 @@ COPY --from=ui /src/client/dist ./internal/ui/dist
 # -tags ocr compiles the Tesseract thumbnail OCR in (CGO); the runtime stage ships its libraries.
 RUN go build -tags ocr -trimpath -ldflags='-s -w' -o /viyu .
 
-FROM denoland/deno:bin-2.9.8@sha256:b507583d3c68ba69f3ed2ce5969ae5b8b70f43421c781279c7aea06435263543 AS deno
+FROM denoland/deno:bin-2.9.9@sha256:74bca2de49326b26819757c96ba4f88a1dc38e4e63e02793a34891a5f5e704b9 AS deno
 
-FROM python:3.15-slim-bookworm@sha256:96599df822d0e1c6bb700014a05c7f3c8cabc6e0f7ff3c4f9f69cee033b4b5d9
+FROM python:3.15-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017
 ARG VERSION
 ARG YT_DLP_VERSION
 LABEL org.opencontainers.image.title="Viyu" \
