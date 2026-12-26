@@ -38,6 +38,20 @@ function isStreamRequest(url: string): boolean {
   return url.startsWith(apiUrl('/api/stream/'));
 }
 
+const BANDWIDTH_KEY = 'viyu.bandwidth';
+/** A stream never starts above what this carries, whatever was measured last: the network may be another one by now. */
+const MAX_STARTING_BANDWIDTH = 6_000_000;
+
+/** The bandwidth the last playback measured on this device, in bits per second. */
+function measuredBandwidth(): number | undefined {
+  try {
+    const stored = Number(localStorage.getItem(BANDWIDTH_KEY));
+    return stored > 0 ? Math.min(stored, MAX_STARTING_BANDWIDTH) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function failureKind(type: string): StreamFailure['kind'] {
   return type === Hls.ErrorTypes.MEDIA_ERROR ? 'media' : type === Hls.ErrorTypes.NETWORK_ERROR ? 'network' : 'other';
 }
@@ -130,8 +144,11 @@ export function useHlsPlayback({
       }
       return headers;
     };
+    const bandwidth = measuredBandwidth();
     const hls = new Hls({
       autoStartLoad: false,
+      // Without a measure hls.js plays nothing before it loaded a test segment, then the playlists of a second level.
+      ...(bandwidth ? { abrEwmaDefaultEstimate: bandwidth, testBandwidth: false } : {}),
       capLevelToPlayerSize: false,
       // Without it hls.js drops a forced level back to automatic switching on the first level-switching error.
       preserveManualLevelOnError: true,
@@ -189,7 +206,14 @@ export function useHlsPlayback({
       }
     });
     const lockedFailures = new LockedLevelFailures();
-    hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => lockedFailures.loaded(data.frag));
+    hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
+      lockedFailures.loaded(data.frag);
+      try {
+        localStorage.setItem(BANDWIDTH_KEY, String(Math.round(hls.bandwidthEstimate)));
+      } catch {
+        // The next playback measures the bandwidth again.
+      }
+    });
     // Outlives the engine: a reload makes a new one for the same viewing, and an engine that failed again right after
     // would otherwise start over with every step available.
     const failures = recovery.current;

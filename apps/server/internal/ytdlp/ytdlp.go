@@ -157,6 +157,8 @@ type Runner struct {
 	binary    string
 	cookieDir string
 	slots     chan struct{}
+	// ordinary holds the runs that are not urgent to one slot less than there are; nil when there are too few to keep one.
+	ordinary  chan struct{}
 	base, max time.Duration
 	now       func() time.Time
 
@@ -175,6 +177,9 @@ func New(opts Options) *Runner {
 		}
 	}
 	r := &Runner{binary: opts.Binary, cookieDir: opts.CookieDir, slots: make(chan struct{}, limit), base: opts.BackoffBase, max: opts.BackoffMax, now: opts.Now}
+	if limit > 2 {
+		r.ordinary = make(chan struct{}, limit-1)
+	}
 	if r.binary == "" {
 		r.binary = "yt-dlp"
 	}
@@ -240,15 +245,36 @@ type Slot struct{ release func() }
 // Release frees the slot; it is safe to call more than once.
 func (s *Slot) Release() { s.release() }
 
+type urgentKey struct{}
+
+// Urgent marks the runs started under the returned context as those a viewer waits for to watch a video: one slot is kept
+// for them, so live lookups, searches and background jobs never hold every slot.
+func Urgent(ctx context.Context) context.Context { return context.WithValue(ctx, urgentKey{}, true) }
+
 // Acquire waits for a free process slot, or for ctx.
 func (r *Runner) Acquire(ctx context.Context) (*Slot, error) {
-	select {
-	case r.slots <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	held := []chan struct{}{r.slots}
+	if r.ordinary != nil && ctx.Value(urgentKey{}) == nil {
+		held = []chan struct{}{r.ordinary, r.slots}
+	}
+	for i, slots := range held {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			for _, taken := range held[:i] {
+				<-taken
+			}
+			return nil, ctx.Err()
+		}
 	}
 	var once sync.Once
-	return &Slot{release: func() { once.Do(func() { <-r.slots }) }}, nil
+	return &Slot{release: func() {
+		once.Do(func() {
+			for _, slots := range held {
+				<-slots
+			}
+		})
+	}}, nil
 }
 
 // Guard runs fn, a request to an upstream that is not a yt-dlp process (Twitch's GraphQL API), under the

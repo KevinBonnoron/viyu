@@ -1,8 +1,10 @@
 import { Link } from '@tanstack/react-router';
 import { Plus, SlidersHorizontal } from 'lucide-react';
 import { AppearanceIcon } from '@/components/appearance-icon';
+import { swipeRowClass, swipeRowContentClass } from '@/components/swipe-row';
 import { Button } from '@/components/ui/button';
 import { ALL_SCOPE, type CollectionScope, type ScopeCounts, UNCLASSIFIED_SCOPE } from '@/lib/collection-scope';
+import { cn } from '@/lib/utils';
 import { useI18n } from '@/providers/i18n-provider';
 import type { CollectionRecord } from '@/types';
 
@@ -35,11 +37,8 @@ export function CollectionFilters({
           ...(unclassified ? [{ scope: UNCLASSIFIED_SCOPE, label: t('collections.unclassified'), count: counts?.unclassified }] : []),
         ];
   return (
-    <section
-      aria-label={t('collections.filter')}
-      className="relative min-w-0 max-w-full overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-    >
-      <div className="flex w-max gap-2 py-1">
+    <section aria-label={t('collections.filter')} className={cn('relative min-w-0 desktop:max-w-full', swipeRowClass)}>
+      <div className={cn('flex gap-2 py-1', swipeRowContentClass)}>
         {chips.map(({ scope, label, collection, count }) => (
           <Button
             key={scope}

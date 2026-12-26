@@ -123,9 +123,10 @@ Server flags are PocketBase's: `viyu serve --http=127.0.0.1:8090 --dir=db/pb_dat
 Background work (catalog listings, feed refreshes, publication dates, channel profiles, thumbnail OCR) runs at most
 `VIYU_BACKGROUND_CONCURRENCY` jobs at once. Requests and background jobs share the `VIYU_YTDLP_CONCURRENCY` yt-dlp
 slots: keep that number above `VIYU_BACKGROUND_CONCURRENCY`, as the defaults do, or background jobs can hold every slot
-and a page or a search then waits for one of them to finish. A library of a few thousand channels and about 100,000
-videos uses a few percent of a CPU and 200 to 350 MB of memory for the server process; each yt-dlp process (Python) adds
-up to about 100 MB while it runs, in the same container.
+and a page or a search then waits for one of them to finish. From 3 slots up, one is always kept for opening a video.
+The server also keeps up to 64 MB of recently played media in memory, so that reloading a page resumes at once.
+A library of a few thousand channels and about 100,000 videos uses a few percent of a CPU and 200 to 350 MB of memory for
+the server process; each yt-dlp process (Python) adds up to about 100 MB while it runs, in the same container.
 
 On a host shared with other services, cap the container, which also bounds the yt-dlp processes:
 

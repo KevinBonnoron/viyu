@@ -170,6 +170,40 @@ func TestSubscribedKeepsTheChannelsThatAreLiveMostWatchedFirst(t *testing.T) {
 	}
 }
 
+func TestSubscribedLeavesAQuietChannelAloneUntilItIsSeenLive(t *testing.T) {
+	t.Parallel()
+	var live atomic.Bool
+	p := &fake{id: "twitch"}
+	p.lookup = func(string) (platform.LiveStream, error) {
+		return platform.LiveStream{Live: live.Load(), VideoID: "stream"}, nil
+	}
+	service, store, _ := setup(t, p)
+	channel, err := store.UpsertChannel("twitch", "chan", "Channel", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscribed := func() int {
+		t.Helper()
+		streams, err := service.Subscribed(context.Background(), []*core.Record{channel})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(streams)
+	}
+	subscribed()
+	live.Store(true)
+	service.statuses.Delete("twitch:chan")
+	if n := subscribed(); n != 0 || p.calls.Load() != 1 {
+		t.Fatalf("a quiet channel was looked up again: %d streams, %d calls", n, p.calls.Load())
+	}
+	if !service.Lookup(context.Background(), "twitch", "chan").Live {
+		t.Fatal("the channel's own page must not wait")
+	}
+	if n := subscribed(); n != 1 {
+		t.Fatalf("a channel known to be live is left out: %d streams", n)
+	}
+}
+
 func TestReconcileLooksOnlyAtChannelsWithAFlaggedVideo(t *testing.T) {
 	t.Parallel()
 	p := &fake{id: "twitch"}

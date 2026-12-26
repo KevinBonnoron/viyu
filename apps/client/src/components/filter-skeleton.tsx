@@ -8,13 +8,16 @@ export function FilterSkeleton({ platforms }: { platforms: ReadonlySet<string> }
     return null;
   }
   return (
-    <div aria-hidden="true" className="flex flex-wrap items-center gap-2 text-xs font-medium text-transparent">
-      <Skeleton className="mr-1 h-3">{t('platform.filter')}</Skeleton>
-      <Skeleton className="h-8 rounded-full border border-transparent px-3">{t('platform.all')}</Skeleton>
+    <div aria-hidden="true" className="flex items-center gap-2 text-xs font-medium text-transparent desktop:flex-wrap">
+      <Skeleton className="mr-1 hidden h-3 desktop:block">{t('platform.filter')}</Skeleton>
+      <Skeleton className="h-10 rounded-full border border-transparent px-3 desktop:h-8">{t('platform.all')}</Skeleton>
       {[...platforms].sort().map((platform) => (
-        <Skeleton key={platform} className="flex h-8 gap-1.5 rounded-full border border-transparent px-3">
-          <span className="size-5" />
-          {platformName(platform)}
+        <Skeleton
+          key={platform}
+          className="size-10 shrink-0 rounded-full border border-transparent desktop:flex desktop:h-8 desktop:w-auto desktop:gap-1.5 desktop:px-3"
+        >
+          <span className="hidden size-5 desktop:block" />
+          <span className="hidden desktop:inline">{platformName(platform)}</span>
         </Skeleton>
       ))}
     </div>

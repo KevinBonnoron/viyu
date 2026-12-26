@@ -28,14 +28,15 @@ import { useSourceWatch } from '@/features/video/hooks/use-source-watch';
 import { useSponsorSegments } from '@/features/video/hooks/use-sponsor-segments';
 import { streamRestartPosition } from '@/features/video/utils/hls-recovery';
 import { audioPreservingRef } from '@/features/video/utils/video-audio';
+import { videoRecordToResult } from '@/features/video/utils/video-utils';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
+import { useStoredVideo } from '@/hooks/useStoredVideo';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
 import { useHideSubscriberOnly, useHideWatched, useUserSettings } from '@/hooks/useUserSettings';
-import { useVideoDuration } from '@/hooks/useVideoDuration';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
 import { type ApiError, requestError } from '@/lib/api-error';
@@ -188,7 +189,10 @@ function VideoPlayer({
   const [streamVersion, setStreamVersion] = useState(0);
   const [streamError, setStreamError] = useState<TranslationKey | null>(null);
 
-  const resume = useResumePosition({ videoId, startAt, video: videoMeta });
+  // The details can take seconds to come from the platform; what is stored since the video was listed shows meanwhile.
+  const stored = useStoredVideo(videoId);
+  const known = videoMeta ?? (stored && stored.duration > 0 && !stored.metadata?.live ? stored : null);
+  const resume = useResumePosition({ videoId, startAt, video: known });
   const { moveTo: moveResumeTo, applyTo: applyResume } = resume;
   const checkpoint = usePlaybackCheckpoint({
     videoRef,
@@ -204,7 +208,7 @@ function VideoPlayer({
   const autoplay = useAutoplay({ videoRef, videoId, source, defaultAutoplay: settings?.autoplay ?? true, streamVersion });
   const playerFullscreen = usePlayerFullscreen(frameRef, videoRef);
   const { fullscreen, immersive } = playerFullscreen;
-  const playerMaxHeight = usePlayerLayout(frameRef, informationRef, fullscreen, [videoMeta, source, canMarkWatched, privatePlayback]);
+  const playerMaxHeight = usePlayerLayout(frameRef, informationRef, fullscreen, [videoMeta, stored, source, canMarkWatched, privatePlayback]);
   useKeepAwake(videoRef, streamVersion);
   const { noticeVisible, skip: skipSponsor } = useSponsorSkip({
     videoRef,
@@ -214,19 +218,21 @@ function VideoPlayer({
   });
 
   const sponsorSegments = useSponsorSegments(videoMeta?.platform === 'youtube' ? nativeId : undefined);
-  const channelProfile = useChannelProfile(videoMeta?.channelId || null);
+  const channelProfile = useChannelProfile(videoMeta?.channelId || stored?.channel || null);
   const channelAvatar = channelProfile?.thumbnail ?? '';
   const channelSubscriberCount = channelProfile?.totals?.subscribers || null;
-  const storedDuration = useVideoDuration(videoId);
+  const preview = useMemo(() => {
+    const result = stored && channelProfile ? videoRecordToResult({ ...stored, expand: { channel: channelProfile } }) : null;
+    return result?.title ? { ...result, source } : null;
+  }, [stored, channelProfile, source]);
+  const shown = videoMeta ?? preview;
   // The audience of a stream moves: it is asked again every minute (the server caches a channel's status that long).
   const liveNow = useChannelLive(videoMeta?.live ? videoMeta.channelId : '', 60_000);
   const [reactionPending, setReactionPending] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [reactionError, setReactionError] = useState(false);
   const subscription = useChannelSubscription(
-    videoMeta
-      ? { id: videoMeta.channelId, platform: videoMeta.platform, name: videoMeta.channelName, thumbnail: videoMeta.channelThumbnail || channelAvatar }
-      : null,
+    shown ? { id: shown.channelId, platform: shown.platform, name: shown.channelName, thumbnail: shown.channelThumbnail || channelAvatar } : null,
   );
   const listIndex = list && videoMeta ? list.items.findIndex((item) => item.video.id === videoId) : -1;
   const nextEpisode = listIndex >= 0 ? list?.items[listIndex + 1] : undefined;
@@ -402,7 +408,7 @@ function VideoPlayer({
     quality === 'auto' || qualities.length === 0 ? 'auto' : String(qualities.find((height) => height <= Number(quality)) ?? qualities.at(-1));
 
   const toggleReaction = async (kind: 'like' | 'dislike') => {
-    if (!user || !videoMeta || !reactionReady || reactionPending) {
+    if (!user || !shown || !reactionReady || reactionPending) {
       return;
     }
     setReactionPending(true);
@@ -689,7 +695,7 @@ function VideoPlayer({
             frameRef={frameRef}
             endScreen={showEndScreen}
             fullscreen={fullscreen}
-            title={videoMeta?.title}
+            title={shown?.title}
             touch={playerFullscreen.touch}
             onToggleFullscreen={playerFullscreen.toggle}
             version={streamVersion}
@@ -702,8 +708,9 @@ function VideoPlayer({
             loading={!streamUrl || manifestLoading}
             chapters={videoMeta?.chapters}
             previewVideoId={videoMeta?.platform === 'youtube' ? nativeId : undefined}
-            knownDuration={videoMeta?.duration || storedDuration}
+            knownDuration={known?.duration ?? 0}
             resumePosition={resume.resumePosition}
+            positionKnown={resume.ready}
             onSeek={seekTo}
             onPlaybackIntentChange={autoplay.setPlaybackPaused}
             onNext={listContext && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
@@ -712,7 +719,7 @@ function VideoPlayer({
           />
         )}
       </section>
-      {videoMeta?.title != null ? <PageTitle>{videoMeta.title}</PageTitle> : <PageTitleSkeleton description={false} />}
+      {shown ? <PageTitle>{shown.title}</PageTitle> : <PageTitleSkeleton description={false} />}
       {source && (
         <p className="rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground">
           {t('player.connectedSession', { name: sourceInfo?.name ?? source })}
@@ -735,7 +742,7 @@ function VideoPlayer({
           )}
         </div>
       )}
-      {!videoMeta ? (
+      {!shown ? (
         <div ref={metaError ? undefined : informationRef} hidden={!!metaError}>
           <InformationSkeleton />
         </div>
@@ -743,8 +750,8 @@ function VideoPlayer({
         <div className="space-y-5">
           <div ref={informationRef}>
             <VideoInformation
-              video={videoMeta}
-              channelAvatar={videoMeta.channelThumbnail || channelAvatar}
+              video={shown}
+              channelAvatar={shown.channelThumbnail || channelAvatar}
               subscriberCount={channelSubscriberCount}
               viewers={liveNow?.viewers}
               nativeId={nativeId}
@@ -759,7 +766,7 @@ function VideoPlayer({
           </div>
           {shareOpen && (
             <ShareDialog
-              video={videoMeta}
+              video={shown}
               series={seriesId}
               playlist={playlistId}
               getTime={() => videoRef.current?.currentTime ?? 0}

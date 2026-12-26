@@ -101,7 +101,8 @@ func TestConnectedStreamUsesBearerTokenAndIsScopedAndRevoked(t *testing.T) {
 func TestConnectedMetadataDoesNotLeakIntoPublicCache(t *testing.T) {
 	t.Parallel()
 	upstream := streamUpstream(t)
-	app, handler := newApp(t, withDownloader(t, streamYouTubeDownloader(upstream.URL+"/master.m3u8")), withLoopbackMedia)
+	downloader, calls := contentDownloader(t, streamYouTubeDownloader(upstream.URL+"/master.m3u8"))
+	app, handler := newApp(t, downloader, withLoopbackMedia)
 	user := testUser(t, app, "metadata@example.test")
 	token := tokenOf(t, user)
 	video := storedVideo(t, app, platform.Video{ID: "dQw4w9WgXcQ"})
@@ -120,6 +121,14 @@ func TestConnectedMetadataDoesNotLeakIntoPublicCache(t *testing.T) {
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("a connected answer must not be cacheable: %v", res.Header())
+	}
+	asked := calls.count("watch?v=dQw4w9WgXcQ", "--cookies")
+	again := request(t, handler, "/api/video/"+video+"?source=youtube&chapters=1", token)
+	if again.Code != http.StatusOK || !strings.Contains(again.Body.String(), "Private video") || calls.count("watch?v=dQw4w9WgXcQ", "--cookies") != asked {
+		t.Fatalf("a reload asked the platform again: %d %s", again.Code, again.Body)
+	}
+	if public := request(t, handler, "/api/video/"+video, token); !strings.Contains(public.Body.String(), "Public video") {
+		t.Fatalf("what the session saw answered a public request: %s", public.Body)
 	}
 	if res = request(t, handler, "/api/search?q=private&source=youtube", token); res.Code != http.StatusOK {
 		t.Fatalf("connected search: %d %s", res.Code, res.Body)

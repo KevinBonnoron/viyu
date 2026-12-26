@@ -11,6 +11,8 @@ export interface VideoMetadata {
   metadata_expires_at?: string;
   like_count?: number | null;
   dislike_count?: number | null;
+  /** The video was a stream in progress when it was last fetched. */
+  live?: boolean;
 }
 
 export interface VideoRecord extends PocketBaseRecord {

@@ -6,11 +6,11 @@ import { useAuth } from '@/providers/auth-provider';
 import type { VideoResult, WatchHistoryRecord } from '@/types';
 
 /**
- * Where playback of a video starts, decided once its details and the account's history row are known: a start time shared
+ * Where playback of a video starts, decided once its duration and the account's history row are known: a start time shared
  * in the link wins, then the position this device remembered if it is newer than the history row, then the row's own
  * position. A stream has nothing to resume: it always starts at its live edge.
  */
-export function useResumePosition({ videoId, startAt, video }: { videoId: string; startAt?: number; video: VideoResult | null }) {
+export function useResumePosition({ videoId, startAt, video }: { videoId: string; startAt?: number; video: Pick<VideoResult, 'duration' | 'live'> | null }) {
   const { user } = useAuth();
   const { row, isReady, isError } = useVideoHistory(videoId);
   /** The position to seek to when the media is ready; 0 once applied. */
@@ -20,6 +20,7 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
   const initialized = useRef(false);
   const [resumePosition, setResumePosition] = useState(0);
   const [ready, setReady] = useState(false);
+  const live = !!video?.live;
 
   useEffect(() => {
     if (!user || !video || (!isReady && !isError) || initialized.current) {
@@ -59,6 +60,13 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
     resumeAt.current = seconds;
     setResumePosition(seconds);
   }, []);
+
+  // The position may have been decided from the stored record, before the details said that the video is a stream.
+  useEffect(() => {
+    if (live && initialized.current) {
+      moveTo(0);
+    }
+  }, [live, moveTo]);
 
   /** Seeks a media whose metadata just loaded to the pending position, once. */
   const applyTo = useCallback((media: HTMLVideoElement) => {

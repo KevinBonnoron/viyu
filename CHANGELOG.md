@@ -6,9 +6,21 @@
 
 * Discover videos outside subscriptions through cached public searches based on each profile's likes and subscription videos, without platform cookies; retain relevance order, diversify channels and apply discovery visibility preferences before the feed limit.
 * Search the history by video title or channel name; the search is kept in the page address with the collection filter.
+* Give phones their own subscription controls: collections and channels swipe from edge to edge, search and sort order are buttons beside the tabs, and platforms show only their icon. The feed, search, history and channel pages use the same compact controls.
 
 ### Fixed
 
+* Load a page of the subscriptions timeline from an index instead of sorting every stored video.
+* Look up subscribed channels that are not live every five minutes instead of every two, so an open subscriptions page no longer keeps the server busy.
+* Keep a yt-dlp slot free for opening a video while live lookups, searches and background jobs run.
+* Open YouTube videos a few seconds sooner by asking YouTube only for what playback needs.
+* Stop reading a video opened through a connected source from YouTube again on every reload.
+* Resume playback at once after a page reload: the server keeps recently played media in memory, and the stream address for as long as YouTube honours it.
+* Start long videos sooner on slow connections: the playlists of a two-hour video shrink from about 3 MB to under 100 KB each.
+* Keep the subscriptions, watch history and series loaded for an hour, so coming back from a video shows them at once.
+* Show the title, channel, duration and resume position of a video as soon as its page opens, instead of `0:00` until YouTube answered.
+* Start playback at the quality the connection carried last time instead of testing it first.
+* Stop the labels of the mobile navigation bar from overlapping on narrow screens.
 * Show a black player with the loading spinner while a video loads on Android instead of the WebView's default grey play icon.
 * Keep the player settings menu above the seek bar and buttons in full screen on touch screens, such as a phone held sideways; longer lists scroll inside it.
 * Show watched videos in search results and on channel pages, as quick search already did. **Hide watched videos** still applies to the feed and subscriptions, except for streams that are still live. Channel pages also show videos marked **Not interested**.
@@ -31,6 +43,26 @@
 * Refine comment metadata and reply threads with singular/plural labels, a stable text-and-chevron toggle, a subtly tinted reply group and no mobile indent.
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
+
+## [0.6.0](https://github.com/KevinBonnoron/viyu/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* **server:** opt-in pprof endpoint and runtime limits at start ([fb06083](https://github.com/KevinBonnoron/viyu/commit/fb06083ac6e0ed3f6c9934e6b3b3aa0c66f9a5e6))
+
+
+### Bug Fixes
+
+* **client:** align loading skeletons with the loaded layout ([6ad42c8](https://github.com/KevinBonnoron/viyu/commit/6ad42c81d83b4b3f42fb9c14a0614d311d69eb2d))
+* **client:** align the Continue watching shelf with the page ([75662b6](https://github.com/KevinBonnoron/viyu/commit/75662b6f54e958ce8d64d44553decd24f8cd0e01))
+* **deps:** update Go, x/net and plist for known vulnerabilities ([a8084a8](https://github.com/KevinBonnoron/viyu/commit/a8084a815d79f8cb66105a7f7931cf37f66f2c5b))
+
+
+### Performance Improvements
+
+* **jobs:** bound, back off and spread the background jobs ([0832898](https://github.com/KevinBonnoron/viyu/commit/08328984197e372182aac6c5b6c6701403e94692))
+* **ocr:** reuse the initialised Tesseract clients ([6b647e4](https://github.com/KevinBonnoron/viyu/commit/6b647e4f49e444d3816a40ab57f265dd682de51e))
 
 ## [0.5.0](https://github.com/KevinBonnoron/viyu/compare/v0.4.0...v0.5.0) (2026-12-20)
 

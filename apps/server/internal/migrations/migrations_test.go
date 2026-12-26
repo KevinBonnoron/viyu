@@ -335,7 +335,7 @@ func TestHistoryIndexesForListingByUser(t *testing.T) {
 		"creators":        {"idx_creators_user"},
 		"video_reactions": {"idx_video_reactions_video"},
 		"collections":     {"idx_collections_user"},
-		"videos":          {"idx_videos_channel_published", "idx_videos_channel_delisted ON videos (channel, delisted_at, published)"},
+		"videos":          {"idx_videos_channel_published", "idx_videos_channel_delisted ON videos (channel, delisted_at, published)", "idx_videos_timeline ON videos (published, id, delisted_at)"},
 	} {
 		c := collection(t, app, name)
 		for _, index := range want {

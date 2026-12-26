@@ -14,7 +14,8 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// manifestLife is how long a manifest nobody asks for stays in memory; every request renews it.
+// manifestLife is how long a manifest nobody asks for stays in memory at least; every request renews it. One with a known
+// expiry stays until then: finding it again costs seconds, and a viewer comes back to a video hours later.
 const manifestLife = 30 * time.Minute
 
 var nextGeneration atomic.Uint64
@@ -27,8 +28,12 @@ type entry struct {
 	resources  *resourceSet
 	generation *generation
 	// A token outlives the entry that issued it: any entry of the same key (scope) accepts it.
-	tokens     *resourceTokens
-	scope      string
+	tokens *resourceTokens
+	scope  string
+	// master is the master playlist as last read, answered again once ended says its variants are finished. YouTube signs new
+	// addresses each time it is read, so nothing kept under the previous ones would serve a reload.
+	master     atomic.Pointer[body]
+	ended      atomic.Bool
 	playlistMu sync.Mutex
 	playlists  map[string]*playlistIndex
 }
@@ -43,6 +48,27 @@ func newEntry(manifest platform.Manifest, maxResources int, tokens *resourceToke
 func scopeOf(key Key) string {
 	digest := sha256.Sum256([]byte(strings.Join([]string{key.UserID, key.Revision, key.Platform, key.VideoID, key.RecordID}, "\x00")))
 	return hex.EncodeToString(digest[:16])
+}
+
+// retain registers a resource the playlist itself names under an id that stays the same each time it is listed.
+func (e *entry) retain(remote, parent, semantic string) string {
+	digest := sha256.Sum256([]byte(parent + "\x00" + remote))
+	id := hex.EncodeToString(digest[:16])
+	e.resources.rememberChild(id, remote, parent, semantic, e.generation, true)
+	return id
+}
+
+// variantSemantic names a variant by its attributes alone when it can be found again so in a fresh master: its resources
+// then carry the name and outlive the manifest. Only a variant listed in the master itself qualifies.
+func (e *entry) variantSemantic(id string) string {
+	if item, ok := e.resources.get(id); ok && item.parent == "" {
+		return item.semantic
+	}
+	return ""
+}
+
+func (e *entry) life(now time.Time) time.Duration {
+	return max(manifestLife, e.validUntil.Sub(now))
 }
 
 func (e *entry) expired(now time.Time) bool {

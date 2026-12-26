@@ -26,6 +26,8 @@ type resourceToken struct {
 	Semantic       string `json:"s,omitempty"`
 	Scope          string `json:"k,omitempty"`
 	Generation     uint64 `json:"g"`
+	// Count is how many resources a sealed playlist lists.
+	Count int `json:"n,omitempty"`
 }
 
 // The key of resourceTokens lives and dies with the process: tokens do not survive a restart.
@@ -55,6 +57,14 @@ func validResourceTokenURL(raw string) bool {
 }
 
 func (t *resourceTokens) seal(value resourceToken) (string, error) {
+	var nonce [32]byte
+	if _, err := rand.Read(nonce[:]); err != nil {
+		return "", err
+	}
+	return t.sealWith(nonce[:], value)
+}
+
+func (t *resourceTokens) sealWith(nonce []byte, value resourceToken) (string, error) {
 	if value.Generation == 0 || !validResourceTokenURL(value.URL) {
 		return "", errors.New("invalid resource token payload")
 	}
@@ -72,11 +82,8 @@ func (t *resourceTokens) seal(value resourceToken) (string, error) {
 	if 2+base64.RawURLEncoding.EncodedLen(t.aead.NonceSize()+len(payload)+t.aead.Overhead()) > maxResourceTokenSize {
 		return "", errResourceTokenTooLarge
 	}
-	nonce := make([]byte, t.aead.NonceSize(), t.aead.NonceSize()+len(payload)+t.aead.Overhead())
-	if _, err := rand.Read(nonce); err != nil {
-		return "", err
-	}
-	sealed := t.aead.Seal(nonce, nonce, payload, nil)
+	nonce = nonce[:t.aead.NonceSize()]
+	sealed := t.aead.Seal(append(make([]byte, 0, len(nonce)+len(payload)+t.aead.Overhead()), nonce...), nonce, payload, nil)
 	encoded := make([]byte, 2, 2+base64.RawURLEncoding.EncodedLen(len(sealed)))
 	copy(encoded, "s.")
 	encoded = base64.RawURLEncoding.AppendEncode(encoded, sealed)

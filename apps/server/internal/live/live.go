@@ -29,6 +29,8 @@ type Options struct {
 	Log   *slog.Logger
 	// TTL bounds how stale a channel's live status can be, and how often one channel is looked up; default a minute.
 	TTL time.Duration
+	// QuietTTL is how long Subscribed leaves out a channel found not live before it is looked up again; default 5 minutes.
+	QuietTTL time.Duration
 	// Max bounds the statuses kept; default 256.
 	Max int
 	// LookupTimeout bounds one platform lookup; default 60 seconds.
@@ -45,12 +47,18 @@ type Service struct {
 	log         *slog.Logger
 	concurrency int
 	statuses    *cache.TTL[string, platform.LiveStream]
+	// quiet holds the channels lately found not live. On YouTube a lookup is a process: a hundred subscriptions looked up
+	// every couple of minutes would keep the machine busy all the time the page is open.
+	quiet *cache.TTL[string, struct{}]
 }
 
 // New builds a Service.
 func New(opts Options) *Service {
 	if opts.TTL <= 0 {
 		opts.TTL = time.Minute
+	}
+	if opts.QuietTTL <= 0 {
+		opts.QuietTTL = 5 * time.Minute
 	}
 	if opts.Max <= 0 {
 		opts.Max = 256
@@ -67,7 +75,12 @@ func New(opts Options) *Service {
 	return &Service{
 		app: opts.App, platforms: opts.Platforms, store: opts.Store, log: opts.Log, concurrency: opts.Concurrency,
 		statuses: cache.New[string, platform.LiveStream](cache.Options{TTL: opts.TTL, Max: opts.Max, Spawn: opts.Spawn, LoadTimeout: opts.LookupTimeout}),
+		quiet:    cache.New[string, struct{}](cache.Options{TTL: opts.QuietTTL, Max: 4096}),
 	}
+}
+
+func statusKey(platformID, channelID string) string {
+	return platformID + ":" + strings.ToLower(strings.TrimPrefix(channelID, "@"))
 }
 
 // Lookup answers from the cache or asks the platform, once for all concurrent callers of a channel. A failed
@@ -79,9 +92,15 @@ func (s *Service) Lookup(ctx context.Context, platformID, channelID string) plat
 	if !ok {
 		return platform.LiveStream{}
 	}
-	key := platformID + ":" + strings.ToLower(strings.TrimPrefix(channelID, "@"))
+	key := statusKey(platformID, channelID)
 	stream, err := s.statuses.Do(ctx, key, func(ctx context.Context) (platform.LiveStream, error) {
-		return s.refresh(ctx, p, channelID)
+		stream, err := s.refresh(ctx, p, channelID)
+		if err == nil && !stream.Live {
+			s.quiet.Put(key, struct{}{})
+		} else {
+			s.quiet.Delete(key)
+		}
+		return stream, err
 	})
 	if err != nil {
 		return platform.LiveStream{}
@@ -134,8 +153,8 @@ type Stream struct {
 }
 
 // Subscribed looks up the channels, a few at a time, and returns those broadcasting now, most watched first.
-// Every lookup goes through the shared cache, so a page can ask again every couple of minutes without
-// hitting the platforms each time. It returns ctx.Err() when the context ends first.
+// Every lookup goes through the shared cache, and a channel found not live is left alone for QuietTTL, so a page can ask
+// again every couple of minutes without hitting the platforms each time. It returns ctx.Err() when the context ends first.
 func (s *Service) Subscribed(ctx context.Context, channels []*core.Record) ([]Stream, error) {
 	var (
 		mu      sync.Mutex
@@ -147,6 +166,9 @@ func (s *Service) Subscribed(ctx context.Context, channels []*core.Record) ([]St
 		platformID, id := channel.GetString("platform"), channel.GetString("platform_id")
 		p, ok := s.platforms.Get(platformID)
 		if !ok || !p.ValidLiveChannel(id) {
+			continue
+		}
+		if _, quiet := s.quiet.Get(statusKey(platformID, id)); quiet {
 			continue
 		}
 		select {
@@ -194,4 +216,7 @@ func (s *Service) Reconcile(ctx context.Context, channels []*core.Record) {
 }
 
 // Purge drops the statuses that expired.
-func (s *Service) Purge() { s.statuses.Purge() }
+func (s *Service) Purge() {
+	s.statuses.Purge()
+	s.quiet.Purge()
+}
