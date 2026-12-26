@@ -62,6 +62,10 @@ Hiding subscriber-only videos also keeps them out of
 The desktop (Linux) and Android apps ask for your server's address (`http://` or `https://`) on first launch and then use the
 normal login. Choose **Change server** in the account menu to switch; each server keeps its own sign-in.
 
+On Android 17 and later, the Android app asks for the **Nearby devices** permission when it connects: Android needs it to
+reach a server on your local network. A server reached over the internet works without it. If you refused it, allow it in
+**Settings → Apps → Viyu → Permissions**.
+
 ## Administration
 
 Users with the `admin` role see an **Administration** section with two pages:

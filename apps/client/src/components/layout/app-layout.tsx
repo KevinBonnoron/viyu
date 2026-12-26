@@ -43,7 +43,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           id="main-content"
           tabIndex={-1}
           className={cn(
-            'app-main ml-0 flex min-h-dvh min-w-0 flex-col pl-[max(0.75rem,var(--safe-area-inset-left,env(safe-area-inset-left,0px)))] pr-[max(0.75rem,var(--safe-area-inset-right,env(safe-area-inset-right,0px)))] pb-24 outline-none desktop:ml-[4.5rem] desktop:px-4 desktop:pb-4',
+            'app-main ml-0 flex min-h-dvh min-w-0 flex-col pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] pb-24 outline-none desktop:ml-[4.5rem] desktop:px-4 desktop:pb-4',
             !collapsed && 'desktop:ml-60',
           )}
         >

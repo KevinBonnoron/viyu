@@ -188,7 +188,7 @@ Each GitHub release attaches:
 | `viyu-desktop-linux-<arch>.tar.gz` | Linux amd64, arm64                   | Executable, `.desktop` launcher and icons. Needs GTK4 and WebKitGTK 6.0 on the host (Ubuntu 24.04, Debian 13, Fedora 39 and later).                                        |
 | `viyu-desktop-windows-<arch>.exe`  | Windows 10/11 amd64, arm64           | Requires the WebView2 Runtime (see below). Unsigned: SmartScreen warns on first launch.                                                                                    |
 | `viyu-desktop-macos-universal.zip` | macOS 13+, Apple silicon and Intel   | `Viyu.app`. Unsigned: open it once, then allow it in **System Settings → Privacy & Security → Open Anyway** (on macOS 14 and earlier, right-click it and choose **Open**). |
-| `viyu-<version>-android-debug.apk` | Android 7+ (SDK 24)                  | Debug-signed; there is no release signing.                                                                                                                                 |
+| `viyu-<version>-android-debug.apk` | Android 8+ (SDK 26)                  | Debug-signed; there is no release signing.                                                                                                                                 |
 
 - **Windows prerequisite.** If it is missing, install the [Evergreen WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/consumer/)
   before launching Viyu. It is usually present on Windows 11 and many Windows 10 devices, but is not guaranteed to be

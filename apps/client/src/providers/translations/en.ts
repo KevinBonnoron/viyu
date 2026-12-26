@@ -270,6 +270,8 @@ export const en = {
   'server.change': 'Change server',
   'server.errors.invalid': 'Enter a valid server address.',
   'server.errors.unreachable': 'This server could not be reached or is not a Viyu server.',
+  'server.errors.localNetwork':
+    'This server could not be reached. If it is on your local network, allow Nearby devices for Viyu in the system settings, then retry.',
   'server.errors.storage': 'Viyu cannot store the server address. Enable local storage and retry.',
   'auth.login.title': 'Sign in to your account',
   'auth.login.remember': 'Remember this account on this device',

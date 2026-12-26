@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { LocalAuthStore } from 'pocketbase';
 import { clearPlaybackPositions, clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
@@ -9,6 +9,9 @@ export const isStandaloneClient = Capacitor.isNativePlatform() || import.meta.en
 const SERVER_KEY = 'viyu-server-url';
 const STORAGE_PREFIX = 'viyu-remote';
 let currentBase: string | undefined;
+
+// Android 17 blocks the local network, where a server may be, until the user grants Nearby devices.
+const LocalNetwork = registerPlugin<{ request(): Promise<{ granted: boolean }> }>('LocalNetwork');
 
 function sessionKey(key: string, origin: string): string {
   return `${STORAGE_PREFIX}:${origin}:${key}`;
@@ -31,6 +34,9 @@ export async function bootstrapSession(): Promise<void> {
   const origin = await storedServerUrl();
   if (!origin) {
     return;
+  }
+  if (Capacitor.getPlatform() === 'android') {
+    await LocalNetwork.request();
   }
   currentBase = origin;
   setApiBase(origin);
@@ -55,11 +61,12 @@ export function clearRemoteSession(): void {
 
 export async function connectToServer(value: string): Promise<string> {
   const origin = normalizeServerUrl(value);
+  const localNetwork = Capacitor.getPlatform() !== 'android' || (await LocalNetwork.request()).granted;
   let response: Response;
   try {
     response = await fetch(`${origin}/api/health`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
   } catch {
-    throw new ServerConfigError('unreachable');
+    throw new ServerConfigError(localNetwork ? 'unreachable' : 'localNetwork');
   }
   const health: unknown = await response.json().catch(() => null);
   if (!response.ok || !health || typeof health !== 'object' || !('status' in health) || health.status !== 'ok') {

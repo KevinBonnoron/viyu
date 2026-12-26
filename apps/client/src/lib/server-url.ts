@@ -1,5 +1,5 @@
 export class ServerConfigError extends Error {
-  public constructor(public readonly code: 'invalid' | 'unreachable' | 'storage') {
+  public constructor(public readonly code: 'invalid' | 'unreachable' | 'localNetwork' | 'storage') {
     super(code);
     this.name = 'ServerConfigError';
   }
