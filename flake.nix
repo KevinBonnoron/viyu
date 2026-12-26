@@ -48,6 +48,8 @@
       devShells.${system}.default = pkgs.mkShell {
         packages = with pkgs; [
           bun
+          # The Capacitor CLI (`cap sync`) runs on Node, not Bun, and requires Node 24.
+          nodejs_24
           biome
           go
           gopls

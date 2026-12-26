@@ -273,6 +273,8 @@ export const fr = {
   'server.change': 'Changer de serveur',
   'server.errors.invalid': 'Saisissez une adresse de serveur valide.',
   'server.errors.unreachable': 'Ce serveur est injoignable ou n’est pas un serveur Viyu.',
+  'server.errors.localNetwork':
+    'Ce serveur est injoignable. S’il est sur votre réseau local, autorisez Appareils à proximité pour Viyu dans les paramètres du système, puis réessayez.',
   'server.errors.storage': 'Viyu ne peut pas enregistrer l’adresse du serveur. Activez le stockage local et réessayez.',
   'auth.login.title': 'Connectez-vous à votre compte',
   'auth.login.remember': 'Mémoriser ce compte sur cet appareil',

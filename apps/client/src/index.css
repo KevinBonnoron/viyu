@@ -208,18 +208,12 @@
 }
 
 .app-main {
-  padding-top: calc(
-    0.75rem +
-    var(--safe-area-inset-top, env(safe-area-inset-top, 0px))
-  );
+  padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
 }
 
 @media (width >= 768px) and (hover: hover) and (pointer: fine) {
   .app-main {
-    padding-top: calc(
-      1.5rem +
-      var(--safe-area-inset-top, env(safe-area-inset-top, 0px))
-    );
+    padding-top: calc(1.5rem + env(safe-area-inset-top, 0px));
   }
 }
 
