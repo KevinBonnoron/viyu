@@ -35,7 +35,7 @@ COPY --from=ui /src/client/dist ./internal/ui/dist
 # -tags ocr compiles the Tesseract thumbnail OCR in (CGO); the runtime stage ships its libraries.
 RUN go build -tags ocr -trimpath -ldflags='-s -w' -o /viyu .
 
-FROM denoland/deno:bin-2.9.9@sha256:74bca2de49326b26819757c96ba4f88a1dc38e4e63e02793a34891a5f5e704b9 AS deno
+FROM denoland/deno:bin-2.9.10@sha256:dcadea25f8b10026c9242f00d966e51563ef3adaee5d25cc9d2ae416835980c6 AS deno
 
 FROM python:3.15-slim-bookworm@sha256:d774b04182cb28e408cc2857045ca7de23fcd4e813e901ea7c7038c0f43c8017
 ARG VERSION
