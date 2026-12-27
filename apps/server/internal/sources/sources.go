@@ -35,7 +35,9 @@ const maxLabelRunes = 120
 // when a connection is checked or replaced.
 type Source struct {
 	platform.Descriptor
-	Connected bool `json:"connected"`
+	// Comments says how the platform offers the conversation about its videos (platform.CommentsList or CommentsChat).
+	Comments  string `json:"comments"`
+	Connected bool   `json:"connected"`
 	// Enabled is the account's activation of the source, independent of whether it is connected.
 	Enabled      bool   `json:"enabled"`
 	ConnectionID string `json:"connectionId,omitempty"`
@@ -156,7 +158,7 @@ func (s *Service) SessionVersion(userID, platformID string) (string, error) {
 
 // describe presents one platform for an account: its activation and, when there is a record, its connection.
 func (s *Service) describe(p platform.Platform, record *core.Record, enabled bool) Source {
-	source := Source{Descriptor: p.Descriptor(), Enabled: enabled}
+	source := Source{Descriptor: p.Descriptor(), Comments: p.CommentsMode(), Enabled: enabled}
 	if record != nil {
 		source.Connected = true
 		source.ConnectionID = record.Id

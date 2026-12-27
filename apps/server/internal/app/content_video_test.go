@@ -152,6 +152,7 @@ func TestUnknownRecordsAreNotFound(t *testing.T) {
 	for _, path := range []string{"/api/video/doesnotexist1234", "/api/video/doesnotexist1234/url", "/api/video/doesnotexist1234/comments", "/api/channel/doesnotexist123", "/api/channel/doesnotexist123/live"} {
 		contentExpectError(t, request(t, handler, path, ""), http.StatusNotFound, "NOT_FOUND")
 	}
+	contentExpectError(t, send(t, handler, http.MethodPost, "/api/video/doesnotexist1234/prepare", "", ""), http.StatusNotFound, "NOT_FOUND")
 	// A platform id is not a record id: the route never guesses what it names.
 	for _, path := range []string{"/api/video/dQw4w9WgXcQ", "/api/channel/UCfixture", "/api/stream/dQw4w9WgXcQ"} {
 		if res := request(t, handler, path, ""); res.Code != http.StatusNotFound {
@@ -309,9 +310,9 @@ func resolveLink(t *testing.T, handler http.Handler, link string) resolvedLink {
 	return answer
 }
 
-func TestAPastedLinkOpensWithoutWaitingForThePlatform(t *testing.T) {
+func TestAPastedLinkOpensWhenThePlatformDoesNotDescribeTheVideo(t *testing.T) {
 	t.Parallel()
-	// The downloader fails every request: resolving a link must not need it, the player's own request reads the video.
+	// A video only a connected source may see: the player opens it through that source.
 	option, _ := contentDownloader(t, "echo offline >&2; exit 9")
 	app, handler := newApp(t, option)
 	video := resolveLink(t, handler, "https://youtu.be/dQw4w9WgXcQ").Video

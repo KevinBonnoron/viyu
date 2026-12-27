@@ -25,9 +25,8 @@ type resolved struct {
 // resolve answers POST /api/resolve: it turns a pasted external link into a stored video or channel,
 // addressed by record id (clients never see the platform-native id).
 //
-// A video asks the platform nothing, so the client can open the player at once: a video not stored yet
-// gets a stub record, which the player's GET /api/video/{id} completes (that route reads the platform for
-// any record that is not verified and fresh), and a verified, fresh record answers with its details. A
+// A stored video answers by itself. One not stored yet is read from the platform first, so the client never opens
+// a video without a title; when that fails its bare record is answered (see titled). A
 // channel answers its profile, which the client shows as the one result of the link: a known channel from
 // the store, otherwise from the platform's listing, which also fills the cache its page then reads.
 func (s *Server) resolve(e *core.RequestEvent) error {
@@ -57,9 +56,11 @@ func (s *Server) resolve(e *core.RequestEvent) error {
 	if record == nil {
 		return apierr.InvalidInput("Unsupported or invalid video or channel URL.")
 	}
-	video, cached := s.Store.CachedAnswer(record, false)
-	if !cached {
-		video = platform.Video{ID: target.ID, RecordID: record.Id, Platform: p.ID()}
+	video := s.Store.VideoOf(record)
+	if video.Title == "" {
+		ctx, done := s.requestContext(e)
+		defer done()
+		video = s.titled(ctx, record)
 	}
 	video.Comments = p.CommentsMode()
 	return s.respond(e, http.StatusOK, resolved{Video: &video})

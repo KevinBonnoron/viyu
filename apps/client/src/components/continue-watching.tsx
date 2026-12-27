@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VideoCardSkeleton } from '@/components/video-grid-skeleton';
@@ -6,6 +6,7 @@ import { VideoCard } from '@/features/video/components/video-card';
 import { VideoCardMenu } from '@/features/video/components/video-card-menu';
 import type { Resumable } from '@/hooks/useContinueWatching';
 import { useGridColumns } from '@/hooks/useGridColumns';
+import { hintVideo } from '@/lib/prepare-video';
 import { playbackProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 
@@ -13,6 +14,8 @@ import { useI18n } from '@/providers/i18n-provider';
 const SHELF =
   'grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-5 gap-y-8 pointer-coarse:-mx-1 pointer-coarse:flex pointer-coarse:snap-x pointer-coarse:scroll-px-1 pointer-coarse:overflow-x-auto pointer-coarse:px-1 pointer-coarse:[scrollbar-width:none] pointer-coarse:[&::-webkit-scrollbar]:hidden';
 const SHELF_ITEM = 'min-w-0 pointer-coarse:w-64 pointer-coarse:shrink-0 pointer-coarse:snap-start pointer-coarse:sm:w-72';
+/** How many videos at the head of the shelf are prepared before one is opened: a phone has no pointer resting on them. */
+const PREPARED = 4;
 
 export function ContinueWatchingSkeleton() {
   const { ref, columns = 8 } = useGridColumns();
@@ -48,6 +51,11 @@ export function ContinueWatching({
   const listId = useId();
   const [expanded, setExpanded] = useState(false);
   const { ref, columns = items.length } = useGridColumns();
+  useEffect(() => {
+    for (const { video } of items.slice(0, PREPARED)) {
+      hintVideo(video.id);
+    }
+  }, [items]);
   if (items.length === 0 && !isError) {
     return isPending ? <ContinueWatchingSkeleton /> : null;
   }

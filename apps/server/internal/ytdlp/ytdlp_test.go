@@ -219,6 +219,10 @@ func TestUnavailableIsJudgedFromTheTextWhateverTheKind(t *testing.T) {
 		"ERROR: [youtube] abc: Private video. Sign in if you've been granted access to this video": true,
 		"ERROR: [youtube:tab] This channel does not exist.":                                        true,
 		"ERROR: [youtube] abc: Join this channel to get access to members-only content":            true,
+		"ERROR: [youtube] abc: The uploader has not made this video available in your country":     true,
+		"ERROR: [youtube] abc: Sign in to confirm your age. This video may be inappropriate":       true,
+		"ERROR: [youtube] abc: This video requires payment to watch":                               true,
+		"ERROR: [youtube] abc: This live event will begin in 3 hours.":                             false,
 		"ERROR: Sign in to confirm you are not a bot":                                              false,
 		"ERROR: Unable to download webpage: <urlopen error timed out>":                             false,
 		"ERROR: boom": false,
@@ -230,6 +234,19 @@ func TestUnavailableIsJudgedFromTheTextWhateverTheKind(t *testing.T) {
 	}
 	if errors.Is(&Error{Kind: KindRateLimited, Stderr: "HTTP Error 429 video unavailable"}, ErrUnavailable) {
 		t.Error("a rate limit says nothing of the video")
+	}
+}
+
+func TestOnlyAStartThatIsFarOffIsScheduled(t *testing.T) {
+	for stderr, want := range map[string]bool{
+		"ERROR: [youtube] abc: This live event will begin in 3 hours.":       true,
+		"ERROR: [youtube] abc: Premieres in 2 days":                          true,
+		"ERROR: [youtube] abc: This live event will begin in a few moments.": false,
+		"ERROR: boom": false,
+	} {
+		if got := errors.Is(fmt.Errorf("lookup: %w", &Error{Stderr: stderr}), ErrScheduled); got != want {
+			t.Errorf("%q: scheduled=%v, want %v", stderr, got, want)
+		}
 	}
 }
 

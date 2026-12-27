@@ -18,12 +18,18 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
   /** The history row as it was when the position was decided: the baseline the playback checkpoints add their watch time to. */
   const initialRow = useRef<WatchHistoryRecord | undefined>(undefined);
   const initialized = useRef(false);
+  /** The position was decided for a stream: the record may still be about to say that it ended. */
+  const decidedLive = useRef(false);
+  const opened = useRef(false);
   const [resumePosition, setResumePosition] = useState(0);
   const [ready, setReady] = useState(false);
   const live = !!video?.live;
 
   useEffect(() => {
-    if (!user || !video || (!isReady && !isError) || initialized.current) {
+    if (!user || !video || (!isReady && !isError)) {
+      return;
+    }
+    if (initialized.current && (!decidedLive.current || video.live || opened.current)) {
       return;
     }
     initialRow.current = row;
@@ -52,11 +58,13 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
     resumeAt.current = position;
     setResumePosition(position);
     initialized.current = true;
+    decidedLive.current = !!video.live;
     setReady(true);
   }, [user, videoId, video, row, isReady, isError, startAt]);
 
   /** Asks for playback to continue from `seconds` (a retried stream, a seek before the media is ready). */
   const moveTo = useCallback((seconds: number) => {
+    decidedLive.current = false;
     resumeAt.current = seconds;
     setResumePosition(seconds);
   }, []);
@@ -65,11 +73,13 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
   useEffect(() => {
     if (live && initialized.current) {
       moveTo(0);
+      decidedLive.current = true;
     }
   }, [live, moveTo]);
 
   /** Seeks a media whose metadata just loaded to the pending position, once. */
   const applyTo = useCallback((media: HTMLVideoElement) => {
+    opened.current = true;
     if (resumeAt.current > 0 && Number.isFinite(media.duration)) {
       media.currentTime = Math.min(resumeAt.current, Math.max(0, media.duration - 0.1));
       resumeAt.current = 0;

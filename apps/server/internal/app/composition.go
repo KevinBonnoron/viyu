@@ -11,10 +11,10 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/accounts"
-	"github.com/KevinBonnoron/viyu/apps/server/internal/cache"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/chat"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/comments"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/details"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/feed"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/httpapi"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/jobs"
@@ -44,9 +44,6 @@ type JobOptions struct {
 	// VIYU_BACKGROUND_CONCURRENCY (jobs.NewBackgroundLimiter).
 	Limiter *jobs.Limiter
 }
-
-// detailsLife is how long the details of a video read through a connected session answer its next openings.
-const detailsLife = 30 * time.Minute
 
 // janitorEvery is how often the in-memory caches drop what expired.
 const janitorEvery = time.Minute
@@ -136,8 +133,8 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	}
 	analysis := jobs.NewAnalysis(app, platforms, store, accountSources, seriesStore, parser, reader, catalogs, group.Go, opts.Jobs.Analysis)
 
-	mediaProxy := media.New(media.Options{Platforms: platforms, Cookies: accountSources, HTTP: opts.MediaHTTP, Spawn: group.Go})
-	details := cache.New[media.Key, platform.Video](cache.Options{TTL: detailsLife, Max: 256})
+	videoDetails := details.New(details.Options{Platforms: platforms, Store: store, Cookies: accountSources, Spawn: group.Go, RetryDelays: opts.OpenRetryDelays})
+	mediaProxy := media.New(media.Options{Platforms: platforms, Cookies: accountSources, Lookup: videoDetails.Manifest, HTTP: opts.MediaHTTP, Spawn: group.Go})
 	chatOptions := opts.Chat
 	chatOptions.Spawn = group.Go
 	commentsService := comments.New(comments.Options{Platforms: platforms, Cookies: accountSources, Spawn: group.Go})
@@ -149,11 +146,12 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	httpapi.New(httpapi.Deps{
 		App:           app,
 		Group:         group,
+		Downloader:    runner,
 		Platforms:     platforms,
 		Store:         store,
 		Sources:       accountSources,
 		Media:         mediaProxy,
-		Details:       details,
+		Details:       videoDetails,
 		Chat:          chat.New(chatOptions),
 		Comments:      commentsService,
 		Live:          liveService,
@@ -179,7 +177,7 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	}
 	group.Go(catalogs.Run)
 	group.Go(func(ctx context.Context) {
-		janitor(ctx, janitorEvery, mediaProxy.Purge, details.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
+		janitor(ctx, janitorEvery, mediaProxy.Purge, videoDetails.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
 	})
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, analysisEvery, analysis.WakeAll)

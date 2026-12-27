@@ -20,6 +20,8 @@ exhaust a small host if each started its own process.
 - Each process is its own process group and is killed as a group when the request is cancelled or the server shuts down, so
   yt-dlp's FFmpeg and downloader children never outlive it. Standard error is read through a bounded buffer.
 - A YouTube HTTP 429 pauses background metadata dispatch across channels and resumes gradually.
+- Opening a video is one lookup that gives both its metadata (stored in `videos`, which clients read) and its manifest. The
+  server makes the attempts; clients never retry a platform.
 - A yt-dlp plugin embedded in the binary and written to the data directory (`ytdlp-plugins`) keeps the YouTube extractor from
   building the address of every translated caption, which took seconds on dubbed videos.
 - Cookies for connected sources are passed as a short-lived file ([ADR 0004](0004-connected-source-cookies-server-side-encrypted.md)).

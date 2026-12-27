@@ -42,7 +42,9 @@ const (
 	CodeRequestFailed     = "SOURCE_REQUEST_FAILED"
 	CodeInvalidSourceArg  = "INVALID_SOURCE_INPUT"
 	CodeSubscriberOnly    = "SOURCE_SUBSCRIBER_ONLY"
+	CodeVideoUnavailable  = "SOURCE_VIDEO_UNAVAILABLE"
 	CodeChannelOffline    = "SOURCE_CHANNEL_OFFLINE"
+	CodeVideoScheduled    = "SOURCE_VIDEO_SCHEDULED"
 	CodeSessionInvalid    = "SOURCE_SESSION_INVALID"
 	CodeNotConnected      = "SOURCE_NOT_CONNECTED"
 	CodeNotConnectable    = "SOURCE_NOT_CONNECTABLE"
@@ -82,6 +84,16 @@ func InvalidInput(message string) *Error {
 // SubscriberOnly is a video reserved for subscribers.
 func SubscriberOnly() *Error {
 	return New(http.StatusForbidden, CodeSubscriberOnly, "This video is reserved for the channel's subscribers.")
+}
+
+// VideoUnavailable is a video that was removed, made private or never existed.
+func VideoUnavailable() *Error {
+	return New(http.StatusNotFound, CodeVideoUnavailable, "This video is no longer available.")
+}
+
+// VideoScheduled is a stream or a premiere that starts later.
+func VideoScheduled() *Error {
+	return New(http.StatusConflict, CodeVideoScheduled, "This video has not started yet.")
 }
 
 // ChannelOffline is a live lookup of a channel that is not broadcasting.

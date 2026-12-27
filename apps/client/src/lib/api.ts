@@ -103,6 +103,9 @@ export const api = {
   videos: {
     get: (videoId: string, { source, chapters, signal }: Aborts & { source?: string; chapters?: boolean } = {}) =>
       request<VideoResult>(path`/video/${videoId}`, { query: { source, chapters }, signal }),
+    /** Makes the server ready to play the video; what it learns arrives in the `videos` record. */
+    prepare: (videoId: string, { source, hint, signal }: Aborts & { source?: string; hint?: boolean } = {}) =>
+      request<void>(path`/video/${videoId}/prepare`, { method: 'POST', query: { source, hint }, signal }),
     comments: (videoId: string, { source, signal }: Aborts & { source?: string } = {}) =>
       request<VideoCommentsPage>(path`/video/${videoId}/comments`, { query: { source }, signal }),
     url: (videoId: string, { signal }: Aborts = {}) => request<VideoUrl>(path`/video/${videoId}/url`, { signal }),

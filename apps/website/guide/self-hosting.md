@@ -36,6 +36,9 @@ All extraction goes through yt-dlp, and the server limits how many yt-dlp proces
 `VIYU_YTDLP_CONCURRENCY`). Raise it on a strong host, lower it on a small one. Searches and page views queue instead of
 overloading the machine. From 3 processes up, one is always kept for opening a video.
 
+While at least two processes are free, the server also prepares videos that are likely to be opened next: the first four of
+**Continue watching**, the one your mouse rests on, and the next episode.
+
 YouTube changes often. If videos fail to play while their metadata still loads, update yt-dlp: the published image is
 rebuilt every week with the latest release, so pulling the image is usually enough.
 

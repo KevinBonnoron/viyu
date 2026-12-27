@@ -3,7 +3,7 @@ import { type RefObject, useEffect, useRef, useState } from 'react';
 import { type AudioOption, audioTrackIndex, audioTrackOptions, originalAudioTrackIndex } from '@/features/video/utils/audio-tracks';
 import { LockedLevelFailures, playbackLevel, resolution } from '@/features/video/utils/hls-levels';
 import { expiredResource, HlsRecovery, type StreamFailure } from '@/features/video/utils/hls-recovery';
-import { type ApiError, apiErrorFrom } from '@/lib/api-error';
+import { type ApiError, apiErrorFrom, isTemporary } from '@/lib/api-error';
 import { apiUrl, pb } from '@/lib/pocketbase';
 
 // The body a failed request answered with. hls.js does not hand it over (a failed response carries only the status), so it
@@ -34,6 +34,11 @@ function streamFailure(data: ErrorData): ApiError | undefined {
   return apiErrorFrom(status, body);
 }
 
+/** The manifest is only answered once the server found it, and it makes several attempts. */
+const MANIFEST_LOAD_POLICY = {
+  default: { maxTimeToFirstByteMs: Number.POSITIVE_INFINITY, maxLoadTimeMs: 120_000, timeoutRetry: null, errorRetry: null },
+};
+
 function isStreamRequest(url: string): boolean {
   return url.startsWith(apiUrl('/api/stream/'));
 }
@@ -52,7 +57,11 @@ function measuredBandwidth(): number | undefined {
   }
 }
 
-function failureKind(type: string): StreamFailure['kind'] {
+function failureKind({ type, details }: ErrorData): StreamFailure['kind'] {
+  // hls.js files a manifest it cannot read under network errors, but loading it again gives the same one.
+  if (details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR) {
+    return 'other';
+  }
   return type === Hls.ErrorTypes.MEDIA_ERROR ? 'media' : type === Hls.ErrorTypes.NETWORK_ERROR ? 'network' : 'other';
 }
 
@@ -74,7 +83,8 @@ export function useHlsPlayback({
   audioLanguage: string;
   originalLanguage: string;
   resumeAt: RefObject<number>;
-  onFatal: (failure?: ApiError) => void;
+  /** The video cannot be played, or not by this browser; what may still be recovered is only loading. */
+  onFatal: (failure: ApiError | undefined) => void;
   onReload: () => void;
 }) {
   const engine = useRef<Hls | null>(null);
@@ -135,7 +145,7 @@ export function useHlsPlayback({
     // `Authorization` header, and the stream routes accept nothing else. A browser without MSE cannot play the stream.
     if (!Hls.isSupported()) {
       setLoading(false);
-      fatal.current();
+      fatal.current(undefined);
       return;
     }
     const authorize = (requestUrl: string, headers: Headers) => {
@@ -147,6 +157,7 @@ export function useHlsPlayback({
     const bandwidth = measuredBandwidth();
     const hls = new Hls({
       autoStartLoad: false,
+      manifestLoadPolicy: MANIFEST_LOAD_POLICY,
       // Without a measure hls.js plays nothing before it loaded a test segment, then the playlists of a second level.
       ...(bandwidth ? { abrEwmaDefaultEstimate: bandwidth, testBandwidth: false } : {}),
       capLevelToPlayerSize: false,
@@ -188,7 +199,7 @@ export function useHlsPlayback({
       const level = playbackLevel(hls.levels, selectedQuality.current);
       if (level < 0) {
         setLoading(false);
-        fatal.current();
+        fatal.current(undefined);
         return;
       }
       hls.startLevel = selectedQuality.current === 'auto' ? -1 : level;
@@ -238,20 +249,8 @@ export function useHlsPlayback({
         }
       }, delay);
     };
-    hls.on(Hls.Events.ERROR, (_, data) => {
-      if (!active || reloading || failed) {
-        return;
-      }
-      const failure = streamFailure(data);
-      const expired = expiredResource({
-        status: data.response?.code,
-        url: data.frag?.url ?? data.context?.url ?? data.url,
-        code: failure?.code,
-      });
-      // hls.js keeps a locked level after its fragments ran out of retries and tries it again, reporting each round as non-fatal:
-      // counted, those rounds become a failure for the bounded recovery steps. The locked level itself is never replaced.
-      const lockedLevelFailing = !expired && !data.fatal && data.levelRetry === true && !hls.autoLevelEnabled && lockedFailures.failed(hls.manualLevel);
-      const { step, delay } = failures.next({ kind: failureKind(data.type), fatal: data.fatal || lockedLevelFailing, expired }, video.currentTime);
+    const recover = (problem: StreamFailure, failure?: ApiError) => {
+      const { step, delay } = failures.next(problem, video.currentTime);
       switch (step) {
         case 'ignore':
           return;
@@ -284,6 +283,29 @@ export function useHlsPlayback({
           video.pause();
           fatal.current(failure);
       }
+    };
+    // hls.js only logs an error of the element itself, which plays nothing more until the media is attached again.
+    const elementFailed = () => {
+      if (!reloading && !failed && video.getAttribute('src')) {
+        recover({ kind: 'media', fatal: true, expired: false });
+      }
+    };
+    video.addEventListener('error', elementFailed);
+    hls.on(Hls.Events.ERROR, (_, data) => {
+      if (!active || reloading || failed) {
+        return;
+      }
+      const failure = streamFailure(data);
+      const expired = expiredResource({
+        status: data.response?.code,
+        url: data.frag?.url ?? data.context?.url ?? data.url,
+        code: failure?.code,
+      });
+      // hls.js keeps a locked level after its fragments ran out of retries and tries it again, reporting each round as non-fatal:
+      // counted, those rounds become a failure for the bounded recovery steps. The locked level itself is never replaced.
+      const lockedLevelFailing = !expired && !data.fatal && data.levelRetry === true && !hls.autoLevelEnabled && lockedFailures.failed(hls.manualLevel);
+      const refused = data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR && failure ? (isTemporary(failure) ? 'for-now' : 'for-good') : undefined;
+      recover({ kind: failureKind(data), fatal: data.fatal || lockedLevelFailing, expired, answered: failure !== undefined, refused }, failure);
     });
     hls.attachMedia(video);
     hls.loadSource(url);
@@ -292,6 +314,7 @@ export function useHlsPlayback({
       window.clearTimeout(timer);
       video.removeEventListener('timeupdate', progress);
       video.removeEventListener('seeking', seeking);
+      video.removeEventListener('error', elementFailed);
       if (engine.current === hls) {
         engine.current = null;
       }

@@ -2,6 +2,7 @@ package app
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/chat"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform/peertube"
@@ -32,6 +33,8 @@ type Options struct {
 	MediaHTTP *http.Client
 	// OCR reads episode numbers from thumbnails; nil uses the engine compiled in (none without the `ocr` build tag).
 	OCR series.EpisodeReader
+	// OpenRetryDelays are the pauses between the attempts at reading a video somebody opened.
+	OpenRetryDelays []time.Duration
 	// Jobs tunes the background workers (intervals, batch sizes); the zero value is production behaviour.
 	Jobs JobOptions
 }

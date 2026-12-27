@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { CircleAlert, FileText, ListVideo, MessageSquare, RotateCcw, SkipForward, Sparkles } from 'lucide-react';
+import { CircleAlert, FileText, ListVideo, MessageSquare, SkipForward, Sparkles } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageTitle, PageTitleSkeleton } from '@/components/page-title';
 import { SeriesEpisodeList, SeriesSyncStatus } from '@/components/series';
@@ -34,23 +34,22 @@ import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
 import { useSeriesDetails } from '@/hooks/useSeriesRecords';
-import { useStoredVideo } from '@/hooks/useStoredVideo';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
 import { useHideSubscriberOnly, useHideWatched, useUserSettings } from '@/hooks/useUserSettings';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
 import { type ApiError, requestError } from '@/lib/api-error';
 import { ChannelLink, useOpenVideo } from '@/lib/links';
+import { hintVideo } from '@/lib/prepare-video';
 import { setReaction } from '@/lib/reactions';
 import { endScreenKind, endScreenSuggestions, videoKey } from '@/lib/recommendations';
-import { seededVideoMeta, type VideoRef } from '@/lib/records';
 import { COMMENTS_SECTION, commentsMode, isLiveChat } from '@/lib/side-panel';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/providers/auth-provider';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
 import { usePlaybackPrivacy } from '@/providers/playback-privacy-provider';
 import { useSources } from '@/providers/sources-provider';
-import type { SponsorSegment, VideoResult } from '@/types';
+import type { SponsorSegment, VideoChapter, VideoRecord, VideoResult } from '@/types';
 
 // Without a poster, Android WebView paints its own grey play icon over the frame until the first frame is decoded. Once it is,
 // the poster goes: a paused video (autoplay off or blocked) would otherwise keep showing it instead of that frame.
@@ -111,15 +110,20 @@ export function PlayerSkeleton() {
   );
 }
 
-/** Plays the video of a `videos` record; another video, series or playlist context remounts the player. */
+/**
+ * Plays the video of a `videos` record; another video, series or playlist context remounts the player. `settled` tells that
+ * the server checked the record: until then, whether a video last seen as a stream still is one is unknown.
+ */
 export function PlayerScreen({
-  video,
+  record,
+  settled,
   source,
   series,
   playlist,
   startAt,
 }: {
-  video: VideoRef;
+  record: VideoRecord;
+  settled: boolean;
   source?: string;
   series?: string;
   playlist?: string;
@@ -127,9 +131,9 @@ export function PlayerScreen({
 }) {
   return (
     <VideoPlayer
-      key={`${source ?? 'public'}:${video.id}:${series ?? ''}:${playlist ?? ''}`}
-      videoId={video.id}
-      nativeId={video.nativeId}
+      key={`${source ?? 'public'}:${record.id}:${series ?? ''}:${playlist ?? ''}`}
+      record={record}
+      settled={settled}
       source={source}
       seriesId={series}
       playlistId={playlist}
@@ -139,21 +143,24 @@ export function PlayerScreen({
 }
 
 function VideoPlayer({
-  videoId,
-  nativeId,
+  record,
+  settled,
   source,
   seriesId,
   playlistId,
   startAt,
 }: {
-  videoId: string;
-  nativeId: string;
+  record: VideoRecord;
+  settled: boolean;
   source?: string;
   seriesId?: string;
   playlistId?: string;
   startAt?: number;
 }) {
   const { t } = useI18n();
+  // `nativeId` is the platform's own id of the video: it only serves the third parties the browser talks to directly
+  // (SponsorBlock, Return YouTube Dislike) and the Twitch login of a stream's chat.
+  const { id: videoId, platform_id: nativeId } = record;
   const { user } = useAuth();
   const openVideo = useOpenVideo();
   const { privatePlayback } = usePlaybackPrivacy();
@@ -163,7 +170,7 @@ function VideoPlayer({
   const listError = seriesId ? seriesDetails.error : playlistPlayback.error;
   const retryList = seriesId ? seriesDetails.retry : playlistPlayback.retry;
   const listContext = useMemo(() => (seriesId ? { series: seriesId } : playlistId ? { playlist: playlistId } : null), [seriesId, playlistId]);
-  const { sources } = useSources();
+  const { sources, loading: sourcesLoading } = useSources();
   const sourceInfo = sources.find((item) => item.platform === source);
   const canMarkWatched = !!(source && sourceInfo?.enabled && sourceInfo.capabilities.includes('history-write'));
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -182,23 +189,33 @@ function VideoPlayer({
   const [audioLanguage, setAudioLanguage] = useState('original');
   const quality = qualityOverride ?? (settings?.playback_quality || 'auto');
   const autoSkipSponsors = settings?.auto_skip_sponsors ?? false;
-  const [videoMeta, setVideoMeta] = useState<VideoResult | null>(null);
-  const [metaError, setMetaError] = useState<TranslationKey | null>(null);
-  const [metaRetry, setMetaRetry] = useState(0);
+  const [sessionChapters, setSessionChapters] = useState<VideoChapter[]>();
   const [streamUrl, setStreamUrl] = useState<string>();
   const [streamVersion, setStreamVersion] = useState(0);
-  const [streamError, setStreamError] = useState<TranslationKey | null>(null);
+  const [streamFailure, setStreamFailure] = useState<TranslationKey>();
 
-  // The details can take seconds to come from the platform; what is stored since the video was listed shows meanwhile.
-  const stored = useStoredVideo(videoId);
-  const known = videoMeta ?? (stored && stored.duration > 0 && !stored.metadata?.live ? stored : null);
+  const channelProfile = useChannelProfile(record.channel || null);
+  const channelAvatar = channelProfile?.thumbnail ?? '';
+  const channelSubscriberCount = channelProfile?.totals?.subscribers || null;
+  const conversation = sources.find((item) => item.platform === record.platform)?.comments;
+  const shown = useMemo<VideoResult>(
+    () => ({
+      ...videoRecordToResult({ ...record, expand: { channel: channelProfile } }),
+      live: record.metadata?.live ?? false,
+      chapters: sessionChapters ?? record.chapters ?? [],
+      comments: conversation,
+      source,
+    }),
+    [record, channelProfile, sessionChapters, conversation, source],
+  );
+  const known = shown.live && !settled ? null : shown;
   const resume = useResumePosition({ videoId, startAt, video: known });
   const { moveTo: moveResumeTo, applyTo: applyResume } = resume;
   const checkpoint = usePlaybackCheckpoint({
     videoRef,
     videoId,
     seriesId,
-    live: videoMeta ? !!videoMeta.live : undefined,
+    live: known?.live,
     resumeAt: resume.resumeAt,
     resumeReady: resume.ready,
     initialRow: resume.initialRow,
@@ -208,7 +225,7 @@ function VideoPlayer({
   const autoplay = useAutoplay({ videoRef, videoId, source, defaultAutoplay: settings?.autoplay ?? true, streamVersion });
   const playerFullscreen = usePlayerFullscreen(frameRef, videoRef);
   const { fullscreen, immersive } = playerFullscreen;
-  const playerMaxHeight = usePlayerLayout(frameRef, informationRef, fullscreen, [videoMeta, stored, source, canMarkWatched, privatePlayback]);
+  const playerMaxHeight = usePlayerLayout(frameRef, informationRef, fullscreen, [shown, source, canMarkWatched, privatePlayback]);
   useKeepAwake(videoRef, streamVersion);
   const { noticeVisible, skip: skipSponsor } = useSponsorSkip({
     videoRef,
@@ -217,26 +234,16 @@ function VideoPlayer({
     clearActive: setActiveSponsorSegment,
   });
 
-  const sponsorSegments = useSponsorSegments(videoMeta?.platform === 'youtube' ? nativeId : undefined);
-  const channelProfile = useChannelProfile(videoMeta?.channelId || stored?.channel || null);
-  const channelAvatar = channelProfile?.thumbnail ?? '';
-  const channelSubscriberCount = channelProfile?.totals?.subscribers || null;
-  const preview = useMemo(() => {
-    const result = stored && channelProfile ? videoRecordToResult({ ...stored, expand: { channel: channelProfile } }) : null;
-    return result?.title ? { ...result, source } : null;
-  }, [stored, channelProfile, source]);
-  const shown = videoMeta ?? preview;
+  const sponsorSegments = useSponsorSegments(shown.platform === 'youtube' ? nativeId : undefined);
   // The audience of a stream moves: it is asked again every minute (the server caches a channel's status that long).
-  const liveNow = useChannelLive(videoMeta?.live ? videoMeta.channelId : '', 60_000);
+  const liveNow = useChannelLive(shown.live ? shown.channelId : '', 60_000);
   const [reactionPending, setReactionPending] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [reactionError, setReactionError] = useState(false);
-  const subscription = useChannelSubscription(
-    shown ? { id: shown.channelId, platform: shown.platform, name: shown.channelName, thumbnail: shown.channelThumbnail || channelAvatar } : null,
-  );
-  const listIndex = list && videoMeta ? list.items.findIndex((item) => item.video.id === videoId) : -1;
+  const subscription = useChannelSubscription({ id: shown.channelId, platform: shown.platform, name: shown.channelName, thumbnail: channelAvatar });
+  const listIndex = list ? list.items.findIndex((item) => item.video.id === videoId) : -1;
   const nextEpisode = listIndex >= 0 ? list?.items[listIndex + 1] : undefined;
-  const contextError = listError ?? (list && videoMeta && listIndex < 0 ? 'series.invalidContext' : null);
+  const contextError = listError ?? (list && listIndex < 0 ? 'series.invalidContext' : null);
   const listContinuation = useRef<{ video: VideoResult; context: NonNullable<typeof listContext> } | null>(null);
 
   useEffect(() => {
@@ -245,10 +252,10 @@ function VideoPlayer({
 
   // What shows over the video once it ended: the next episode, or a replay with recommendations (never for a stream).
   const hasNext = !!(listContext && nextEpisode && !contextError);
-  const endKind = endScreenKind({ live: !!videoMeta?.live, hasNextEpisode: hasNext });
+  const endKind = endScreenKind({ live: !!shown.live, hasNextEpisode: hasNext });
   const autoplayOn = settings?.autoplay ?? true;
   const listKeys = list ? new Set(list.items.map((item) => videoKey(item.video))) : undefined;
-  const recommendations = useRecommendations(videoId, !!videoMeta);
+  const recommendations = useRecommendations(videoId, true);
   const recommendationIds = useMemo(() => recommendations.videos.map((video) => video.id), [recommendations.videos]);
   const recommendationStatuses = useVideoStatuses(recommendationIds);
   const hideWatched = useHideWatched();
@@ -276,6 +283,13 @@ function VideoPlayer({
           hideSubscriberOnly,
         })
       : [];
+
+  const upcomingVideoId = ended && hasNext ? nextEpisode?.video.id : undefined;
+  useEffect(() => {
+    if (upcomingVideoId) {
+      hintVideo(upcomingVideoId, source);
+    }
+  }, [upcomingVideoId, source]);
 
   // The player of another video starts from a clean end: no overlay, no pending advance.
   useEffect(() => {
@@ -316,40 +330,34 @@ function VideoPlayer({
     };
   }, []);
 
+  // What only a connected session sees is never stored where other accounts read: the chapters come from the API.
   useAbortableEffect(
     async (signal) => {
-      setMetaError(null);
-      // A redirect that already fetched these details (a pasted link) hands them over instead of asking again.
-      const seeded = source ? undefined : seededVideoMeta(videoId);
-      if (seeded && metaRetry === 0) {
-        setVideoMeta(seeded);
+      if (!source) {
         return;
       }
-      setVideoMeta(null);
       try {
-        const data = await api.videos.get(videoId, { source, signal, chapters: true });
-        if (!signal.aborted) {
-          setVideoMeta(data);
+        const { chapters } = await api.videos.get(videoId, { source, signal, chapters: true });
+        if (!signal.aborted && chapters?.length) {
+          setSessionChapters(chapters);
         }
-      } catch (failure) {
-        if (!signal.aborted) {
-          setMetaError(requestError(failure));
-        }
+      } catch {
+        // The chapters of the public record, if any, stay.
       }
     },
-    [videoId, source, metaRetry],
+    [videoId, source],
   );
 
   // A new stream: the element and the hls.js engine are made again for the new version.
   const startStream = useCallback(() => {
-    setStreamError(null);
     deactivate();
+    setStreamFailure(undefined);
     setStreamUrl(api.videos.stream(videoId, { source }));
     setStreamVersion((value) => value + 1);
   }, [videoId, source, deactivate]);
 
-  // The stream starts once everything that decides how it starts is known: the video, the settings and the resume position.
-  const streamReady = !!videoMeta && (preferencesLoaded || preferencesFailed) && resume.ready;
+  // The stream starts once everything that decides how it starts is known: the settings and the resume position.
+  const streamReady = (preferencesLoaded || preferencesFailed) && resume.ready;
   useEffect(() => {
     if (streamReady) {
       startStream();
@@ -377,15 +385,15 @@ function VideoPlayer({
 
   // A live stream has no position to return to: it restarts at its live edge.
   const restartStream = () => {
-    moveResumeTo(streamRestartPosition(!!videoMeta?.live, resume.resumeAt.current, videoRef.current?.currentTime ?? 0));
+    moveResumeTo(streamRestartPosition(!!shown.live, resume.resumeAt.current, videoRef.current?.currentTime ?? 0));
     startStream();
   };
 
-  const mediaError = (failure?: ApiError) => {
+  const failStream = (failure: ApiError | undefined) => {
     deactivate();
-    // A refusal the server explains (rate limit, subscribers only, disabled source…) is shown as such.
+    // A refusal the server explains (subscribers only, disabled source…) is shown as such.
     const explained = failure ? requestError(failure) : null;
-    setStreamError(explained && explained !== 'errors.requestFailed' ? explained : 'player.streamFailed');
+    setStreamFailure(explained && explained !== 'errors.requestFailed' ? explained : 'player.streamFailed');
   };
 
   const {
@@ -399,16 +407,16 @@ function VideoPlayer({
     version: streamVersion,
     quality,
     audioLanguage,
-    originalLanguage: videoMeta?.originalLanguage ?? '',
+    originalLanguage: shown.originalLanguage,
     resumeAt: resume.resumeAt,
-    onFatal: mediaError,
+    onFatal: failStream,
     onReload: restartStream,
   });
   const displayedQuality =
     quality === 'auto' || qualities.length === 0 ? 'auto' : String(qualities.find((height) => height <= Number(quality)) ?? qualities.at(-1));
 
   const toggleReaction = async (kind: 'like' | 'dislike') => {
-    if (!user || !shown || !reactionReady || reactionPending) {
+    if (!user || !reactionReady || reactionPending) {
       return;
     }
     setReactionPending(true);
@@ -451,8 +459,7 @@ function VideoPlayer({
     updateSponsorSegment();
   }, [updateSponsorSegment, streamVersion]);
 
-  const playerError = streamError ?? metaError;
-  const showEndScreen = ended && !playerError && (endKind === 'suggestions' || (endKind === 'next' && !!nextEpisode));
+  const showEndScreen = ended && !streamFailure && (endKind === 'suggestions' || (endKind === 'next' && !!nextEpisode));
   const listPanel = listContext ? (
     <>
       {listError && !list && <SeriesSyncStatus sync={null} error={listError} onRetry={retryList} />}
@@ -476,11 +483,9 @@ function VideoPlayer({
                         {t('series.open')}
                       </Link>
                     ) : (
-                      videoMeta && (
-                        <ChannelLink channel={{ id: videoMeta.channelId, platform: videoMeta.platform }} tab="playlists">
-                          {t('playlists.open')}
-                        </ChannelLink>
-                      )
+                      <ChannelLink channel={{ id: shown.channelId, platform: shown.platform }} tab="playlists">
+                        {t('playlists.open')}
+                      </ChannelLink>
                     )}
                   </Button>
                 </div>
@@ -514,8 +519,8 @@ function VideoPlayer({
       children: () => listPanel,
     });
   }
-  if (videoMeta?.description) {
-    const { description, duration } = videoMeta;
+  if (shown.description) {
+    const { description, duration } = shown;
     sections.push({
       id: 'description',
       label: t('player.description.title'),
@@ -529,7 +534,7 @@ function VideoPlayer({
     });
   }
   // The conversation about the video is "Comments" on every platform; what it shows depends on what the video supports.
-  const comments = commentsMode(videoMeta);
+  const comments = commentsMode(shown);
   if (comments === 'list') {
     sections.push({
       id: COMMENTS_SECTION,
@@ -539,7 +544,7 @@ function VideoPlayer({
       children: () => <VideoComments videoId={videoId} source={source} />,
     });
   } else if (comments === 'chat') {
-    const live = !!videoMeta?.live;
+    const live = !!shown.live;
     sections.push({
       id: COMMENTS_SECTION,
       label: t('player.comments.title'),
@@ -551,31 +556,28 @@ function VideoPlayer({
       ),
     });
   }
-  if (videoMeta) {
-    sections.push({
-      id: 'recommendations',
-      label: t('player.recommendations.title'),
-      icon: <Sparkles aria-hidden="true" className="size-5" />,
-      shortcut: 'r',
-      children: () => (
-        <VideoRecommendations
-          videos={recommendations.videos}
-          loading={recommendations.loading}
-          error={recommendations.error}
-          onRetry={recommendations.retry}
-          statuses={recommendationStatuses.statuses}
-          statusesReady={recommendationStatuses.isReady && !recommendationStatuses.isError}
-          exclude={listKeys}
-        />
-      ),
-    });
-  }
-  const liveChat = isLiveChat(videoMeta);
+  sections.push({
+    id: 'recommendations',
+    label: t('player.recommendations.title'),
+    icon: <Sparkles aria-hidden="true" className="size-5" />,
+    shortcut: 'r',
+    children: () => (
+      <VideoRecommendations
+        videos={recommendations.videos}
+        loading={recommendations.loading}
+        error={recommendations.error}
+        onRetry={recommendations.retry}
+        statuses={recommendationStatuses.statuses}
+        statusesReady={recommendationStatuses.isReady && !recommendationStatuses.isError}
+        exclude={listKeys}
+      />
+    ),
+  });
+  const liveChat = isLiveChat(shown);
   const preferredSection = liveChat ? COMMENTS_SECTION : listContext ? 'series' : undefined;
   const panelContext = liveChat ? 'live' : listContext ? 'series' : 'video';
-  const showSide = videoMeta ? sections.length > 0 : !metaError;
   return (
-    <PlayerLayout panel={showSide && <SidePanel sections={sections} preferred={preferredSection} context={panelContext} loading={!videoMeta} />}>
+    <PlayerLayout panel={<SidePanel sections={sections} preferred={preferredSection} context={panelContext} loading={sourcesLoading} />}>
       <section
         ref={frameRef}
         style={{ maxHeight: fullscreen ? undefined : playerMaxHeight }}
@@ -589,7 +591,7 @@ function VideoPlayer({
         <video
           key={streamVersion}
           ref={attachVideo}
-          tabIndex={playerError || showEndScreen ? -1 : 0}
+          tabIndex={streamFailure || showEndScreen ? -1 : 0}
           aria-label={t('player.controls.player')}
           playsInline
           poster={framedVersion === streamVersion ? undefined : TRANSPARENT_POSTER}
@@ -645,11 +647,6 @@ function VideoPlayer({
               setEnded(true);
             }
           }}
-          onError={(event) => {
-            if (event.currentTarget === videoRef.current && event.currentTarget.getAttribute('src')) {
-              mediaError();
-            }
-          }}
           onEmptied={() => setFramedVersion(undefined)}
           onLoadedData={() => setFramedVersion(streamVersion)}
           onLoadedMetadata={() => {
@@ -660,14 +657,14 @@ function VideoPlayer({
             updateSponsorSegment();
           }}
         />
-        {activeSponsorSegment && !playerError && (
+        {activeSponsorSegment && !streamFailure && (
           <Button type="button" size="sm" onClick={() => skipSponsor(activeSponsorSegment)} className="absolute right-3 top-3 z-10 shadow-lg">
             <SkipForward aria-hidden="true" className="size-4" />
             {t('player.sponsor.skip')}
           </Button>
         )}
-        <SponsorSkipNotice visible={noticeVisible && !playerError && !showEndScreen} fullscreen={fullscreen} />
-        {ended && !playerError && endKind === 'next' && nextEpisode && (
+        <SponsorSkipNotice visible={noticeVisible && !streamFailure && !showEndScreen} fullscreen={fullscreen} />
+        {ended && !streamFailure && endKind === 'next' && nextEpisode && (
           <NextEpisodeCard
             key={videoId}
             title={nextEpisode.video.title}
@@ -676,17 +673,13 @@ function VideoPlayer({
             onReplay={replay}
           />
         )}
-        {ended && !playerError && endKind === 'suggestions' && <SuggestionsCard videos={endSuggestions} onReplay={replay} />}
-        {playerError ? (
+        {ended && !streamFailure && endKind === 'suggestions' && <SuggestionsCard videos={endSuggestions} onReplay={replay} />}
+        {streamFailure ? (
           <div role="alert" className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-black/90 p-3 text-white sm:p-6">
             <div className="max-w-md space-y-2 text-center sm:space-y-3">
               <CircleAlert aria-hidden="true" className="mx-auto hidden size-9 text-white/70 sm:block" />
               <h2 className="text-sm font-semibold sm:text-lg">{t('player.errorTitle')}</h2>
-              <p className="text-xs leading-relaxed text-white/70 sm:text-sm">{t(playerError)}</p>
-              <Button size="sm" onClick={streamError ? restartStream : () => setMetaRetry((value) => value + 1)}>
-                <RotateCcw aria-hidden="true" className="size-4" />
-                {t(streamError ? 'player.retry' : 'player.retryDetails')}
-              </Button>
+              <p className="text-xs leading-relaxed text-white/70 sm:text-sm">{t(streamFailure)}</p>
             </div>
           </div>
         ) : (
@@ -695,7 +688,7 @@ function VideoPlayer({
             frameRef={frameRef}
             endScreen={showEndScreen}
             fullscreen={fullscreen}
-            title={shown?.title}
+            title={shown.title}
             touch={playerFullscreen.touch}
             onToggleFullscreen={playerFullscreen.toggle}
             version={streamVersion}
@@ -706,8 +699,8 @@ function VideoPlayer({
             audioTracks={audioTracks}
             onAudioChange={setAudioLanguage}
             loading={!streamUrl || manifestLoading}
-            chapters={videoMeta?.chapters}
-            previewVideoId={videoMeta?.platform === 'youtube' ? nativeId : undefined}
+            chapters={shown.chapters}
+            previewVideoId={shown.platform === 'youtube' ? nativeId : undefined}
             knownDuration={known?.duration ?? 0}
             resumePosition={resume.resumePosition}
             positionKnown={resume.ready}
@@ -715,11 +708,11 @@ function VideoPlayer({
             onPlaybackIntentChange={autoplay.setPlaybackPaused}
             onNext={listContext && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
             nextTitle={nextEpisode?.video.title}
-            live={videoMeta?.live}
+            live={shown.live}
           />
         )}
       </section>
-      {shown ? <PageTitle>{shown.title}</PageTitle> : <PageTitleSkeleton description={false} />}
+      <PageTitle>{shown.title}</PageTitle>
       {source && (
         <p className="rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground">
           {t('player.connectedSession', { name: sourceInfo?.name ?? source })}
@@ -742,49 +735,43 @@ function VideoPlayer({
           )}
         </div>
       )}
-      {!shown ? (
-        <div ref={metaError ? undefined : informationRef} hidden={!!metaError}>
-          <InformationSkeleton />
+      <div className="space-y-5">
+        <div ref={informationRef}>
+          <VideoInformation
+            video={shown}
+            channelAvatar={channelAvatar}
+            subscriberCount={channelSubscriberCount}
+            viewers={liveNow?.viewers}
+            nativeId={nativeId}
+            subscribed={subscription.subscribed}
+            subscriptionDisabled={subscription.disabled}
+            reaction={reaction}
+            pending={reactionPending || !reactionReady}
+            onSubscribe={() => void subscription.toggle()}
+            onReact={(kind) => void toggleReaction(kind)}
+            onShare={() => setShareOpen(true)}
+          />
         </div>
-      ) : (
-        <div className="space-y-5">
-          <div ref={informationRef}>
-            <VideoInformation
-              video={shown}
-              channelAvatar={shown.channelThumbnail || channelAvatar}
-              subscriberCount={channelSubscriberCount}
-              viewers={liveNow?.viewers}
-              nativeId={nativeId}
-              subscribed={subscription.subscribed}
-              subscriptionDisabled={subscription.disabled}
-              reaction={reaction}
-              pending={reactionPending || !reactionReady}
-              onSubscribe={() => void subscription.toggle()}
-              onReact={(kind) => void toggleReaction(kind)}
-              onShare={() => setShareOpen(true)}
-            />
-          </div>
-          {shareOpen && (
-            <ShareDialog
-              video={shown}
-              series={seriesId}
-              playlist={playlistId}
-              getTime={() => videoRef.current?.currentTime ?? 0}
-              onClose={() => setShareOpen(false)}
-            />
-          )}
-          {subscription.error && (
-            <p role="alert" className="text-sm text-destructive">
-              {t('channel.subscription.failed')}
-            </p>
-          )}
-          {reactionError && (
-            <p role="alert" className="text-sm text-destructive">
-              {t('player.reactions.failed')}
-            </p>
-          )}
-        </div>
-      )}
+        {shareOpen && (
+          <ShareDialog
+            video={shown}
+            series={seriesId}
+            playlist={playlistId}
+            getTime={() => videoRef.current?.currentTime ?? 0}
+            onClose={() => setShareOpen(false)}
+          />
+        )}
+        {subscription.error && (
+          <p role="alert" className="text-sm text-destructive">
+            {t('channel.subscription.failed')}
+          </p>
+        )}
+        {reactionError && (
+          <p role="alert" className="text-sm text-destructive">
+            {t('player.reactions.failed')}
+          </p>
+        )}
+      </div>
     </PlayerLayout>
   );
 }

@@ -5,12 +5,17 @@
 ### Features
 
 * Discover videos outside subscriptions through cached public searches based on each profile's likes and subscription videos, without platform cookies; retain relevance order, diversify channels and apply discovery visibility preferences before the feed limit.
+* Prepare the videos likely to be opened next while the server is idle: the first ones of **Continue watching**, the one the mouse rests on and the next episode.
 * Search the history by video title or channel name; the search is kept in the page address with the collection filter.
 * Give phones their own subscription controls: collections and channels swipe from edge to edge, search and sort order are buttons beside the tabs, and platforms show only their icon. The feed, search, history and channel pages use the same compact controls.
 
 ### Fixed
 
+* Start a video without waiting for its details again: what is already stored shows at once and is refreshed behind playback.
+* Never open a video without its title: a video known only by its address is completed by the server first.
+* Keep loading while failed playback is retried on its own, instead of showing an error with a retry button. An error only shows for what waiting cannot solve: a video that was removed, is private, restricted or not started says so at once.
 * Open dubbed YouTube videos about three seconds sooner.
+* Stop long lookups from being cancelled and started over after 20 seconds.
 * Show the subscriptions page sooner: count new videos from an index, compress the web client and let browsers keep it.
 * Keep **Continue watching** to one row with a **Show all** button instead of a scrollbar that covered the cards; touchscreens still swipe it, without a scrollbar.
 * Load a page of the subscriptions timeline from an index instead of sorting every stored video.
