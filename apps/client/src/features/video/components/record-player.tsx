@@ -1,35 +1,44 @@
-import { ErrorSnackbar } from '@/components/error-snackbar';
+import { Video } from 'lucide-react';
+import { EmptyState } from '@/components/empty-state';
+import { PageTitle } from '@/components/page-title';
 import { RecordNotFound } from '@/components/record-not-found';
 import { PlayerScreen, PlayerSkeleton } from '@/features/video/components/video-player';
-import { useVideoRecord } from '@/lib/records';
+import { usePreparedVideo } from '@/features/video/hooks/use-prepared-video';
+import { recordTitles } from '@/features/video/utils/titles';
+import { useStoredVideo } from '@/hooks/useStoredVideo';
 import { useI18n } from '@/providers/i18n-provider';
 
-/** Plays the video of a `videos` record: looks the record up, then mounts the player. `source` is the connected source the video is read through. */
-export function RecordPlayer({
-  videoId,
-  source,
-  series,
-  playlist,
-  startAt,
-}: {
+interface RecordPlayerProps {
   videoId: string;
   source?: string;
   series?: string;
   playlist?: string;
   startAt?: number;
-}) {
+}
+
+/** Plays the video of a `videos` record. `source` is the connected source the video is read through. */
+export function RecordPlayer(props: RecordPlayerProps) {
+  return <OpenedVideo key={`${props.source ?? 'public'}:${props.videoId}`} {...props} />;
+}
+
+/** The player opens on a record that has a title: one known by its id alone waits for the server to complete it. */
+function OpenedVideo({ videoId, source, series, playlist, startAt }: RecordPlayerProps) {
   const { t } = useI18n();
-  const { lookup, retry } = useVideoRecord(videoId);
-  if (lookup.status === 'missing') {
+  const { record, isReady } = useStoredVideo(videoId);
+  const { settled, refusal } = usePreparedVideo(videoId, source);
+  if (record && recordTitles(record.titles).title) {
+    return <PlayerScreen record={record} settled={settled} source={source} series={series} playlist={playlist} startAt={startAt} />;
+  }
+  if (isReady && !record) {
     return <RecordNotFound kind="video" />;
   }
-  if (lookup.status === 'ready') {
-    return <PlayerScreen video={lookup.value} source={source} series={series} playlist={playlist} startAt={startAt} />;
+  if (refusal) {
+    return (
+      <div className="space-y-6">
+        <PageTitle>{t('player.errorTitle')}</PageTitle>
+        <EmptyState icon={Video} title={t('player.errorTitle')} description={t(refusal)} />
+      </div>
+    );
   }
-  return (
-    <>
-      <PlayerSkeleton />
-      {lookup.status === 'error' && <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={retry} />}
-    </>
-  );
+  return <PlayerSkeleton />;
 }

@@ -39,6 +39,7 @@ var fakeVideoID = regexp.MustCompile(`^vid-[0-9]+$`)
 func (p *fakePlatform) ID() string                    { return p.id }
 func (p *fakePlatform) DefaultEnabled() bool          { return p.enabled }
 func (p *fakePlatform) Connector() platform.Connector { return p.connector }
+func (p *fakePlatform) CommentsMode() string          { return platform.CommentsList }
 func (p *fakePlatform) ValidVideoID(id string) bool   { return fakeVideoID.MatchString(id) }
 func (p *fakePlatform) Descriptor() platform.Descriptor {
 	methods := []string{}

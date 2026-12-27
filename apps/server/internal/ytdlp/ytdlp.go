@@ -29,6 +29,7 @@ const (
 
 	defaultBackoffBase = 10 * time.Second
 	defaultBackoffMax  = 5 * time.Minute
+	idlePoll           = 250 * time.Millisecond
 	stderrLimit        = 64 << 10
 	lineLimit          = 16 << 20
 	// JSONLimit is the output cap of a strictly decoded document.
@@ -52,9 +53,12 @@ var (
 	ErrRateLimited  = errors.New("yt-dlp: rate limited")
 	ErrAuthRequired = errors.New("yt-dlp: authentication required")
 	// ErrUnavailable matches a run that failed because what it asked for is gone or closed to it for good:
-	// a video or channel that was removed, made private or never existed, or content reserved to members.
+	// a video or channel that was removed, made private or never existed, or content reserved to members, to
+	// other countries, to adults or to those who paid.
 	// Asking again cannot succeed, unlike a rate limit or a network failure.
 	ErrUnavailable = errors.New("yt-dlp: unavailable")
+	// ErrScheduled matches a run about a stream or a premiere that starts in minutes at the earliest.
+	ErrScheduled = errors.New("yt-dlp: scheduled")
 )
 
 // Error is a failed yt-dlp run. Its message carries yt-dlp's stderr for logs: it is never meant for clients.
@@ -90,12 +94,15 @@ func (e *Error) Is(target error) bool {
 		// A private video asks to sign in, so this is judged from the text whatever the kind says; a run
 		// refused by the backoff or by a 429 says nothing about the video.
 		return e.Kind != KindRateLimited && Unavailable(e.Stderr)
+	case ErrScheduled:
+		return scheduledPattern.MatchString(e.Stderr)
 	}
 	return false
 }
 
 var (
 	rateLimitPattern = regexp.MustCompile(`(?i)\bHTTP(?:/\d(?:\.\d)?)?(?:\s+error)?[: ]+\s*429\b`)
+	scheduledPattern = regexp.MustCompile(`(?i)\b(?:premieres|will begin) in \d`)
 	authMarkers      = []string{
 		"sign in", "log in", "not logged in", "login required", "login_required",
 		"authentication required", "requires authentication", "cookies are no longer valid",
@@ -110,6 +117,8 @@ var unavailableMarkers = []string{
 	"private video", "this video is private", "has been removed", "removed by the uploader", "has been deleted",
 	"account associated with this video has been terminated", "channel does not exist", "does not exist",
 	"members-only", "join this channel", "http error 404", "http error 410", "unsupported url",
+	"available in your country", "available from your location", "confirm your age", "drm protected",
+	"requires payment", "only available to music premium",
 }
 
 // Unavailable tells whether a stderr text says that what was asked for is gone or closed for good (see
@@ -197,6 +206,21 @@ func New(opts Options) *Runner {
 
 // Slots is the number of processes that may run at once.
 func (r *Runner) Slots() int { return cap(r.slots) }
+
+// AwaitIdle waits until free process slots are unused and no backoff lasts, for work nobody waits for.
+func (r *Runner) AwaitIdle(ctx context.Context, free int) error {
+	free = min(free, cap(r.slots))
+	ticker := time.NewTicker(idlePoll)
+	defer ticker.Stop()
+	for cap(r.slots)-len(r.slots) < free || r.RetryAfter() > 0 {
+		select {
+		case <-ticker.C:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return ctx.Err()
+}
 
 // RetryAfter is how long the shared backoff lasts still: zero when yt-dlp may be started.
 func (r *Runner) RetryAfter() time.Duration {

@@ -13,6 +13,27 @@ export class ApiError extends Error {
   }
 }
 
+/** Whether the same request may succeed later: nobody answered, or the server or the platform behind it could not. */
+export function isTemporary(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 408 || error.status === 429 || error.status >= 500;
+}
+
+/** How many times in a row the server may answer that it could not, its own attempts spent each time, before waiting is pointless. */
+export const MAX_REFUSALS = 8;
+
+/** Tells which failures of one piece of work are worth waiting out: a server nobody reaches always is, one that keeps answering that it could not is not. */
+export class Patience {
+  private refusals = 0;
+
+  public allows(failure: unknown): boolean {
+    return isTemporary(failure) && (!(failure instanceof ApiError) || ++this.refusals <= MAX_REFUSALS);
+  }
+
+  public reset() {
+    this.refusals = 0;
+  }
+}
+
 /** The error of a failed response from its JSON body: custom routes answer `{code, message}`; anything else keeps the status. */
 export function apiErrorFrom(status: number, body: unknown, fallbackCode = 'REQUEST_FAILED', retryAfter: string | null = null): ApiError {
   const field = (name: string): string | undefined => {
@@ -29,7 +50,9 @@ const sourceErrorKeys: Partial<Record<string, TranslationKey>> = {
   SOURCE_SESSION_INVALID: 'errors.sourceSessionInvalid',
   SOURCE_REQUEST_FAILED: 'errors.sourceRequestFailed',
   SOURCE_SUBSCRIBER_ONLY: 'errors.sourceSubscriberOnly',
+  SOURCE_VIDEO_UNAVAILABLE: 'errors.sourceVideoUnavailable',
   SOURCE_CHANNEL_OFFLINE: 'errors.sourceChannelOffline',
+  SOURCE_VIDEO_SCHEDULED: 'errors.sourceVideoScheduled',
   INVALID_SOURCE_INPUT: 'errors.sourceInvalidInput',
   SOURCE_DISABLED: 'errors.sourceDisabled',
   SOURCE_RATE_LIMITED: 'errors.sourceRateLimited',

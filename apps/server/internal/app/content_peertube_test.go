@@ -224,6 +224,7 @@ func TestPeerTubeRefusesAnAccountThatNeverTurnedItOn(t *testing.T) {
 	} {
 		contentExpectError(t, request(t, handler, path, ""), http.StatusConflict, "SOURCE_DISABLED")
 	}
+	contentExpectError(t, send(t, handler, http.MethodPost, "/api/video/"+video+"/prepare", "", ""), http.StatusConflict, "SOURCE_DISABLED")
 	if fixture.requests.Load() != 0 {
 		t.Fatalf("the instance was contacted %d time(s) for a disabled source", fixture.requests.Load())
 	}

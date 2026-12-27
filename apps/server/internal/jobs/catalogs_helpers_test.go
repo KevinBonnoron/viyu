@@ -30,6 +30,7 @@ type syncPlatform struct {
 
 func (p *syncPlatform) CatalogSync() platform.CatalogSyncer { return p.syncer }
 func (p *syncPlatform) Connector() platform.Connector       { return p.connector }
+func (p *syncPlatform) CommentsMode() string                { return platform.CommentsList }
 func (p *syncPlatform) Descriptor() platform.Descriptor {
 	return platform.Descriptor{Platform: p.id, Name: p.id}
 }

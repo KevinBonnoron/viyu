@@ -1,9 +1,12 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { ComponentPropsWithoutRef } from 'react';
-import { useCallback } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { api } from './api';
 import { type ChannelTargetInput, channelTarget, type VideoTargetInput, videoTarget } from './link-targets';
-import { seedVideoMeta } from './records';
+import { hintVideo } from './prepare-video';
+
+/** How long a mouse rests on a video before it is taken for the next one opened. */
+const HINT_DELAY_MS = 250;
 
 type AnchorProps = Omit<ComponentPropsWithoutRef<'a'>, 'href'>;
 
@@ -16,6 +19,8 @@ export function VideoLink({
   ...anchor
 }: AnchorProps & { video: VideoTargetInput; series?: string; playlist?: string; source?: string }) {
   const target = videoTarget(video, { series, playlist, source });
+  const hint = useRef<number>(undefined);
+  useEffect(() => () => window.clearTimeout(hint.current), []);
   if (target.kind === 'live') {
     return <Link to="/live/$channelId" params={{ channelId: target.channelId }} {...anchor} />;
   }
@@ -25,6 +30,12 @@ export function VideoLink({
       params={{ videoId: target.videoId }}
       search={{ series: target.series, playlist: target.playlist }}
       state={{ viyuSource: target.source }}
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'mouse') {
+          hint.current = window.setTimeout(() => hintVideo(target.videoId, target.source), HINT_DELAY_MS);
+        }
+      }}
+      onPointerLeave={() => window.clearTimeout(hint.current)}
       {...anchor}
     />
   );
@@ -71,10 +82,9 @@ export function useOpenVideo() {
 }
 
 /**
- * Opens a pasted external link: a video on its player, a channel on its page. For a video the server only stores its
- * identity, so the player opens at once and reads the details itself; a video the server already knows comes with its
- * details, which the player reuses. `replace` takes the place of the current history entry: an address that opens a
- * link by itself must not be returned to, or going back would open the link again.
+ * Opens a pasted external link: a video on its player, a channel on its page, once the server stored what it is about.
+ * `replace` takes the place of the current history entry: an address that opens a link by itself must not be returned
+ * to, or going back would open the link again.
  */
 export function useOpenLink() {
   const openVideo = useOpenVideo();
@@ -90,9 +100,6 @@ export function useOpenLink() {
         return;
       }
       if (video) {
-        if (video.title) {
-          seedVideoMeta(video);
-        }
         await openVideo(video, { source: options.source, replace: options.replace });
       }
     },

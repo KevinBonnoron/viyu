@@ -36,11 +36,11 @@ test('requests of one engine that failed together do not each reload', () => {
   expect(recovery.next(expiredFatal, 120)).toEqual({ step: 'reload', delay: 1000 });
 });
 
-test('a server that is down is retried with a growing wait, then the stream fails', () => {
+test('addresses that keep expiring are asked again with a growing wait, then the stream fails', () => {
   const recovery = new HlsRecovery();
   const waits: number[] = [];
   let last = '';
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 9; i++) {
     const action = recovery.next(expiredFatal, 120);
     last = action.step;
     if (action.step === 'reload') {
@@ -48,7 +48,7 @@ test('a server that is down is retried with a growing wait, then the stream fail
     }
     recovery.progress(120.5); // not enough playback to count
   }
-  expect(waits).toEqual([0, 1000, 2000, 4000, 8000]);
+  expect(waits).toEqual([0, 1000, 2000, 4000, 8000, 15_000, 30_000, 30_000]);
   expect(last).toBe('fail');
 });
 
@@ -78,11 +78,23 @@ test('a failure after the recovery played is a new episode', () => {
   expect(recovery.next(network, 11.2).step).toBe('resume');
 });
 
-test('a network failure resumes in place with a growing wait, then reloads, and fails when both are spent', () => {
+test('a server out of reach is waited for without ever failing', () => {
   const recovery = new HlsRecovery();
   const resumes = Array.from({ length: 5 }, () => recovery.next(network, 10));
   expect(resumes.map(({ step, delay }) => `${step}:${delay}`)).toEqual(['resume:0', 'resume:1000', 'resume:2000', 'resume:4000', 'resume:8000']);
-  expect(steps(recovery, network, 10, 6)).toEqual(['reload', 'reload', 'reload', 'reload', 'reload', 'fail']);
+  expect(new Set(steps(recovery, network, 10, 100))).toEqual(new Set(['reload']));
+  expect(recovery.next(network, 10).delay).toBe(30_000);
+});
+
+test('a long outage leaves the attempts of a server that answers again', () => {
+  const recovery = new HlsRecovery();
+  steps(recovery, network, 10, 50);
+  expect(recovery.next({ ...network, answered: true }, 10).step).toBe('reload');
+});
+
+test('a server that keeps answering that it could not makes the stream fail', () => {
+  const recovery = new HlsRecovery();
+  expect(steps(recovery, { ...network, answered: true }, 10, 14)).toEqual([...Array(5).fill('resume'), ...Array(8).fill('reload'), 'fail']);
 });
 
 test('an outage during which playback goes on never exhausts the steps', () => {
@@ -101,10 +113,20 @@ test('non-fatal errors that are not an expired resource are left to hls.js', () 
   expect(recovery.next({ kind: 'media', fatal: false, expired: false }, 5).step).toBe('ignore');
 });
 
-test('a media error reattaches once per episode, other fatal errors fail at once', () => {
+test('what this browser cannot play is given a few new streams, then fails', () => {
+  expect(steps(new HlsRecovery(), media, 5, 5)).toEqual(['media', 'reload', 'reload', 'reload', 'fail']);
+  expect(steps(new HlsRecovery(), { kind: 'other', fatal: true, expired: false }, 5, 4)).toEqual(['reload', 'reload', 'reload', 'fail']);
+});
+
+test('a stream that does not exist fails at once', () => {
+  expect(new HlsRecovery().next({ ...network, refused: 'for-good' }, 0)).toEqual({ step: 'fail', delay: 0 });
+});
+
+test('a stream the server could not find is asked for again after a pause, a bounded number of times', () => {
   const recovery = new HlsRecovery();
-  expect(steps(recovery, media, 5, 2)).toEqual(['media', 'fail']);
-  expect(new HlsRecovery().next({ kind: 'other', fatal: true, expired: false }, 5).step).toBe('fail');
+  const refused: StreamFailure = { ...network, answered: true, refused: 'for-now' };
+  expect(recovery.next(refused, 0)).toEqual({ step: 'reload', delay: 5000 });
+  expect(steps(recovery, refused, 0, 8)).toEqual([...Array(7).fill('reload'), 'fail']);
 });
 
 test('seeking back moves the point playback has to pass', () => {
@@ -158,8 +180,9 @@ test('recovery requires playback beyond the restored position before granting ne
 
 test('seeking forwards cannot revive an exhausted recovery budget', () => {
   const recovery = new HlsRecovery();
-  steps(recovery, network, 0, 10);
+  const answered = { ...network, answered: true };
+  steps(recovery, answered, 0, 13);
   recovery.seek(120);
   recovery.progress(120);
-  expect(recovery.next(network, 120)).toEqual({ step: 'fail', delay: 0 });
+  expect(recovery.next(answered, 120)).toEqual({ step: 'fail', delay: 0 });
 });

@@ -1,6 +1,6 @@
 // Package httpapi is the HTTP surface of the server: thin handlers that read a request, call a service and
 // write the answer, the middleware they share (authentication, ownership, shutdown tracking) and the one
-// error envelope. It holds no business rule and no state of its own.
+// error envelope. It holds no business rule.
 package httpapi
 
 import (
@@ -18,10 +18,14 @@ import (
 // Server serves the API. Build it with New and register its routes on the serve event.
 type Server struct {
 	Deps
+	// hints holds the videos waiting to be prepared on a guess, hinting the one being prepared.
+	hints, hinting chan struct{}
 }
 
 // New builds the server over its dependencies.
-func New(deps Deps) *Server { return &Server{Deps: deps} }
+func New(deps Deps) *Server {
+	return &Server{Deps: deps, hints: make(chan struct{}, maxHints), hinting: make(chan struct{}, 1)}
+}
 
 // handler is a route handler that returns its failure instead of writing it: the wrapper made by route
 // renders every error through respondError, so no handler has an error shape of its own.

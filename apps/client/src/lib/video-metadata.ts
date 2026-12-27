@@ -1,5 +1,5 @@
 import type { VideoResult } from '@/types';
-import { ApiError } from './api-error';
+import { ApiError, isTemporary } from './api-error';
 
 type Outcome = { video: VideoResult } | { error: unknown };
 type Listener = (outcome: Outcome) => void;
@@ -13,10 +13,6 @@ type Job = {
   failures: number;
   readyAt: number;
 };
-
-function temporary(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === 408 || error.status === 429 || error.status >= 500;
-}
 
 /** Visible cards share four requests at most. Transient failures stay pending and retry with a bounded
  * delay; rate limits pause the whole queue rather than letting every card exhaust the same allowance. */
@@ -51,7 +47,7 @@ export function createVideoMetadataQueue(load: Load) {
           if (job.controller.signal.aborted) {
             return;
           }
-          if (temporary(error)) {
+          if (isTemporary(error)) {
             const delay = Math.max(error instanceof ApiError ? error.retryAfterMs : 0, Math.min(300000, 30000 * 2 ** Math.min(job.failures++, 4)));
             job.readyAt = Date.now() + delay;
             if (error instanceof ApiError && (error.status === 429 || error.code === 'SOURCE_RATE_LIMITED')) {

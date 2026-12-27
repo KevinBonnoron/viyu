@@ -1,6 +1,6 @@
 import type { PocketBaseRecord } from './base.type';
 import type { ChannelRecord } from './channel.type';
-import type { Platform } from './platform.type';
+import type { Platform, VideoChapter } from './platform.type';
 
 /** What the server keeps about a video besides its columns; absent keys read as zero values or null. */
 export interface VideoMetadata {
@@ -37,6 +37,7 @@ export interface VideoRecord extends PocketBaseRecord {
   fetched_at: string;
   delisted_at: string;
   metadata?: VideoMetadata | null;
+  chapters?: VideoChapter[] | null;
   expand?: {
     channel?: ChannelRecord;
   };

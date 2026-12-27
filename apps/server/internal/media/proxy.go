@@ -51,6 +51,8 @@ type Options struct {
 	DefaultPlatform string
 	// Cookies provides the session of a connected source; needed only when a request names a source.
 	Cookies CookieProvider
+	// Lookup finds what a video plays from; nil asks the platform's PlaybackManifest.
+	Lookup func(ctx context.Context, key Key, cookieFile string) (platform.Manifest, error)
 	// HTTP fetches the upstream; nil means safehttp.Media().
 	HTTP *http.Client
 	// Spawn owns the detached manifest lookups (required).
@@ -67,6 +69,7 @@ type Proxy struct {
 	platforms       *platform.Registry
 	defaultPlatform string
 	cookies         CookieProvider
+	lookup          func(ctx context.Context, key Key, cookieFile string) (platform.Manifest, error)
 	client          *http.Client
 	maxResources    int
 	now             func() time.Time
@@ -88,12 +91,16 @@ func New(opts Options) *Proxy {
 		platforms:       opts.Platforms,
 		defaultPlatform: opts.DefaultPlatform,
 		cookies:         opts.Cookies,
+		lookup:          opts.Lookup,
 		client:          opts.HTTP,
 		maxResources:    opts.MaxResources,
 		now:             opts.Now,
 	}
 	if p.defaultPlatform == "" {
 		p.defaultPlatform = opts.Platforms.Default().ID()
+	}
+	if p.lookup == nil {
+		p.lookup = p.playbackManifest
 	}
 	if p.client == nil {
 		p.client = safehttp.Media()
@@ -163,14 +170,28 @@ func (p *Proxy) manifest(ctx context.Context, key Key, source string) (*entry, e
 	return p.refresh(ctx, key, source, live)
 }
 
+// Prepare finds what the video plays from before anybody asks for the stream, and tells whether it had to look it up.
+func (p *Proxy) Prepare(ctx context.Context, key Key, source string) (looked bool, err error) {
+	live := p.live(key)
+	if live != nil && !live.expired(p.now()) {
+		return false, nil
+	}
+	_, err = p.refresh(ctx, key, source, live)
+	return true, err
+}
+
+func (p *Proxy) playbackManifest(ctx context.Context, key Key, cookieFile string) (platform.Manifest, error) {
+	plat, ok := p.platforms.Get(key.Platform)
+	if !ok {
+		return platform.Manifest{}, apierr.StreamUnavailable()
+	}
+	return plat.PlaybackManifest(ytdlp.Urgent(ctx), key.VideoID, cookieFile)
+}
+
 func (p *Proxy) refresh(ctx context.Context, key Key, source string, stale *entry) (*entry, error) {
 	found, err := p.lookups.Do(ctx, key, func(ctx context.Context) (*entry, error) {
 		if current := p.live(key); current != nil && current != stale {
 			return current, nil
-		}
-		plat, ok := p.platforms.Get(key.Platform)
-		if !ok {
-			return nil, apierr.StreamUnavailable()
 		}
 		cookies := ""
 		if source != "" {
@@ -186,7 +207,7 @@ func (p *Proxy) refresh(ctx context.Context, key Key, source string, stale *entr
 			}
 			cookies = path
 		}
-		manifest, err := plat.PlaybackManifest(ytdlp.Urgent(ctx), key.VideoID, cookies)
+		manifest, err := p.lookup(ctx, key, cookies)
 		if err != nil {
 			return nil, err
 		}
