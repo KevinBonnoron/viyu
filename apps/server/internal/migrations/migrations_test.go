@@ -100,7 +100,7 @@ func TestSchemaFollowsFieldOrder(t *testing.T) {
 			}
 		}
 	}
-	if checked != 14 {
+	if checked != 15 {
 		t.Fatalf("%d collections checked", checked)
 	}
 }
@@ -154,7 +154,7 @@ func TestFinalSchemaShape(t *testing.T) {
 	if got := strings.Join(collection(t, app, "series").Fields.FieldNames(), ","); got != "id,name,thumbnail,latest_published,order,channel,videos,created,updated" {
 		t.Errorf("series fields: %s", got)
 	}
-	for _, name := range []string{"settings", "source_connections", "source_activations", "collections", "creators", "subscriptions", "watch_history", "video_reactions"} {
+	for _, name := range []string{"settings", "source_connections", "source_activations", "collections", "creators", "subscriptions", "watch_history", "video_reactions", "feeds"} {
 		f, ok := collection(t, app, name).Fields.GetByName("user").(*core.RelationField)
 		if !ok || !f.CascadeDelete || !f.Required || f.MaxSelect != 1 || f.CollectionId != collection(t, app, "users").Id {
 			t.Errorf("%s.user must be a required single relation to users that cascades on account deletion: %#v", name, f)
@@ -227,6 +227,7 @@ func TestRuleStrings(t *testing.T) {
 		{"source_connections", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 		{"playlists", "@request.auth.id != ''", "@request.auth.id != ''", "<nil>", "<nil>", "<nil>"},
 		{"jobs", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
+		{"feeds", owned, owned, "<nil>", "<nil>", "<nil>"},
 		{"video_comments", public + " && (user = '' || user = @request.auth.id)", public + " && (user = '' || user = @request.auth.id)", "<nil>", "<nil>", "<nil>"},
 	} {
 		c := collection(t, app, tc.name)

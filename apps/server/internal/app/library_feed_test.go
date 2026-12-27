@@ -3,12 +3,15 @@ package app
 import (
 	"net/http"
 	"reflect"
-	"strings"
+	"slices"
 	"testing"
+	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/testutil"
 )
 
 // libFeedVideo stores a video of a channel whose listing is current (the way a refresh leaves it), so that
@@ -45,9 +48,86 @@ func libFollow(t *testing.T, app core.App, user *core.Record, videoID string) {
 	libRecord(t, app, "subscriptions", map[string]any{"user": user.Id, "channel": libChannelRecordOf(t, app, videoID)})
 }
 
+// libFeedOf has the feed of the account made anew and returns what clients read of it.
 func libFeedOf(t *testing.T, handler http.Handler, token string) []platform.Video {
 	t.Helper()
-	return libOK[[]platform.Video](t, request(t, handler, "/api/feed", token))
+	app := handler.(*viewerHandler).app
+	user, err := app.FindAuthRecordByToken(token, core.TokenTypeAuth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row := libFeedRow(t, app, user, ""); row != nil {
+		if err := app.Delete(row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/feed", token, nil), http.StatusNoContent, "")
+	var row *core.Record
+	waitFor(t, "the feed", func() bool {
+		row = libFeedRow(t, app, user, "")
+		return row != nil && !row.GetDateTime("fetched_at").IsZero()
+	})
+	return libFeedVideos(t, app, row)
+}
+
+// libFeedSettles waits for the feed of the account to satisfy done: one being made while the account changes holds what
+// was there before, until it is made again.
+func libFeedSettles(t *testing.T, handler http.Handler, token string, done func(videos []platform.Video) bool) []platform.Video {
+	t.Helper()
+	app := handler.(*viewerHandler).app
+	user, err := app.FindAuthRecordByToken(token, core.TokenTypeAuth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/feed", token, nil), http.StatusNoContent, "")
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		row := libFeedRow(t, app, user, "")
+		var videos []platform.Video
+		if row != nil && !row.GetDateTime("fetched_at").IsZero() {
+			if videos = libFeedVideos(t, app, row); done(videos) {
+				return videos
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the feed settled on %+v", videos)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func libFeedHolds(want ...string) func([]platform.Video) bool {
+	return func(videos []platform.Video) bool { return slices.Equal(libVideoIDs(videos), want) }
+}
+
+// libFeedRow returns the stored feed of the account, nil when there is none.
+func libFeedRow(t *testing.T, app core.App, user *core.Record, platformID string) *core.Record {
+	t.Helper()
+	rows, err := app.FindRecordsByFilter("feeds", "user = {:user} && platform = {:platform}", "", 1, 0, map[string]any{"user": user.Id, "platform": platformID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows[0]
+}
+
+func libFeedVideos(t *testing.T, app core.App, row *core.Record) []platform.Video {
+	t.Helper()
+	var records []*core.Record
+	for _, id := range row.GetStringSlice("videos") {
+		record, err := app.FindRecordById("videos", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		records = append(records, record)
+	}
+	videos := newStore(app).VideosOf(records)
+	for i := range videos {
+		videos[i].ID = videos[i].RecordID
+	}
+	return videos
 }
 
 func libRecommendations(t *testing.T, handler http.Handler, video, token string) []string {
@@ -62,7 +142,7 @@ func TestFeedRequiresAnAccountAndIsolatesSubscriptionCandidates(t *testing.T) {
 	first, second := testUser(t, app, "feed-first@example.test"), testUser(t, app, "feed-second@example.test")
 	empty, foreign := testUser(t, app, "feed-empty@example.test"), testUser(t, app, "feed-foreign@example.test")
 
-	libFail(t, request(t, handler, "/api/feed", ""), http.StatusUnauthorized, "")
+	libFail(t, libDo(t, handler, http.MethodPost, "/api/feed", "", nil), http.StatusUnauthorized, "")
 
 	ids := map[string]string{}
 	for _, v := range []platform.Video{
@@ -87,18 +167,16 @@ func TestFeedRequiresAnAccountAndIsolatesSubscriptionCandidates(t *testing.T) {
 		{empty, []string{}},
 		{foreign, []string{ids["foreignvid1"]}},
 	} {
-		res := request(t, handler, "/api/feed", tokenOf(t, test.user))
-		if got := libVideoIDs(libOK[[]platform.Video](t, res)); !reflect.DeepEqual(got, test.want) {
-			t.Fatalf("feed of %s=%v want=%v", test.user.Email(), got, test.want)
-		}
-		// Every video is addressed by its record id and never by the platform's. The address of its hqdefault
-		// picture is the platform's own public path and names the video by design.
-		for native := range ids {
-			shown := strings.ReplaceAll(res.Body.String(), "https://i.ytimg.com/vi/"+native+"/hqdefault.jpg", "")
-			if strings.Contains(shown, native) {
-				t.Fatalf("the feed shows the native id %s: %s", native, res.Body)
-			}
-		}
+		libFeedSettles(t, handler, tokenOf(t, test.user), libFeedHolds(test.want...))
+	}
+	// An account reads its own feed only.
+	page := libOK[struct {
+		Items []struct {
+			User string `json:"user"`
+		} `json:"items"`
+	}](t, request(t, handler, "/api/collections/feeds/records", tokenOf(t, first)))
+	if len(page.Items) != 1 || page.Items[0].User != first.Id {
+		t.Fatalf("the feeds an account reads: %+v", page.Items)
 	}
 	if listing.listings() != 0 {
 		t.Fatalf("reading the feed started the downloader %d time(s) for channels with a current listing", listing.listings())
@@ -117,7 +195,7 @@ func TestFeedNeverWaitsForTheDownloaderAndShowsTheRefreshedListingNextTime(t *te
 
 	// The answer does not wait for the listing, which the downloader cannot give yet: an empty cache is an
 	// empty feed, not an error. The refresh is scheduled in the background.
-	if videos := libFeedOf(t, handler, token); videos == nil || len(videos) != 0 {
+	if videos := libFeedOf(t, handler, token); len(videos) != 0 {
 		t.Fatalf("a feed of an empty cache is empty: %+v", videos)
 	}
 	waitFor(t, "the background refresh to start the downloader", func() bool { return listing.listings() == 1 })
@@ -144,6 +222,90 @@ func TestFeedNeverWaitsForTheDownloaderAndShowsTheRefreshedListingNextTime(t *te
 	}
 }
 
+func TestTheFeedFollowsItsAccountAndGetsRenewedWithoutAnyRequest(t *testing.T) {
+	t.Parallel()
+	app, handler := libApp(t, newLibListing(t).option(), func(o *Options) { o.Jobs.FeedsEvery = 20 * time.Millisecond })
+	owner := testUser(t, app, "feed-kept@example.test")
+	token := tokenOf(t, owner)
+	first := libFeedVideo(t, app, platform.Video{ID: "firstvid001", ChannelID: libChannelID("first"), ChannelName: "First"})
+	second := libFeedVideo(t, app, platform.Video{ID: "secondvid01", ChannelID: libChannelID("second"), ChannelName: "Second"})
+	libFollow(t, app, owner, first)
+	libFeedSettles(t, handler, token, libFeedHolds(first))
+	holds := func(want int) func() bool {
+		return func() bool { return len(libFeedRow(t, app, owner, "").GetStringSlice("videos")) == want }
+	}
+	libFollow(t, app, owner, second)
+	waitFor(t, "a new subscription to reach the feed", holds(2))
+
+	// A video published since then: nothing the account did tells about it, only the age of the feed.
+	libFeedVideo(t, app, platform.Video{ID: "thirdvid001", ChannelID: libChannelID("first"), ChannelName: "First"})
+	row := libFeedRow(t, app, owner, "")
+	row.Set("checked_at", time.Now().Add(-time.Hour))
+	if err := app.Save(row); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "an old feed to be renewed", holds(3))
+}
+
+func TestAStartingServerPreparesTheFeedsOfTheAccountsSeenLately(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	testutil.CopySchemaFixture(t, dir)
+	inDir := func(o *Options) { o.DataDir = dir }
+	app, _ := libApp(t, newLibListing(t).option(), inDir)
+	active, absent := testUser(t, app, "feed-active@example.test"), testUser(t, app, "feed-absent@example.test")
+	video := libFeedVideo(t, app, platform.Video{ID: "activevid01", ChannelID: libChannelID("active"), ChannelName: "Active"})
+	libFollow(t, app, active, video)
+	libFollow(t, app, absent, video)
+	libRecord(t, app, "watch_history", map[string]any{"user": active.Id, "video": video, "watched_at": "2026-11-01 00:00:00.000Z"})
+	Shutdown(app.(*pocketbase.PocketBase))
+
+	app, _ = libApp(t, newLibListing(t).option(), inDir)
+	waitFor(t, "the feed nobody asked for", func() bool {
+		row := libFeedRow(t, app, active, "")
+		return row != nil && len(row.GetStringSlice("videos")) == 1
+	})
+	if libFeedRow(t, app, absent, "") != nil {
+		t.Fatal("the feed of an account that never watched anything is kept")
+	}
+}
+
+func TestTheFeedOfAConnectionIsKeptWithItAndGoesWithIt(t *testing.T) {
+	t.Parallel()
+	downloader := newLibDownloader(t)
+	app, handler := libApp(t, downloader.option())
+	owner := testUser(t, app, "feed-connected@example.test")
+	token := tokenOf(t, owner)
+	connect := func() {
+		t.Helper()
+		libFail(t, libDo(t, handler, http.MethodPost, "/api/sources/youtube/connect", token, map[string]string{"cookies": libCookies("private-cookie-value", 0)}), http.StatusOK, "")
+	}
+	settled := func(what string, done func(row *core.Record) bool) *core.Record {
+		t.Helper()
+		var row *core.Record
+		libFail(t, libDo(t, handler, http.MethodPost, "/api/feed", token, nil), http.StatusNoContent, "")
+		waitFor(t, what, func() bool { row = libFeedRow(t, app, owner, "youtube"); return row != nil && done(row) })
+		return row
+	}
+	connect()
+	row := settled("the connected feed", func(row *core.Record) bool { return !row.GetDateTime("fetched_at").IsZero() })
+	if titles := libFeedVideos(t, app, row); len(titles) != 2 || titles[1].Title != "Third viewing" {
+		t.Fatalf("connected feed: %+v", titles)
+	}
+
+	libFail(t, libDo(t, handler, http.MethodDelete, "/api/sources/youtube", token, nil), http.StatusNoContent, "")
+	if row := libFeedRow(t, app, owner, "youtube"); row != nil {
+		t.Fatal("the feed outlived its connection")
+	}
+
+	connect()
+	downloader.mode(t, "auth_error")
+	row = settled("the refusal of the session", func(row *core.Record) bool { return row.GetString("error") != "" })
+	if row.GetString("error") != "SOURCE_SESSION_INVALID" || len(row.GetStringSlice("videos")) != 0 {
+		t.Fatalf("a refused session: %v", row)
+	}
+}
+
 func TestFeedLeavesOutPlatformsTheAccountTurnedOff(t *testing.T) {
 	t.Parallel()
 	app, handler := libApp(t, newLibListing(t).option())
@@ -154,13 +316,9 @@ func TestFeedLeavesOutPlatformsTheAccountTurnedOff(t *testing.T) {
 	libFollow(t, app, owner, kept)
 	libFollow(t, app, owner, dropped)
 
-	if got := libVideoIDs(libFeedOf(t, handler, token)); len(got) != 2 {
-		t.Fatalf("both platforms feed the account by default: %v", got)
-	}
+	libFeedSettles(t, handler, token, func(videos []platform.Video) bool { return len(videos) == 2 })
 	libFail(t, libActivate(t, handler, token, "twitch", false), http.StatusOK, "")
-	if got := libVideoIDs(libFeedOf(t, handler, token)); !reflect.DeepEqual(got, []string{kept}) {
-		t.Fatalf("a disabled platform must leave the feed: %v", got)
-	}
+	libFeedSettles(t, handler, token, libFeedHolds(kept))
 }
 
 func TestFeedLikesAreScopedToTheAccount(t *testing.T) {
@@ -181,12 +339,8 @@ func TestFeedLikesAreScopedToTheAccount(t *testing.T) {
 	}{{first, blueSeed}, {second, redSeedOne}, {second, redSeedTwo}} {
 		libRecord(t, app, "video_reactions", map[string]any{"user": like.user.Id, "video": like.video, "reaction": "like"})
 	}
-	if got := libVideoIDs(libFeedOf(t, handler, tokenOf(t, first))); !reflect.DeepEqual(got, []string{blue, red}) {
-		t.Fatalf("the likes of another account changed the ranking of the first: %v", got)
-	}
-	if got := libVideoIDs(libFeedOf(t, handler, tokenOf(t, second))); !reflect.DeepEqual(got, []string{red, blue}) {
-		t.Fatalf("the likes of the second account did not decide its ranking: %v", got)
-	}
+	libFeedSettles(t, handler, tokenOf(t, first), libFeedHolds(blue, red))
+	libFeedSettles(t, handler, tokenOf(t, second), libFeedHolds(red, blue))
 }
 
 func TestFeedPutsStoredStreamsFirst(t *testing.T) {
@@ -199,10 +353,7 @@ func TestFeedPutsStoredStreamsFirst(t *testing.T) {
 	libFollow(t, app, owner, recent)
 	libFollow(t, app, owner, stream)
 
-	videos := libFeedOf(t, handler, token)
-	if len(videos) != 2 || videos[0].RecordID != stream || !videos[0].Live || videos[1].ID != recent || videos[1].Live {
-		t.Fatalf("the stream in progress is not first: %+v", videos)
-	}
+	libFeedSettles(t, handler, token, libFeedHolds(stream, recent))
 }
 
 func TestFeedDiscoversPublicVideosWithoutAConnectedSource(t *testing.T) {
@@ -218,8 +369,8 @@ func TestFeedDiscoversPublicVideosWithoutAConnectedSource(t *testing.T) {
 	libRecord(t, app, "video_reactions", map[string]any{"user": owner.Id, "video": seed, "reaction": "like"})
 	libFail(t, libActivate(t, handler, token, "twitch", false), http.StatusOK, "")
 
-	videos := libFeedOf(t, handler, token)
-	if len(videos) != 2 || videos[0].Title != "Understanding black holes" || videos[0].Source != "" || videos[0].ID == "discovered1" || videos[1].ID != recent {
+	videos := libFeedSettles(t, handler, token, func(videos []platform.Video) bool { return len(videos) == 2 })
+	if videos[0].Title != "Understanding black holes" || videos[0].Source != "" || videos[0].ID == "discovered1" || videos[1].ID != recent {
 		t.Fatalf("the public feed did not discover and rank an older video outside subscriptions: %+v", videos)
 	}
 	if videos[0].ChannelRecordID == libChannelRecordOf(t, app, recent) {

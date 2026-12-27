@@ -6,6 +6,7 @@
 
 * Discover videos outside subscriptions through cached public searches based on each profile's likes and subscription videos, without platform cookies; retain relevance order, diversify channels and apply discovery visibility preferences before the feed limit.
 * Follow subscribed channels from the server whether or not anybody has the application open: new videos are found within about 15 minutes instead of a day, and streams are known before the page is opened.
+* Keep the feed of each account ready on the server, including the home feed of connected sources: it shows at once instead of searching the platforms on every visit.
 * Prepare the videos likely to be opened next while the server is idle: the first ones of **Continue watching**, the one the mouse rests on and the next episode.
 * Search the history by video title or channel name; the search is kept in the page address with the collection filter.
 * Give phones their own subscription controls: collections and channels swipe from edge to edge, search and sort order are buttons beside the tabs, and platforms show only their icon. The feed, search, history and channel pages use the same compact controls.

@@ -56,6 +56,7 @@ a search, a video):
   a small request each. yt-dlp only runs for a channel whose feed names something new, and once an hour per YouTube channel
   to find streams its feed left out. This watch is not counted in `VIYU_BACKGROUND_CONCURRENCY`: it runs at most 3 yt-dlp
   processes at once, mostly in the first minutes after a start.
+- The feed of each account seen within a week is renewed every half hour with a few searches.
 - After a start, catalog listings resume after a minute and channel refreshes after two, instead of all at once.
 - A lookup that fails (a channel listing, a video page, a channel profile, a thumbnail) is retried later and later: from
   minutes or an hour, doubling each time. After several failures in a row it is parked: tried again after a week for a

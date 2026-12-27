@@ -8,15 +8,12 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
 )
 
-// accountFeed answers GET /api/feed: the account's diversified discovery selection.
-func (s *Server) accountFeed(e *core.RequestEvent) error {
-	ctx, done := s.requestContext(e)
-	defer done()
-	videos, err := s.Feed.Feed(ctx, e.Auth.Id)
-	if err != nil {
+// requestFeed answers POST /api/feed: the account opened its feed. It never waits: clients read the feeds collection.
+func (s *Server) requestFeed(e *core.RequestEvent) error {
+	if err := s.Feeds.Ask(e.Auth.Id); err != nil {
 		return err
 	}
-	return s.respond(e, http.StatusOK, videos)
+	return noContent(e)
 }
 
 // recommendations answers GET /api/recommendations?video=: what to watch after a video, the video being

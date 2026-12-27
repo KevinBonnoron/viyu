@@ -121,7 +121,7 @@ Server flags are PocketBase's: `viyu serve --http=127.0.0.1:8090 --dir=db/pb_dat
 ### Resources on a shared host
 
 Background work (catalog listings, channel refreshes, publication dates, channel profiles, thumbnail OCR) runs at most
-`VIYU_BACKGROUND_CONCURRENCY` jobs at once. The watch for streams (at most 3) comes on top. Requests and background jobs share the `VIYU_YTDLP_CONCURRENCY` yt-dlp
+`VIYU_BACKGROUND_CONCURRENCY` jobs at once. The watch for streams (at most 3) and the feeds of the accounts (at most 2) come on top. Requests and background jobs share the `VIYU_YTDLP_CONCURRENCY` yt-dlp
 slots: keep that number above `VIYU_BACKGROUND_CONCURRENCY`, as the defaults do, or background jobs can hold every slot
 and a page or a search then waits for one of them to finish. From 3 slots up, one is always kept for opening a video.
 The server also keeps up to 64 MB of recently played media in memory, so that reloading a page resumes at once.

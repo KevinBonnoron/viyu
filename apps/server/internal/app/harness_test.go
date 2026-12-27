@@ -37,6 +37,7 @@ func offlineOptions(dir string) Options {
 		DisableChannelProfiles: true,
 		OpenRetryDelays:        []time.Duration{},
 		CommentsRetryBase:      10 * time.Millisecond,
+		FeedSettle:             20 * time.Millisecond,
 		Jobs:                   JobOptions{WatchDelay: time.Hour},
 		YouTube:                youtube.Options{FeedURL: offline + "/feed", AboutURL: offline},
 		Twitch: twitch.Options{
