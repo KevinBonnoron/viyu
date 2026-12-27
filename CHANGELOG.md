@@ -10,6 +10,7 @@
 
 ### Fixed
 
+* Open dubbed YouTube videos about three seconds sooner.
 * Show the subscriptions page sooner: count new videos from an index, compress the web client and let browsers keep it.
 * Keep **Continue watching** to one row with a **Show all** button instead of a scrollbar that covered the cards; touchscreens still swipe it, without a scrollbar.
 * Load a page of the subscriptions timeline from an index instead of sorting every stored video.

@@ -110,6 +110,7 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	log := logging.Of(app)
 
 	opts.YouTube.Runner, opts.YouTube.Log = runner, log
+	opts.YouTube.PluginDir = cmp.Or(opts.YouTube.PluginDir, filepath.Join(app.DataDir(), "ytdlp-plugins"))
 	opts.Twitch.Runner, opts.Twitch.Log = runner, log
 	opts.PeerTube.Log = log
 	platforms := all.Registry(all.Options{YouTube: opts.YouTube, Twitch: opts.Twitch, PeerTube: opts.PeerTube})

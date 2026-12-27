@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -28,9 +29,9 @@ const quickClient = "youtube:player_client=visionos"
 // watchPage reads a video from its own page: through quickClient, then through every client yt-dlp uses by default when
 // that one fails, or gives no HLS manifest and playable asks for one.
 func (p *Platform) watchPage(ctx context.Context, id, cookieFile string, playable bool) (ytEntry, error) {
-	args := []string{"--dump-json", "--no-download", "--extractor-args"}
+	args := slices.Concat(p.pluginArgs, []string{"--dump-json", "--no-download", "--extractor-args"})
 	if cookieFile == "" {
-		entries, err := ytdlp.All[ytEntry](ctx, p.runner, spec(append(args, quickClient, watchURL(id)), ""))
+		entries, err := ytdlp.All[ytEntry](ctx, p.runner, spec(slices.Concat(args, []string{quickClient, watchURL(id)}), ""))
 		if err == nil && len(entries) == 1 && (!playable || entries[0].playbackManifest().URL != "") {
 			return entries[0], nil
 		}

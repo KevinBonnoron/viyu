@@ -49,6 +49,8 @@ type Options struct {
 	FeedURL string
 	// AboutURL is the site channel pages are read from, without a trailing slash; empty uses the public YouTube one.
 	AboutURL string
+	// PluginDir is where the yt-dlp plugin of the platform is written; empty runs without it.
+	PluginDir string
 	// Log receives the failures that are not reported to the caller; nil discards them.
 	Log *slog.Logger
 }
@@ -59,7 +61,9 @@ type Platform struct {
 	http     *http.Client
 	feedURL  string
 	aboutURL string
-	log      *slog.Logger
+	// pluginArgs load the yt-dlp plugin; empty when there is none.
+	pluginArgs []string
+	log        *slog.Logger
 }
 
 var (
@@ -85,6 +89,13 @@ func New(opts Options) *Platform {
 	}
 	if p.log == nil {
 		p.log = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if opts.PluginDir != "" {
+		if err := installPlugin(opts.PluginDir); err != nil {
+			p.log.Warn("Failed to install the yt-dlp plugin, dubbed videos open slower", "error", err)
+		} else {
+			p.pluginArgs = []string{"--plugin-dirs", opts.PluginDir}
+		}
 	}
 	return p
 }
