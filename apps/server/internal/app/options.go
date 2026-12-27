@@ -35,6 +35,8 @@ type Options struct {
 	OCR series.EpisodeReader
 	// OpenRetryDelays are the pauses between the attempts at reading a video somebody opened.
 	OpenRetryDelays []time.Duration
+	// CommentsRetryBase is the pause after the first failed comment lookup of a video.
+	CommentsRetryBase time.Duration
 	// Jobs tunes the background workers (intervals, batch sizes); the zero value is production behaviour.
 	Jobs JobOptions
 }

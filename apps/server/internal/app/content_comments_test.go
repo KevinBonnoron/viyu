@@ -34,46 +34,80 @@ else
 fi
 printf '{"id":"dQw4w9WgXcQ","comments":[{"id":"comment1","author":"%s","text":"hello","timestamp":1700000000,"like_count":12,"parent":"root"},{"id":"reply1","author":"Reply","text":"reply","parent":"comment1"}]}\n' "$author"`
 
-type contentComments struct {
-	Comments   []platform.Comment `json:"comments"`
-	NextCursor string             `json:"nextCursor"`
+type commentsRow struct {
+	User      string             `json:"user"`
+	Comments  []platform.Comment `json:"comments"`
+	Error     string             `json:"error"`
+	FetchedAt string             `json:"fetched_at"`
+}
+
+// commentRows reads the comment lists of a video as the client of an account does.
+func commentRows(t *testing.T, handler http.Handler, video, token string) []commentsRow {
+	t.Helper()
+	res := request(t, handler, "/api/collections/video_comments/records?filter=(video='"+video+"')", token)
+	if strings.Contains(res.Body.String(), "secret-cookie") || strings.Contains(res.Body.String(), "/tmp/") || strings.Contains(res.Body.String(), "revision") {
+		t.Fatalf("an unsafe comments record: %s", res.Body)
+	}
+	return contentDecode[struct {
+		Items []commentsRow `json:"items"`
+	}](t, res).Items
+}
+
+// openComments asks for the comments of a video and waits for the row of user ("" for the public one) to be answered.
+func openComments(t *testing.T, handler http.Handler, video, query, token, user string) commentsRow {
+	t.Helper()
+	if res := send(t, handler, http.MethodPost, "/api/video/"+video+"/comments"+query, token, ""); res.Code != http.StatusNoContent {
+		t.Fatalf("ask for comments: %d %s", res.Code, res.Body)
+	}
+	var answered commentsRow
+	waitFor(t, "the comments", func() bool {
+		for _, row := range commentRows(t, handler, video, token) {
+			if row.User == user && (row.FetchedAt != "" || row.Error != "") {
+				answered = row
+				return true
+			}
+		}
+		return false
+	})
+	return answered
 }
 
 func TestCommentsArePublicAndConnectedOnesAreIsolatedPerAccount(t *testing.T) {
 	t.Parallel()
 	option, calls := contentDownloader(t, contentCommentsDownloader)
 	app, handler := newApp(t, option)
-	_, token := viewerOf(t, handler)
-	otherToken := tokenOf(t, testUser(t, app, "comments-other@example.test"))
+	user, token := viewerOf(t, handler)
+	other := testUser(t, app, "comments-other@example.test")
+	otherToken := tokenOf(t, other)
 	contentConnect(t, handler, token, contentCookies)
 	contentConnect(t, handler, otherToken, strings.ReplaceAll(contentCookies, "fixture-session", "other-session"))
 
-	path := "/api/video/" + storedVideo(t, app, platform.Video{ID: "dQw4w9WgXcQ"}) + "/comments"
-	for _, tc := range []struct{ path, token, author string }{
-		{path, "", "Public"},
-		{path + "?source=youtube", token, "Private"},
-		{path + "?source=youtube", otherToken, "Other"},
-		{path, token, "Public"},
-		{path, "", "Public"},
+	video := storedVideo(t, app, platform.Video{ID: "dQw4w9WgXcQ"})
+	for _, tc := range []struct{ query, token, user, author string }{
+		{"", token, "", "Public"},
+		{"?source=youtube", token, user.Id, "Private"},
+		{"?source=youtube", otherToken, other.Id, "Other"},
+		{"", otherToken, "", "Public"},
 	} {
-		res := request(t, handler, tc.path, tc.token)
-		body := contentDecode[contentComments](t, res)
-		if len(body.Comments) != 1 || body.NextCursor != "" {
-			t.Fatalf("comments: %s", res.Body)
+		row := openComments(t, handler, video, tc.query, tc.token, tc.user)
+		if len(row.Comments) != 1 {
+			t.Fatalf("comments: %+v", row)
 		}
-		comment := body.Comments[0]
+		comment := row.Comments[0]
 		if comment.ID != "comment1" || comment.Author != tc.author || comment.Text != "hello" || comment.PublishedAt != "2023-11-14T22:13:20Z" || comment.LikeCount != 12 || len(comment.Replies) != 1 {
-			t.Fatalf("%s as %q: %s", tc.path, tc.author, res.Body)
+			t.Fatalf("as %q: %+v", tc.author, row)
 		}
 		if reply := comment.Replies[0]; reply.ID != "reply1" || reply.Author != "Reply" || reply.Text != "reply" || len(reply.Replies) != 0 {
 			t.Fatalf("reply: %+v", reply)
 		}
-		if res.Header().Get("Cache-Control") != "no-store" || strings.Contains(res.Body.String(), "session") {
-			t.Fatalf("unsafe answer: %v %s", res.Header(), res.Body)
+	}
+	for _, row := range commentRows(t, handler, video, token) {
+		if row.User == other.Id {
+			t.Fatalf("an account read the comments of another account's session: %+v", row)
 		}
 	}
-	if res := anonymousRequest(t, handler, path+"?source=youtube"); res.Code != http.StatusUnauthorized {
-		t.Fatalf("anonymous connected request: %d %s", res.Code, res.Body)
+	if res := anonymousRequest(t, handler, "/api/collections/video_comments/records"); strings.Contains(res.Body.String(), "comment1") {
+		t.Fatalf("comments were read without an account: %s", res.Body)
 	}
 	// One extraction for the public list, one for each account's session.
 	if extractions := calls.count("--get-comments"); extractions != 3 {
@@ -97,20 +131,12 @@ func TestCommentsArePublicAndConnectedOnesAreIsolatedPerAccount(t *testing.T) {
 		}
 		return true
 	})
-}
 
-func TestPublicCommentsAreFetchedOnceAndReused(t *testing.T) {
-	t.Parallel()
-	option, calls := contentDownloader(t, contentCommentsDownloader)
-	app, handler := newApp(t, option)
-	path := "/api/video/" + storedVideo(t, app, platform.Video{ID: "dQw4w9WgXcQ"}) + "/comments"
-	for range 3 {
-		if res := request(t, handler, path, ""); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"author":"Public"`) {
-			t.Fatalf("public comments: %d %s", res.Code, res.Body)
-		}
+	if res := send(t, handler, http.MethodDelete, "/api/sources/youtube", token, ""); res.Code != http.StatusNoContent {
+		t.Fatalf("disconnect: %d %s", res.Code, res.Body)
 	}
-	if extractions := calls.count("--get-comments"); extractions != 1 {
-		t.Fatalf("%d comment extractions, want 1: %q", extractions, calls.all())
+	if rows := commentRows(t, handler, video, token); len(rows) != 1 || rows[0].User != "" {
+		t.Fatalf("the comments of a removed connection stayed: %+v", rows)
 	}
 }
 
@@ -118,37 +144,35 @@ func TestCommentsRefuseUnsafeInputsAndHideDownloaderFailures(t *testing.T) {
 	t.Parallel()
 	option, calls := contentDownloader(t, contentCommentsDownloader)
 	app, handler := newApp(t, option)
-	_, token := viewerOf(t, handler)
-	commentsOf := func(id string) string {
-		return "/api/video/" + storedVideo(t, app, platform.Video{ID: id}) + "/comments"
+	user, token := viewerOf(t, handler)
+	stored := func(id string) string { return storedVideo(t, app, platform.Video{ID: id}) }
+	ask := func(video, query string) int {
+		return send(t, handler, http.MethodPost, "/api/video/"+video+"/comments"+query, token, "").Code
 	}
 	for _, id := range []string{"http:127.0.0.1", "-proxy"} {
-		contentExpectError(t, request(t, handler, commentsOf(id), ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
+		contentExpectError(t, send(t, handler, http.MethodPost, "/api/video/"+stored(id)+"/comments", token, ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
+	}
+	video := stored("dQw4w9WgXcQ")
+	if code := ask(video, "?source=unknown"); code != http.StatusBadRequest {
+		t.Fatalf("unknown source: %d", code)
+	}
+	if code := ask(video, "?source=youtube"); code != http.StatusConflict {
+		t.Fatalf("a source that is not connected: %d", code)
 	}
 	if len(calls.all()) != 0 {
-		t.Fatalf("an invalid id launched the downloader: %q", calls.all())
+		t.Fatalf("a refused request launched the downloader: %q", calls.all())
 	}
-	path := commentsOf("dQw4w9WgXcQ")
-	if res := request(t, handler, path+"?source=unknown", token); res.Code != http.StatusBadRequest {
-		t.Fatalf("unknown source: %d %s", res.Code, res.Body)
-	}
-	contentExpectError(t, request(t, handler, path+"?source=youtube", token), http.StatusConflict, "SOURCE_NOT_CONNECTED")
 	for _, id := range []string{"error000001", "badjson0001"} {
-		res := request(t, handler, commentsOf(id), "")
-		contentExpectError(t, res, http.StatusBadGateway, "SOURCE_REQUEST_FAILED")
-		if strings.Contains(res.Body.String(), "secret-cookie") || strings.Contains(res.Body.String(), "/tmp/") {
-			t.Fatalf("an unsafe downloader failure: %d %s", res.Code, res.Body)
+		if row := openComments(t, handler, stored(id), "", token, ""); row.Error != "SOURCE_REQUEST_FAILED" || row.FetchedAt != "" {
+			t.Fatalf("%s: %+v", id, row)
 		}
 	}
-	if res := request(t, handler, commentsOf("empty000001"), ""); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"comments":[]`) || strings.Contains(res.Body.String(), "nextCursor") {
-		t.Fatalf("empty comments: %d %s", res.Code, res.Body)
+	if row := openComments(t, handler, stored("empty000001"), "", token, ""); row.Error != "" || row.Comments == nil || len(row.Comments) != 0 {
+		t.Fatalf("empty comments: %+v", row)
 	}
-
 	contentConnect(t, handler, token, contentCookies)
-	res := request(t, handler, commentsOf("denied00001")+"?source=youtube", token)
-	contentExpectError(t, res, http.StatusUnauthorized, "SOURCE_SESSION_INVALID")
-	if strings.Contains(res.Body.String(), "secret-cookie") || strings.Contains(res.Body.String(), "/tmp/") {
-		t.Fatalf("an unsafe connected failure: %d %s", res.Code, res.Body)
+	if row := openComments(t, handler, stored("denied00001"), "?source=youtube", token, user.Id); row.Error != "SOURCE_SESSION_INVALID" {
+		t.Fatalf("a refused session: %+v", row)
 	}
 }
 
@@ -158,7 +182,7 @@ func TestVideosWithoutACommentListHaveNone(t *testing.T) {
 	app, handler := newApp(t, option)
 	// A Twitch VOD's conversation is its chat, not a list.
 	vod := storedVideo(t, app, platform.Video{ID: "123456", Platform: "twitch", ChannelID: "channel", ChannelName: "Channel"})
-	contentExpectError(t, request(t, handler, "/api/video/"+vod+"/comments", ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
+	contentExpectError(t, send(t, handler, http.MethodPost, "/api/video/"+vod+"/comments", "", ""), http.StatusBadRequest, "INVALID_SOURCE_INPUT")
 	if len(calls.all()) != 0 {
 		t.Fatalf("the downloader was asked for a comment list that does not exist: %q", calls.all())
 	}

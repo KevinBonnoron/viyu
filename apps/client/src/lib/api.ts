@@ -13,7 +13,6 @@ import type {
   StatsPeriod,
   SubscriptionLive,
   SubscriptionRecord,
-  VideoCommentsPage,
   VideoResult,
 } from '@/types';
 import { type ApiError, apiErrorFrom } from './api-error';
@@ -106,8 +105,9 @@ export const api = {
     /** Makes the server ready to play the video; what it learns arrives in the `videos` record. */
     prepare: (videoId: string, { source, hint, signal }: Aborts & { source?: string; hint?: boolean } = {}) =>
       request<void>(path`/video/${videoId}/prepare`, { method: 'POST', query: { source, hint }, signal }),
-    comments: (videoId: string, { source, signal }: Aborts & { source?: string } = {}) =>
-      request<VideoCommentsPage>(path`/video/${videoId}/comments`, { query: { source }, signal }),
+    /** Has the server fetch the comments; they arrive in `video_comments`. */
+    requestComments: (videoId: string, { source, signal }: Aborts & { source?: string } = {}) =>
+      request<void>(path`/video/${videoId}/comments`, { method: 'POST', query: { source }, signal }),
     url: (videoId: string, { signal }: Aborts = {}) => request<VideoUrl>(path`/video/${videoId}/url`, { signal }),
     stream: streamUrl,
   },

@@ -1,13 +1,10 @@
 import { ChevronDown, ThumbsUp } from 'lucide-react';
 import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ErrorSnackbar } from '@/components/error-snackbar';
 import { LinkedText } from '@/components/linked-text';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useAbortableEffect } from '@/hooks/useAbortableEffect';
-import { api } from '@/lib/api';
-import { requestError } from '@/lib/api-error';
+import { useVideoComments } from '@/features/video/hooks/use-video-comments';
 import { cn, formatCompactNumber } from '@/lib/utils';
-import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
+import { useI18n } from '@/providers/i18n-provider';
 import type { VideoComment } from '@/types';
 
 /** One comment body and its metadata row, with an optional reply toggle for top-level comments. */
@@ -117,43 +114,18 @@ function CommentThread({ comment, language }: { comment: VideoComment; language:
 
 export function VideoComments({ videoId, source }: { videoId: string; source?: string }) {
   const { t, language } = useI18n();
-  const [comments, setComments] = useState<VideoComment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<TranslationKey>();
-  const [retry, setRetry] = useState(0);
-
-  useAbortableEffect(
-    (signal) => {
-      setLoading(true);
-      setError(undefined);
-      return api.videos
-        .comments(videoId, { source, signal })
-        .then((page) => {
-          if (!signal.aborted) {
-            setComments(page.comments);
-            setLoading(false);
-          }
-        })
-        .catch((cause: unknown) => {
-          if (!signal.aborted) {
-            setError(requestError(cause));
-            setLoading(false);
-          }
-        });
-    },
-    [videoId, source, retry],
-  );
+  const { comments, error } = useVideoComments(videoId, source);
 
   return (
     <div className="space-y-4 p-4">
-      {comments.length > 0 && (
+      {comments && comments.length > 0 && (
         <ul className="divide-y">
           {comments.map((comment) => (
             <CommentThread key={comment.id} comment={comment} language={language} />
           ))}
         </ul>
       )}
-      {loading && (
+      {!comments && !error && (
         <div role="status" aria-busy="true" aria-label={t('player.comments.loading')} className="divide-y">
           {['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'].map((position) => (
             <div key={position} aria-hidden="true" className="space-y-2 py-4 first:pt-0 last:pb-0">
@@ -166,9 +138,11 @@ export function VideoComments({ videoId, source }: { videoId: string; source?: s
         </div>
       )}
       {error && (
-        <ErrorSnackbar message={`${t('player.comments.error')} ${t(error)}`} action={t('common.retry')} onAction={() => setRetry((value) => value + 1)} />
+        <p role="status" className="text-sm text-muted-foreground">
+          {t('player.comments.error')} {t(error)}
+        </p>
       )}
-      {!loading && !error && comments.length === 0 && <p className="text-sm text-muted-foreground">{t('player.comments.empty')}</p>}
+      {comments?.length === 0 && <p className="text-sm text-muted-foreground">{t('player.comments.empty')}</p>}
     </div>
   );
 }

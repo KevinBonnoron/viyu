@@ -1177,6 +1177,84 @@
       "createRule": null,
       "updateRule": null,
       "deleteRule": null
+    },
+    {
+      "name": "video_comments",
+      "id": "pbc_4020100140",
+      "type": "base",
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "id": "json4020100141",
+          "maxSize": 8388608,
+          "name": "comments",
+          "type": "json"
+        },
+        {
+          "id": "text4020100142",
+          "name": "error",
+          "type": "text"
+        },
+        {
+          "hidden": true,
+          "id": "text4020100143",
+          "name": "revision",
+          "type": "text"
+        },
+        {
+          "id": "date4020100144",
+          "name": "fetched_at",
+          "type": "date"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "pbc_515447164",
+          "id": "relation4020100145",
+          "maxSelect": 1,
+          "name": "video",
+          "required": true,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "_pb_users_auth_",
+          "id": "relation4020100146",
+          "maxSelect": 1,
+          "name": "user",
+          "type": "relation"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_unique_video_comments ON video_comments (video, user)",
+        "CREATE INDEX idx_video_comments_user ON video_comments (user)"
+      ],
+      "listRule": "@request.auth.id != '' && (user = '' || user = @request.auth.id)",
+      "viewRule": "@request.auth.id != '' && (user = '' || user = @request.auth.id)",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null
     }
   ]
 }

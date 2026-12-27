@@ -13,7 +13,8 @@
 
 * Start a video without waiting for its details again: what is already stored shows at once and is refreshed behind playback.
 * Never open a video without its title: a video known only by its address is completed by the server first.
-* Keep loading while failed playback and Twitch chats are retried on their own, instead of showing an error with a retry button. An error only shows for what waiting cannot solve: a video that was removed, is private, restricted or not started says so at once.
+* Keep loading while failed playback, comments and Twitch chats are retried on their own, instead of showing an error with a retry button. An error only shows for what waiting cannot solve: a video that was removed, is private, restricted or not started says so at once.
+* Keep comments on the server, so they show at once the next time they are opened.
 * Open dubbed YouTube videos about three seconds sooner.
 * Stop long lookups from being cancelled and started over after 20 seconds.
 * Show the subscriptions page sooner: count new videos from an index, compress the web client and let browsers keep it.

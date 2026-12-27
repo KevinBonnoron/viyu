@@ -36,6 +36,7 @@ func offlineOptions(dir string) Options {
 		DataDir:                dir,
 		DisableChannelProfiles: true,
 		OpenRetryDelays:        []time.Duration{},
+		CommentsRetryBase:      10 * time.Millisecond,
 		YouTube:                youtube.Options{FeedURL: offline + "/feed", AboutURL: offline},
 		Twitch: twitch.Options{
 			ValidateURL: offline + "/validate", APIURL: offline + "/helix", GraphQLURL: offline + "/graphql",

@@ -149,10 +149,12 @@ func TestUnknownRecordsAreNotFound(t *testing.T) {
 	t.Parallel()
 	option, calls := contentDownloader(t, fixtureDownloaderBody)
 	_, handler := newApp(t, option)
-	for _, path := range []string{"/api/video/doesnotexist1234", "/api/video/doesnotexist1234/url", "/api/video/doesnotexist1234/comments", "/api/channel/doesnotexist123", "/api/channel/doesnotexist123/live"} {
+	for _, path := range []string{"/api/video/doesnotexist1234", "/api/video/doesnotexist1234/url", "/api/channel/doesnotexist123", "/api/channel/doesnotexist123/live"} {
 		contentExpectError(t, request(t, handler, path, ""), http.StatusNotFound, "NOT_FOUND")
 	}
-	contentExpectError(t, send(t, handler, http.MethodPost, "/api/video/doesnotexist1234/prepare", "", ""), http.StatusNotFound, "NOT_FOUND")
+	for _, path := range []string{"/api/video/doesnotexist1234/comments", "/api/video/doesnotexist1234/prepare"} {
+		contentExpectError(t, send(t, handler, http.MethodPost, path, "", ""), http.StatusNotFound, "NOT_FOUND")
+	}
 	// A platform id is not a record id: the route never guesses what it names.
 	for _, path := range []string{"/api/video/dQw4w9WgXcQ", "/api/channel/UCfixture", "/api/stream/dQw4w9WgXcQ"} {
 		if res := request(t, handler, path, ""); res.Code != http.StatusNotFound {
