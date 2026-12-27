@@ -93,7 +93,8 @@ interface Aborts {
 export const api = {
   search: (q: string, { source, platform, page = 1, signal }: Aborts & { source?: string; platform?: string; page?: number } = {}) =>
     request<SearchPage>('/search', { query: { q, page, source, platform }, signal }),
-  feed: ({ signal }: Aborts = {}) => request<VideoResult[]>('/feed', { signal }),
+  /** Tells the server that the account is there; its feeds are read from `feeds`. */
+  requestFeed: ({ signal }: Aborts = {}) => request<void>('/feed', { method: 'POST', signal }),
   recommendations: (video: string, { signal }: Aborts = {}) => request<VideoResult[]>('/recommendations', { query: { video }, signal }),
   stats: (period: StatsPeriod, { signal }: Aborts = {}) => request<Stats>('/stats', { query: { period }, signal, cache: 'no-store' }),
   resolveLink: (url: string, { signal }: Aborts = {}) => request<ResolvedLink>('/resolve', { method: 'POST', body: { url }, signal }),

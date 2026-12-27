@@ -38,10 +38,9 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 	app, handler := newApp(t, quiet, option)
 	user, token := viewerOf(t, handler)
 	_, channelID := contentSubscribe(t, app, user, "twitch", "channel", "")
-	const feedPath = "/api/feed"
 
-	// Nothing is stored yet: the feed says so at once instead of running the downloader for the page.
-	if videos := contentDecode[[]platform.Video](t, request(t, handler, feedPath, token)); len(videos) != 0 {
+	// Nothing is stored yet: the feed says so instead of running the downloader for the page.
+	if videos := libFeedOf(t, handler, token); len(videos) != 0 {
 		t.Fatalf("the feed fetched in the request: %+v", videos)
 	}
 	if err := os.WriteFile(gate, nil, 0o600); err != nil {
@@ -49,11 +48,11 @@ n=0; while [ ! -e '`+gate+`' ] && [ "$n" -lt 1200 ]; do sleep 0.05; n=$((n+1)); 
 	}
 	var videos []platform.Video
 	waitFor(t, "the refreshed listing in the feed", func() bool {
-		videos = contentDecode[[]platform.Video](t, request(t, handler, feedPath, token))
+		videos = libFeedOf(t, handler, token)
 		return len(videos) == 1
 	})
 	videoID := recordIDOf(t, app, "videos", "123", "twitch")
-	if videos[0].ID != videoID || videos[0].RecordID != videoID || videos[0].ChannelID != channelID || videos[0].Platform != "twitch" {
+	if videos[0].ID != videoID || videos[0].RecordID != videoID || videos[0].ChannelRecordID != channelID || videos[0].Platform != "twitch" {
 		t.Fatalf("feed: %+v", videos[0])
 	}
 	// The video is attributed to its actual channel, never to a channel made out of the video's own id.

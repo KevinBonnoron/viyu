@@ -40,9 +40,9 @@ type JobOptions struct {
 	Catalogs     jobs.CatalogOptions
 	Analysis     jobs.AnalysisOptions
 	UpkeepEvery  time.Duration
-	// LiveEvery and ArrivalsEvery are the pauses between two passes of the watch over the subscribed channels,
-	// WatchDelay the wait before the first ones.
-	LiveEvery, ArrivalsEvery, WatchDelay time.Duration
+	// LiveEvery, ArrivalsEvery and FeedsEvery are the pauses between two passes of the watch over the subscribed
+	// channels and over the feeds, WatchDelay the wait before the first ones.
+	LiveEvery, ArrivalsEvery, FeedsEvery, WatchDelay time.Duration
 	// Limiter bounds the background jobs running at once, every kind together; nil reads
 	// VIYU_BACKGROUND_CONCURRENCY (jobs.NewBackgroundLimiter).
 	Limiter *jobs.Limiter
@@ -68,6 +68,7 @@ const upkeepStartDelay = 2 * time.Minute
 const (
 	liveEvery     = 2 * time.Minute
 	arrivalsEvery = 15 * time.Minute
+	feedsEvery    = time.Minute
 	watchDelay    = 15 * time.Second
 )
 
@@ -155,6 +156,9 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	subscriptionsService := subscriptions.New(app, store, accountSources, platforms)
 	searchService := search.New(platforms, store, log)
 	discovery := feed.NewDiscovery(searchService, group.Go)
+	feedService := feed.New(app, store, accountSources, refresher, seriesStore, discovery)
+	feeds := feed.NewKeeper(feed.KeeperOptions{App: app, Feed: feedService, Sources: accountSources, Store: store, Spawn: group.Go, Settle: opts.FeedSettle})
+	feeds.Register(app)
 	httpapi.New(httpapi.Deps{
 		App:           app,
 		Group:         group,
@@ -170,7 +174,8 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 		Search:        searchService,
 		Accounts:      accounts.New(app, store, accountSources, platforms),
 		Subscriptions: subscriptionsService,
-		Feed:          feed.New(app, store, accountSources, refresher, seriesStore, discovery),
+		Feed:          feedService,
+		Feeds:         feeds,
 		Stats:         stats.New(app, store, accountSources),
 		Refresher:     refresher,
 		Catalogs:      catalogs,
@@ -220,6 +225,8 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	delay := cmp.Or(opts.Jobs.WatchDelay, watchDelay)
 	repeat(delay, cmp.Or(opts.Jobs.LiveEvery, liveEvery), watcher.Live)
 	repeat(delay, cmp.Or(opts.Jobs.ArrivalsEvery, arrivalsEvery), watcher.Arrivals)
+	feeds.Adopt()
+	repeat(delay, cmp.Or(opts.Jobs.FeedsEvery, feedsEvery), func(context.Context) { feeds.Sweep() })
 	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
 	return nil
 }

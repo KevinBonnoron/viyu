@@ -22,7 +22,7 @@ func (s *Server) registerLibrary(api Routes) {
 	api.POST("/api/notifications/seen", s.markNotificationsSeen)
 	api.DELETE("/api/history", s.clearHistory)
 
-	api.GET("/api/feed", s.accountFeed)
+	api.POST("/api/feed", s.requestFeed)
 	api.GET("/api/recommendations", s.recommendations)
 	api.GET("/api/stats", s.accountStats)
 }

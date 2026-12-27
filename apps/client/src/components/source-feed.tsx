@@ -1,5 +1,5 @@
 import { Video } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { PlatformBadge } from '@/components/platform-badge';
@@ -8,6 +8,7 @@ import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { VideoGrid } from '@/features/video';
 import { SubscriptionVideos } from '@/features/video/components/subscription-videos';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
+import { useHomeFeeds } from '@/hooks/useHomeFeeds';
 import { DISCOVERY_HIDDEN, NOTHING_HIDDEN } from '@/hooks/useVisibleVideos';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
@@ -95,14 +96,30 @@ export function SourceModes({
 
 export function SourceFeedView({ platform, kind }: { platform: string; kind: SourceFeedKind }) {
   const { revision } = useSources();
-  return <ConnectedFeed key={`${platform}:${kind}:${revision}`} platform={platform} kind={kind} />;
+  const key = `${platform}:${kind}:${revision}`;
+  return kind === 'home' ? <ConnectedHome key={key} platform={platform} /> : <ConnectedFeed key={key} platform={platform} kind={kind} />;
 }
 
-function ConnectedFeed({ platform, kind }: { platform: string; kind: SourceFeedKind }) {
-  const { sources } = useSources();
+function ConnectedHome({ platform }: { platform: string }) {
   const { t } = useI18n();
-  const kindLabel = kind === 'home' ? t('nav.home') : kind === 'history' ? t('nav.history') : t('nav.subscriptions');
-  const name = sources.find((source) => source.platform === platform)?.name ?? platform;
+  const { connected, loadMore } = useHomeFeeds(useMemo(() => [platform], [platform]));
+  const [feed] = connected;
+  return (
+    <ConnectedVideos
+      platform={platform}
+      kind="home"
+      videos={feed.videos}
+      loading={feed.loading}
+      onEndReached={feed.hasMore && !feed.loading && !feed.error ? () => loadMore(platform) : undefined}
+      error={feed.error}
+      retryLabel={t('sourceFeed.retry')}
+      onRetry={feed.retry}
+    />
+  );
+}
+
+function ConnectedFeed({ platform, kind }: { platform: string; kind: Exclude<SourceFeedKind, 'home'> }) {
+  const { t } = useI18n();
   const [videos, setVideos] = useState<VideoResult[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -138,8 +155,43 @@ function ConnectedFeed({ platform, kind }: { platform: string; kind: SourceFeedK
     [platform, kind, page, retry],
   );
 
-  const loadMore = hasMore && !loading && !error ? () => setPage((value) => value + 1) : undefined;
+  return (
+    <ConnectedVideos
+      platform={platform}
+      kind={kind}
+      videos={videos}
+      loading={loading}
+      onEndReached={hasMore && !loading && !error ? () => setPage((value) => value + 1) : undefined}
+      error={error}
+      retryLabel={page > 1 ? t('sourceFeed.retryPage') : t('sourceFeed.retry')}
+      onRetry={() => setRetry((value) => value + 1)}
+    />
+  );
+}
 
+function ConnectedVideos({
+  platform,
+  kind,
+  videos,
+  loading,
+  onEndReached,
+  error,
+  retryLabel,
+  onRetry,
+}: {
+  platform: string;
+  kind: SourceFeedKind;
+  videos: VideoResult[];
+  loading: boolean;
+  onEndReached?: () => void;
+  error: TranslationKey | null;
+  retryLabel: string;
+  onRetry: () => void;
+}) {
+  const { sources } = useSources();
+  const { t } = useI18n();
+  const kindLabel = kind === 'home' ? t('nav.home') : kind === 'history' ? t('nav.history') : t('nav.subscriptions');
+  const name = sources.find((source) => source.platform === platform)?.name ?? platform;
   return (
     <section className="space-y-4" aria-label={`${name} ${kindLabel}`}>
       {kind !== 'home' && (
@@ -149,14 +201,14 @@ function ConnectedFeed({ platform, kind }: { platform: string; kind: SourceFeedK
       )}
       {videos.length > 0 &&
         (kind === 'subscriptions' ? (
-          <SubscriptionVideos videos={videos} onEndReached={loadMore} />
+          <SubscriptionVideos videos={videos} onEndReached={onEndReached} />
         ) : (
           <VideoGrid
             videos={videos}
             sortByPublication={kind !== 'history'}
             historyActions={kind === 'home'}
             hidden={kind === 'history' ? NOTHING_HIDDEN : DISCOVERY_HIDDEN}
-            onEndReached={loadMore}
+            onEndReached={onEndReached}
           />
         ))}
       {loading && (
@@ -165,13 +217,7 @@ function ConnectedFeed({ platform, kind }: { platform: string; kind: SourceFeedK
           <VideoGridSkeleton fillViewport={videos.length === 0} />
         </div>
       )}
-      {error && (
-        <ErrorSnackbar
-          message={t(error)}
-          action={page > 1 ? t('sourceFeed.retryPage') : t('sourceFeed.retry')}
-          onAction={() => setRetry((value) => value + 1)}
-        />
-      )}
+      {error && <ErrorSnackbar message={t(error)} action={retryLabel} onAction={onRetry} />}
       {!loading && !error && videos.length === 0 && <EmptyState icon={Video} title={t('sourceFeed.empty', { name })} />}
     </section>
   );

@@ -37,6 +37,8 @@ type Options struct {
 	OpenRetryDelays []time.Duration
 	// CommentsRetryBase is the pause after the first failed comment lookup of a video.
 	CommentsRetryBase time.Duration
+	// FeedSettle is how long after a change of an account its feed is made again.
+	FeedSettle time.Duration
 	// Jobs tunes the background workers (intervals, batch sizes); the zero value is production behaviour.
 	Jobs JobOptions
 }

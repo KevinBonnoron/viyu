@@ -15,6 +15,8 @@ Rate limits protect the server from bursts, and the administrator can close publ
 
 - Your subscriptions, collections, history, resume positions, likes, notification markers and settings.
 - A cache of video and channel metadata fetched on behalf of users.
+- Your latest feed, and the home feed of each source you connected. The latter is read with your session every half hour
+  while you use Viyu (until a week after your last visit), is only visible to you and is deleted when you disconnect the source.
 - The comments of the videos whose comments were opened, until nobody opened them for 30 days. Those read through a
   connected source are only visible to your account and are deleted when you disconnect it.
 - Optionally, your connected-source cookies (below).

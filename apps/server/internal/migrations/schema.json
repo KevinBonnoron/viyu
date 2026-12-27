@@ -1184,6 +1184,99 @@
       "deleteRule": null
     },
     {
+      "name": "feeds",
+      "id": "pbc_4020100160",
+      "type": "base",
+      "fields": [
+        {
+          "autogeneratePattern": "[a-z0-9]{15}",
+          "id": "text3208210256",
+          "max": 15,
+          "min": 15,
+          "name": "id",
+          "pattern": "^[a-z0-9]+$",
+          "primaryKey": true,
+          "required": true,
+          "system": true,
+          "type": "text"
+        },
+        {
+          "id": "text4020100161",
+          "name": "platform",
+          "type": "text"
+        },
+        {
+          "id": "bool4020100162",
+          "name": "has_more",
+          "type": "bool"
+        },
+        {
+          "id": "text4020100163",
+          "name": "error",
+          "type": "text"
+        },
+        {
+          "id": "date4020100164",
+          "name": "fetched_at",
+          "type": "date"
+        },
+        {
+          "hidden": true,
+          "id": "date4020100165",
+          "name": "checked_at",
+          "type": "date"
+        },
+        {
+          "hidden": true,
+          "id": "date4020100166",
+          "name": "asked_at",
+          "type": "date"
+        },
+        {
+          "hidden": true,
+          "id": "text4020100167",
+          "name": "revision",
+          "type": "text"
+        },
+        {
+          "cascadeDelete": true,
+          "collectionId": "_pb_users_auth_",
+          "id": "relation4020100168",
+          "maxSelect": 1,
+          "name": "user",
+          "required": true,
+          "type": "relation"
+        },
+        {
+          "cascadeDelete": false,
+          "collectionId": "pbc_515447164",
+          "id": "relation4020100169",
+          "maxSelect": 100,
+          "name": "videos",
+          "type": "relation"
+        },
+        {
+          "name": "created",
+          "type": "autodate",
+          "onCreate": true
+        },
+        {
+          "name": "updated",
+          "type": "autodate",
+          "onCreate": true,
+          "onUpdate": true
+        }
+      ],
+      "indexes": [
+        "CREATE UNIQUE INDEX idx_unique_feed ON feeds (user, platform)"
+      ],
+      "listRule": "user = @request.auth.id",
+      "viewRule": "user = @request.auth.id",
+      "createRule": null,
+      "updateRule": null,
+      "deleteRule": null
+    },
+    {
       "name": "video_comments",
       "id": "pbc_4020100140",
       "type": "base",

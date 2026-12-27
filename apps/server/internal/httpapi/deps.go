@@ -38,6 +38,7 @@ type Deps struct {
 	Accounts      *accounts.Service
 	Subscriptions *subscriptions.Service
 	Feed          *feed.Service
+	Feeds         *feed.Keeper
 	Stats         *stats.Service
 	Refresher     *jobs.Refresher
 	Catalogs      *jobs.Catalogs

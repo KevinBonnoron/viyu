@@ -90,6 +90,8 @@ your subscriptions.
   indefinitely postpone the other channels.
   Once a live check finds a stream has ended, listing requests already in flight cannot mark it live again.
   Later listings can still discover a new stream.
+- Your **Feed** is kept ready too: it is renewed every half hour, and a few seconds after you like a video or follow a
+  channel. An account that did not come for a week finds its last feed, renewed in the background.
 - **Continue watching** also tops the **Videos** tab, below the platform filter: the unfinished videos of the channels you follow, narrowed by the
   selected channels and platform. Older eligible videos are still found when recent history belongs to other channels.
   It is hidden while you search.
