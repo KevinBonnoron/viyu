@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { api, responseError } from '@/lib/api';
+import { ApiError, Patience } from '@/lib/api-error';
 import { appendMessages, parseChatMessage } from '@/lib/chat-messages';
 import { pb } from '@/lib/pocketbase';
 import { delay, readSse, reconnectDelay, type SseEvent } from '@/lib/sse';
@@ -11,15 +12,11 @@ export type ChatLiveStatus = 'connecting' | 'ready' | 'unavailable';
 /** Messages are shown in groups this often, so a busy chat renders a few times a second rather than once per message. */
 const FLUSH_MS = 150;
 
-/** How one connection to the chat ended: for good (`unavailable`), or by a break the caller reconnects from (`dropped`). */
-type Outcome = 'unavailable' | 'dropped';
-
 /**
  * Opens the chat stream once and reads it to its end. The request is a plain `fetch` with the session's bearer token (the browser's built-in
- * SSE client cannot send one). A refusal that retrying cannot fix (a 4xx: bad channel, no longer allowed; 503: chat not
- * offered for this stream) is final; a 401 also ends the session. Any other failure throws and is retried by the caller.
+ * SSE client cannot send one). A 401 also ends the session. Rejects when the server refuses the chat or says it cannot reach it.
  */
-async function connect(login: string, signal: AbortSignal, onEvent: (event: SseEvent) => void): Promise<Outcome> {
+async function connect(login: string, signal: AbortSignal, onEvent: (event: SseEvent) => void): Promise<void> {
   const response = await fetch(api.chat.live(login), {
     headers: { Authorization: `Bearer ${pb.authStore.token}`, Accept: 'text/event-stream' },
     cache: 'no-store',
@@ -27,25 +24,26 @@ async function connect(login: string, signal: AbortSignal, onEvent: (event: SseE
     signal,
   });
   if (!response.ok) {
-    const failure = await responseError(response);
-    if ((response.status >= 400 && response.status < 500) || response.status === 503) {
-      return 'unavailable';
-    }
-    throw failure;
+    throw await responseError(response);
   }
   if (!response.body) {
     throw new Error('The chat stream has no body');
   }
-  // The server ends the stream after `unavailable`: it is not a drop to reconnect from.
   let unavailable = false;
   await readSse(response.body, signal, (event) => {
     unavailable ||= event.event === 'unavailable';
     onEvent(event);
   });
-  return unavailable ? 'unavailable' : 'dropped';
+  if (unavailable) {
+    throw new ApiError('CHAT_UNAVAILABLE', 503);
+  }
 }
 
-/** The chat of a stream in progress, over Server-Sent Events; the connection exists only while `enabled`, and is re-opened with a growing delay when it drops. */
+/**
+ * The chat of a stream in progress, over Server-Sent Events; the connection exists only while `enabled`, and is re-opened with
+ * a growing delay when it drops or when the server could not reach the chat. It is `unavailable` once the server refused it, or
+ * kept failing to reach it.
+ */
 export function useChatLive(login: string, enabled: boolean) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<ChatLiveStatus>('connecting');
@@ -60,6 +58,7 @@ export function useChatLive(login: string, enabled: boolean) {
       let pending: ChatMessage[] = [];
       let flush: number | undefined;
       let attempt = 0;
+      const patience = new Patience();
       signal.addEventListener(
         'abort',
         () => {
@@ -72,6 +71,7 @@ export function useChatLive(login: string, enabled: boolean) {
       const handle = (event: SseEvent) => {
         if (event.event === 'ready') {
           attempt = 0;
+          patience.reset();
           setStatus('ready');
         } else if (event.event === 'message') {
           const message = parseChatMessage(event.data);
@@ -88,17 +88,15 @@ export function useChatLive(login: string, enabled: boolean) {
         }
       };
       while (!signal.aborted) {
-        let outcome: Outcome = 'dropped';
         try {
-          outcome = await connect(login, signal, handle);
-        } catch {
-          // A broken connection (or an aborted one: the loop ends below) is retried.
+          await connect(login, signal, handle);
+        } catch (failure) {
+          if (!signal.aborted && !patience.allows(failure)) {
+            setStatus('unavailable');
+            return;
+          }
         }
         if (signal.aborted) {
-          return;
-        }
-        if (outcome === 'unavailable') {
-          setStatus('unavailable');
           return;
         }
         setStatus('connecting');
