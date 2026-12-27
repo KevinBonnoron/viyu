@@ -66,7 +66,8 @@ func (s *Service) NewVideos(userID string) (Notifications, error) {
 // subscription has none.
 const seenAt = `COALESCE(NULLIF(s.[[seen_at]], ''), s.[[created]])`
 
-const isStream = `COALESCE(json_extract(CASE WHEN json_valid(v.[[metadata]]) THEN v.[[metadata]] ELSE '{}' END, '$.live'), 0) = 1`
+// isStream is written as idx_videos_live is, or SQLite would read every video of the subscriptions to find the streams.
+const isStream = `CASE WHEN json_valid(v.[[metadata]]) THEN json_extract(v.[[metadata]], '$.live') END = 1`
 
 const streamStartedAt = `json_extract(CASE WHEN json_valid(v.[[metadata]]) THEN v.[[metadata]] ELSE '{}' END, '$.live_started_at')`
 
@@ -82,20 +83,24 @@ func (s *Service) newVideos(userID string, active map[string]bool) ([]NewVideos,
 		Channel string `db:"channel"`
 		Count   int    `db:"count"`
 	}
-	err := s.app.DB().NewQuery(`
-		SELECT [[v.channel]] AS [[channel]], COUNT(*) AS [[count]]
+	const notified = `
+		SELECT v.[[channel]] AS [[channel]]
 		FROM {{videos}} v
 		JOIN {{subscriptions}} s ON s.[[channel]] = v.[[channel]] AND s.[[user]] = {:user}
 		WHERE COALESCE(s.[[notify]], '') <> {:none}
-		  AND (COALESCE(v.[[subscriber_only]], 0) = 0 OR NOT EXISTS (SELECT 1 FROM {{settings}} st WHERE st.[[user]] = {:user} AND st.[[hide_subscriber_only]] = 1))
-		  AND ((` + isStream + ` AND ` + streamStartedAt + ` > ` + seenAt + `) OR (NOT (` + isStream + `)
-		    AND COALESCE(s.[[notify]], '') <> {:live} AND v.[[created]] > ` + seenAt + `
-		    AND v.[[published]] >= substr(` + seenAt + `, 1, 10) || ' ' || {:clock}
-		    AND (
-		      (substr(v.[[published]], 12) <> {:clock} AND v.[[published]] >= s.[[created]])
-		      OR (substr(v.[[published]], 12) = {:clock} AND v.[[published]] >= substr(s.[[created]], 1, 10) || ' ' || {:clock})
-		    )))
-		GROUP BY v.[[channel]]`).
+		  AND (COALESCE(v.[[subscriber_only]], 0) = 0 OR NOT EXISTS (SELECT 1 FROM {{settings}} st WHERE st.[[user]] = {:user} AND st.[[hide_subscriber_only]] = 1))`
+	err := s.app.DB().NewQuery(`
+		SELECT [[channel]], COUNT(*) AS [[count]] FROM (` + notified + `
+		  AND ` + isStream + ` AND ` + streamStartedAt + ` > ` + seenAt + `
+		UNION ALL` + notified + `
+		  AND (` + isStream + `) IS NOT TRUE
+		  AND COALESCE(s.[[notify]], '') <> {:live} AND v.[[created]] > ` + seenAt + `
+		  AND v.[[published]] >= substr(` + seenAt + `, 1, 10) || ' ' || {:clock}
+		  AND (
+		    (substr(v.[[published]], 12) <> {:clock} AND v.[[published]] >= s.[[created]])
+		    OR (substr(v.[[published]], 12) = {:clock} AND v.[[published]] >= substr(s.[[created]], 1, 10) || ' ' || {:clock})
+		  ))
+		GROUP BY [[channel]]`).
 		Bind(dbx.Params{"user": userID, "none": NotifyNone, "live": NotifyLive, "clock": dayClock}).
 		All(&rows)
 	if err != nil || len(rows) == 0 {

@@ -71,14 +71,27 @@ func TestEmbeddedClientIsServedWithSecurityHeaders(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<!doctype html><title>viyu</title>"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Mkdir(filepath.Join(dir, "assets"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "assets", "index-abc.js"), []byte("export {}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	_, handler := newApp(t, func(o *Options) { o.UIDir = dir })
-	// An address of the single-page application is served the page, with the page's headers.
-	for _, path := range []string{"/", "/watch/some-video"} {
+	if asset := anonymousRequest(t, handler, "/assets/index-abc.js"); asset.Code != http.StatusOK || !strings.Contains(asset.Header().Get("Cache-Control"), "immutable") {
+		t.Errorf("a hashed asset is downloaded on every visit: %d %v", asset.Code, asset.Header())
+	}
+	// An address of the single-page application is served the page, with the page's headers. An asset of an older
+	// build falls back to the page too: kept in its place, it would break that address for good.
+	for _, path := range []string{"/", "/watch/some-video", "/assets/index-old.js"} {
 		res := anonymousRequest(t, handler, path)
 		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "<title>viyu</title>") {
 			t.Fatalf("%s: the client page was not served: %d %s", path, res.Code, res.Body)
 		}
 		header := res.Header()
+		if header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: a browser may keep an outdated page: %v", path, header)
+		}
 		policy := header.Get("Content-Security-Policy")
 		for _, directive := range []string{
 			"default-src 'self'", "img-src 'self' https: data: blob:", "media-src 'self' blob:",
