@@ -329,7 +329,7 @@ func TestPeerTubeChannelListingLiveAndSubscription(t *testing.T) {
 	t.Parallel()
 	fixture, peertube := contentPeerTubeFixture(t)
 	app, handler := newApp(t, peertube)
-	user, token := viewerOf(t, handler)
+	user, _ := viewerOf(t, handler)
 	enableSource(t, app, user.Id, "peertube")
 	stored := storedChannel(t, app, "peertube", fixture.channelID(), "Studio")
 
@@ -360,10 +360,8 @@ func TestPeerTubeChannelListingLiveAndSubscription(t *testing.T) {
 		t.Fatalf("subscribing: status=%d %s", res.Code, res.Body)
 	}
 
-	// The subscriptions page shows the stream with the instance's own preview picture.
-	contentSubscribe(t, app, user, "peertube", fixture.channelID(), "Studio")
-	streams := contentDecode[[]contentLiveStream](t, request(t, handler, "/api/subscriptions/live", token))
-	if len(streams) != 1 || streams[0].Platform != "peertube" || streams[0].Thumbnail != "http://"+fixture.host+"/lazy-static/previews/a.jpg" {
-		t.Fatalf("subscriptions live: %+v", streams)
+	// The channel shows the stream with the instance's own preview picture.
+	if stream := contentStreamOf(t, app, "peertube", fixture.channelID()); stream == nil || stream.RecordID != live.RecordID || stream.Thumbnail != "http://"+fixture.host+"/lazy-static/previews/a.jpg" {
+		t.Fatalf("the stream of the channel: %+v", stream)
 	}
 }

@@ -40,6 +40,9 @@ type JobOptions struct {
 	Catalogs     jobs.CatalogOptions
 	Analysis     jobs.AnalysisOptions
 	UpkeepEvery  time.Duration
+	// LiveEvery and ArrivalsEvery are the pauses between two passes of the watch over the subscribed channels,
+	// WatchDelay the wait before the first ones.
+	LiveEvery, ArrivalsEvery, WatchDelay time.Duration
 	// Limiter bounds the background jobs running at once, every kind together; nil reads
 	// VIYU_BACKGROUND_CONCURRENCY (jobs.NewBackgroundLimiter).
 	Limiter *jobs.Limiter
@@ -60,6 +63,13 @@ const upkeepEvery = time.Hour
 
 // upkeepStartDelay leaves the first minutes after a start to the requests and to the catalog scheduler.
 const upkeepStartDelay = 2 * time.Minute
+
+// The watch over the subscribed channels: the platforms' feeds are themselves up to 15 minutes old.
+const (
+	liveEvery     = 2 * time.Minute
+	arrivalsEvery = 15 * time.Minute
+	watchDelay    = 15 * time.Second
+)
 
 // running is what a started application holds on to.
 type running struct {
@@ -140,7 +150,7 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	chatOptions := opts.Chat
 	chatOptions.Spawn = group.Go
 	commentsService := comments.New(comments.Options{App: app, Platforms: platforms, Cookies: accountSources, Spawn: group.Go, RetryBase: opts.CommentsRetryBase})
-	liveService := live.New(live.Options{App: app, Platforms: platforms, Store: store, Spawn: group.Go, Log: log})
+	liveService := live.New(live.Options{Platforms: platforms, Store: store, Spawn: group.Go, Log: log})
 
 	subscriptionsService := subscriptions.New(app, store, accountSources, platforms)
 	searchService := search.New(platforms, store, log)
@@ -194,17 +204,22 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, analysisEvery, analysis.WakeAll)
 	})
-	upkeep := jobs.NewUpkeep(app, accountSources, refresher, liveService)
-	group.Go(func(ctx context.Context) {
-		every := cmp.Or(opts.Jobs.UpkeepEvery, upkeepEvery)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(min(upkeepStartDelay, every)):
-		}
-		upkeep.Run(ctx)
-		janitor(ctx, every, func() { upkeep.Run(ctx) })
-	})
+	repeat := func(delay, every time.Duration, run func(ctx context.Context)) {
+		group.Go(func(ctx context.Context) {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(min(delay, every)):
+			}
+			run(ctx)
+			janitor(ctx, every, func() { run(ctx) })
+		})
+	}
+	repeat(upkeepStartDelay, cmp.Or(opts.Jobs.UpkeepEvery, upkeepEvery), jobs.NewUpkeep(app, accountSources, refresher).Run)
+	watcher := jobs.NewWatcher(app, platforms, accountSources, refresher, liveService)
+	delay := cmp.Or(opts.Jobs.WatchDelay, watchDelay)
+	repeat(delay, cmp.Or(opts.Jobs.LiveEvery, liveEvery), watcher.Live)
+	repeat(delay, cmp.Or(opts.Jobs.ArrivalsEvery, arrivalsEvery), watcher.Arrivals)
 	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
 	return nil
 }

@@ -18,7 +18,6 @@ func (s *Server) registerContent(api Routes) {
 	api.POST("/api/video/{videoId}/comments", s.requestComments)
 	api.GET("/api/channel/{id}", s.channel)
 	api.GET("/api/channel/{id}/live", s.channelLive)
-	api.GET("/api/subscriptions/live", s.subscriptionsLive)
 	api.GET("/api/chat/live/{login}", s.chatLive)
 	api.GET("/api/chat/vod/{id}", s.chatVOD)
 	api.GET("/api/stream/{videoId}", s.stream)

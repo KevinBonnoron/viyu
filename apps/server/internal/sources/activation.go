@@ -51,21 +51,6 @@ func (s *Service) RequireEnabled(userID, platformID string) error {
 	return nil
 }
 
-// KeepEnabled drops the channels of platforms the account turned off.
-func (s *Service) KeepEnabled(userID string, channels []*core.Record) ([]*core.Record, error) {
-	active, err := s.Activations(userID)
-	if err != nil {
-		return nil, err
-	}
-	kept := make([]*core.Record, 0, len(channels))
-	for _, channel := range channels {
-		if enabled, known := active[channel.GetString("platform")]; known && enabled {
-			kept = append(kept, channel)
-		}
-	}
-	return kept, nil
-}
-
 // SetEnabled records the account's choice for a platform.
 func (s *Service) SetEnabled(userID, platformID string, enabled bool) error {
 	if _, ok := s.platforms.Get(platformID); !ok {

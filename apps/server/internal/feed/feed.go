@@ -319,7 +319,7 @@ func (s *Service) subscriptionChannelIDs(ctx context.Context, userID string) ([]
 }
 
 // streamIDs tells which of the videos are stored as a stream in progress (their metadata says so until the
-// live lookup finds the channel over, see live.Service.Reconcile), by record id.
+// live lookup finds the channel over, see live.Service.Check), by record id.
 func (s *Service) streamIDs(videos []platform.Video) (map[string]bool, error) {
 	ids := make([]any, 0, len(videos))
 	for _, video := range videos {

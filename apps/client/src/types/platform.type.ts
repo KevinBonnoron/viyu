@@ -85,12 +85,19 @@ export interface ChannelLive {
   category?: string;
 }
 
-/** A subscribed channel that is live now, with the preview picture of its stream. */
-export interface SubscriptionLive extends ChannelLive {
-  platform: Platform;
-  channelId: string;
-  channelRecordId: string;
+/** A stream in progress as its channel's record names it. */
+export interface ChannelStream {
+  recordId: string;
+  title: string;
+  viewers: number;
+  category?: string;
   thumbnail: string;
+}
+
+/** A subscribed channel that is live now. */
+export interface SubscriptionLive extends ChannelStream {
+  platform: Platform;
+  channelRecordId: string;
 }
 
 /** How many videos a subscribed creator released since the account last looked. */

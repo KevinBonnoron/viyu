@@ -63,6 +63,9 @@ type Platform interface {
 	// answer leaves the listing as it is.
 	EnrichListing(ctx context.Context, channelID string, videos []Video)
 
+	// LatestVideos lists the native ids of a channel's newest videos without a downloader process, for the watch
+	// that looks at every subscribed channel; nil when the channel has none or the platform cannot tell.
+	LatestVideos(ctx context.Context, channelID string) ([]string, error)
 	LiveStream(ctx context.Context, channelID string) (LiveStream, error)
 	LiveThumbnail(stream LiveStream) string
 	// EndLive says what to forget of a channel found not to be live.

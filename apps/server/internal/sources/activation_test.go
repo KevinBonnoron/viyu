@@ -94,29 +94,6 @@ func TestRequireEnabledAppliesTheAccountsChoice(t *testing.T) {
 	}
 }
 
-func TestKeepEnabledDropsTheChannelsOfPlatformsTheAccountTurnedOff(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	user := newUser(t, f.app, "keep@example.test")
-	if err := f.svc.SetEnabled(user.Id, betaID, false); err != nil {
-		t.Fatal(err)
-	}
-	collection, err := f.app.FindCollectionByNameOrId("channels")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var channels []*core.Record
-	for _, id := range []string{alphaID, betaID, gammaID, "unknown"} {
-		channel := core.NewRecord(collection)
-		channel.Set("platform", id)
-		channels = append(channels, channel)
-	}
-	kept, err := f.svc.KeepEnabled(user.Id, channels)
-	if err != nil || len(kept) != 1 || kept[0].GetString("platform") != alphaID {
-		t.Fatalf("kept: %v %v", kept, err)
-	}
-}
-
 func TestConnectionNeedsAnEnabledSourceAndSurvivesTurningItOff(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

@@ -15,6 +15,7 @@ const channel = (id: string, name: string, platform = 'youtube'): ChannelRecord 
   platform_created_at: '',
   totals: null,
   synced: null,
+  live: null,
   created: '',
   updated: '',
 });

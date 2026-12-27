@@ -52,7 +52,11 @@ a search, a video):
 
 - The whole catalog of a subscribed channel is listed again 24 to 30 hours after its last complete listing, the oldest
   first; channels drift apart instead of all coming due together. Opening a channel lists it as before.
-- After a start, catalog listings resume after a minute and feed refreshes after two, instead of all at once.
+- New videos and streams of subscribed channels are looked for all the time, through the platforms' public feeds, which cost
+  a small request each. yt-dlp only runs for a channel whose feed names something new, and once an hour per YouTube channel
+  to find streams its feed left out. This watch is not counted in `VIYU_BACKGROUND_CONCURRENCY`: it runs at most 3 yt-dlp
+  processes at once, mostly in the first minutes after a start.
+- After a start, catalog listings resume after a minute and channel refreshes after two, instead of all at once.
 - A lookup that fails (a channel listing, a video page, a channel profile, a thumbnail) is retried later and later: from
   minutes or an hour, doubling each time. After several failures in a row it is parked: tried again after a week for a
   channel catalog, a month for the rest. A restart does not reset this.

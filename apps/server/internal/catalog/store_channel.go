@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"database/sql"
+	"errors"
 	"math"
 	"strings"
 	"time"
@@ -37,6 +39,35 @@ func MetadataFresh(r *core.Record, now time.Time) bool {
 // VideoFresh is false for a video that was never fetched (a stub a file named).
 func VideoFresh(r *core.Record, now time.Time) bool {
 	return fresh(r.GetDateTime("fetched_at").Time(), now)
+}
+
+// Stream is the live field of a channels record: the stream in progress, addressed by its videos record.
+type Stream struct {
+	RecordID  string  `json:"recordId"`
+	Title     string  `json:"title"`
+	Viewers   float64 `json:"viewers"`
+	Category  string  `json:"category,omitempty"`
+	Thumbnail string  `json:"thumbnail"`
+}
+
+// SetStream stores what the channel is broadcasting now, nil for nothing. A channel that is not stored is left out.
+func (s *Store) SetStream(platformID, nativeID string, stream *Stream) error {
+	return s.write(func(tx *Store) error {
+		r, err := tx.FindChannel(platformID, nativeID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var stored *Stream
+		_ = r.UnmarshalJSONField("live", &stored)
+		if (stored == nil) == (stream == nil) && (stream == nil || *stored == *stream) {
+			return nil
+		}
+		r.Set("live", stream)
+		return tx.app.Save(r)
+	})
 }
 
 func profileMissing(r *core.Record) bool {

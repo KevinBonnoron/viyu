@@ -83,8 +83,9 @@ collection; the last chip, **Organize**, opens the collections screen (**Create 
 avatars toggle a filter; selecting a channel narrows the timeline and the search field filters titles. The sidebar counts
 your subscriptions.
 
-- The server refreshes the channels you follow in the background, once an hour when they went stale; cached videos show
-  immediately and new ones appear as they are stored.
+- The server follows your channels whether or not anybody has Viyu open: it looks for new videos every 15 minutes and for
+  streams every few minutes. YouTube's public feeds can themselves be 15 minutes late. What is stored shows immediately and
+  new videos appear by themselves.
   When the queue is full, the next pass starts with the first channel that could not be queued, so repeated failures do not
   indefinitely postpone the other channels.
   Once a live check finds a stream has ended, listing requests already in flight cannot mark it live again.

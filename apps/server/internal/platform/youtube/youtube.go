@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/cache"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/safehttp"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/ytdlp"
@@ -63,7 +64,9 @@ type Platform struct {
 	aboutURL string
 	// pluginArgs load the yt-dlp plugin; empty when there is none.
 	pluginArgs []string
-	log        *slog.Logger
+	// quiet holds, per channel, the feed of streams that was current when none was in progress.
+	quiet *cache.TTL[string, string]
+	log   *slog.Logger
 }
 
 var (
@@ -78,6 +81,7 @@ func New(opts Options) *Platform {
 		panic("youtube: Options.Runner is required")
 	}
 	p := &Platform{runner: opts.Runner, http: opts.HTTP, feedURL: opts.FeedURL, aboutURL: strings.TrimSuffix(opts.AboutURL, "/"), log: opts.Log}
+	p.quiet = cache.New[string, string](cache.Options{TTL: streamRecheck, Max: 4096})
 	if p.http == nil {
 		p.http = safehttp.Public()
 	}

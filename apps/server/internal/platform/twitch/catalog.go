@@ -21,8 +21,45 @@ const catalogQuery = `query ViyuCatalog($login: String!, $first: Int!, $after: C
   }
 }`
 
+const latestQuery = `query ViyuLatest($login: String!) {
+  user(login: $login) { videos(first: 10, sort: TIME) { edges { node { id } } } }
+}`
+
 // processingThumbnail is the placeholder Twitch serves for a broadcast it is still processing.
 const processingThumbnail = "/_404/"
+
+func (p *Platform) LatestVideos(ctx context.Context, login string) ([]string, error) {
+	var response struct {
+		Data *struct {
+			User *struct {
+				Videos *struct {
+					Edges []struct {
+						Node *struct {
+							ID string `json:"id"`
+						} `json:"node"`
+					} `json:"edges"`
+				} `json:"videos"`
+			} `json:"user"`
+		} `json:"data"`
+		Errors []json.RawMessage `json:"errors"`
+	}
+	if err := p.graphQL(ctx, map[string]any{"query": latestQuery, "variables": map[string]any{"login": login}}, publicClientID, "", &response); err != nil {
+		return nil, fail(err)
+	}
+	if len(response.Errors) != 0 || response.Data == nil {
+		return nil, apierr.RequestFailed().WithCause(errUnexpectedAnswer)
+	}
+	if response.Data.User == nil || response.Data.User.Videos == nil {
+		return nil, nil
+	}
+	var ids []string
+	for _, edge := range response.Data.User.Videos.Edges {
+		if edge.Node != nil && vodIDPattern.MatchString(edge.Node.ID) {
+			ids = append(ids, edge.Node.ID)
+		}
+	}
+	return ids, nil
+}
 
 type catalogSyncer struct{ p *Platform }
 

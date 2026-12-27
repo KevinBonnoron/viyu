@@ -3,7 +3,6 @@ package jobs
 import (
 	"context"
 	"slices"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,27 +13,6 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-type reconcileFunc func(context.Context, []*core.Record)
-
-func (f reconcileFunc) Reconcile(ctx context.Context, channels []*core.Record) { f(ctx, channels) }
-
-type reconciled struct {
-	mu     sync.Mutex
-	passes [][]string
-}
-
-func (r *reconciled) Reconcile(_ context.Context, channels []*core.Record) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.passes = append(r.passes, ids(channels))
-}
-
-func (r *reconciled) all() [][]string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return slices.Clone(r.passes)
-}
-
 func (w *world) follow(t *testing.T, user, channel *core.Record) {
 	t.Helper()
 	w.record(t, "subscriptions", map[string]any{"user": user.Id, "channel": channel.Id})
@@ -44,7 +22,7 @@ func TestUpkeepQueuesTheStaleSubscribedChannelsOfEveryAccountOnceWithoutBlocking
 	t.Parallel()
 	w := newWorld(t)
 	r, l := w.refresher(t, RefresherOptions{})
-	upkeep := NewUpkeep(w.app, w.sources, r, &reconciled{})
+	upkeep := NewUpkeep(w.app, w.sources, r)
 
 	shared := w.staleChannel(t, "UCshared")
 	solo := w.staleChannel(t, "UCsolo")
@@ -107,29 +85,6 @@ func TestUpkeepQueuesTheStaleSubscribedChannelsOfEveryAccountOnceWithoutBlocking
 	}
 }
 
-func TestUpkeepReconcilesOnlySubscribedChannelsThatStillHaveAStoredStream(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	r, _ := w.refresher(t, RefresherOptions{})
-	live := &reconciled{}
-	upkeep := NewUpkeep(w.app, w.sources, r, live)
-
-	streaming := w.freshChannel(t, "UCstreaming")
-	quiet := w.freshChannel(t, "UCquiet")
-	w.freshChannel(t, "UCstranger")
-	for _, channel := range []string{"UCstreaming", "UCstranger"} {
-		w.video(t, platform.Video{ID: "stream-" + channel, Platform: alpha, Title: "On air", Live: true, ChannelID: channel, ChannelName: channel})
-	}
-	user := w.user(t)
-	w.follow(t, user, streaming)
-	w.follow(t, user, quiet)
-
-	upkeep.Run(context.Background())
-	if got := live.all(); len(got) != 1 || !slices.Equal(got[0], []string{"UCstreaming"}) {
-		t.Fatalf("reconciled %v, want only the followed channel that still has a stream", got)
-	}
-}
-
 func TestUpkeepDoesNotLetAnOlderQueuedListingRestoreLive(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -144,7 +99,7 @@ func TestUpkeepDoesNotLetAnOlderQueuedListingRestoreLive(t *testing.T) {
 	w.alpha.listing = func(ctx context.Context, id string, _ int) (platform.Channel, []platform.Video, error) {
 		videos := []platform.Video{{ID: "replay", Platform: alpha, Title: "Replay", Live: true, ChannelID: id, ChannelName: "Race"}}
 		if calls.Add(1) == 1 {
-			// The answer now exists but cannot reach the store until reconciliation has finished.
+			// The answer now exists but cannot reach the store until the stream was found over.
 			close(listingRead)
 			select {
 			case <-releaseListing:
@@ -154,19 +109,9 @@ func TestUpkeepDoesNotLetAnOlderQueuedListingRestoreLive(t *testing.T) {
 		}
 		return platform.Channel{ID: id, Platform: alpha, Name: "Race"}, videos, nil
 	}
-	reconcileErr := make(chan error, 1)
-	live := reconcileFunc(func(context.Context, []*core.Record) {
-		<-listingRead
-		reconcileErr <- w.store.EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"UCrace"}})
-	})
-	upkeep := NewUpkeep(w.app, w.sources, r, live)
-	returned := make(chan struct{})
-	go func() {
-		upkeep.Run(context.Background())
-		close(returned)
-	}()
-	receive(t, returned, "upkeep to return while the older listing is blocked")
-	if err := receive(t, reconcileErr, "live reconciliation"); err != nil {
+	NewUpkeep(w.app, w.sources, r).Run(context.Background())
+	receive(t, listingRead, "the older listing")
+	if err := w.store.EndLive(alpha, platform.LiveEnd{ChannelIDs: []string{"UCrace"}}); err != nil {
 		t.Fatal(err)
 	}
 	close(releaseListing)
@@ -179,7 +124,7 @@ func TestUpkeepDoesNotLetAnOlderQueuedListingRestoreLive(t *testing.T) {
 		t.Fatalf("the older listing restored live: %+v, %v", record, err)
 	}
 
-	// A listing started after reconciliation is a new observation, not part of the fence.
+	// A listing started afterwards is a new observation, not part of the fence.
 	_, err = r.Channel(context.Background(), alpha, "UCrace")
 	if err != nil {
 		t.Fatalf("the newer listing failed: %v", err)
@@ -198,13 +143,13 @@ func TestUpkeepPrioritizesPreviouslyRefusedChannelsAfterFailingListings(t *testi
 	now := func() time.Time { return time.Unix(0, clock.Load()) }
 	r, l := w.refresher(t, RefresherOptions{Concurrency: 1, Retry: time.Hour, Now: now})
 	r.queue.opts.MaxUnfinished = 1
-	upkeep := NewUpkeep(w.app, w.sources, r, &reconciled{})
+	upkeep := NewUpkeep(w.app, w.sources, r)
 	user := w.user(t)
 	for _, id := range []string{"UCfirst", "UCsecond", "UClast"} {
 		w.follow(t, user, w.staleChannel(t, id))
 		l.fail[id] = true
 	}
-	channels, err := upkeep.subscribedChannels()
+	channels, err := subscribedChannels(w.app, w.sources)
 	if err != nil {
 		t.Fatal(err)
 	}

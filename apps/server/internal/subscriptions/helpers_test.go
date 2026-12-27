@@ -1,14 +1,10 @@
 package subscriptions
 
 import (
-	"context"
-	"database/sql"
 	"errors"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -181,21 +177,4 @@ func requireCode(t testing.TB, err error, status int, code string) {
 	if safe.Status != status || (code != "" && safe.Code != code) {
 		t.Fatalf("error %d %s %q, want %d %s", safe.Status, safe.Code, safe.Message, status, code)
 	}
-}
-
-// countQueries counts the queries fn runs that read the table.
-func countQueries(app core.App, table string, fn func()) int {
-	var count atomic.Int32
-	for _, builder := range []dbx.Builder{app.ConcurrentDB(), app.NonconcurrentDB()} {
-		db := builder.(*dbx.DB)
-		previous := db.QueryLogFunc
-		db.QueryLogFunc = func(_ context.Context, _ time.Duration, query string, _ *sql.Rows, _ error) {
-			if strings.Contains(query, "FROM `"+table+"`") {
-				count.Add(1)
-			}
-		}
-		defer func() { db.QueryLogFunc = previous }()
-	}
-	fn()
-	return int(count.Load())
 }

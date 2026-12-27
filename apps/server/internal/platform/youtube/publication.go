@@ -3,9 +3,13 @@ package youtube
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -14,6 +18,13 @@ import (
 const (
 	feedTimeout = 8 * time.Second
 	feedLimit   = 2 << 20
+)
+
+// The playlists YouTube keeps for the tabs of a channel, named by the channel id with another prefix. The feed of the
+// channel itself mixes the tabs, Shorts included.
+const (
+	videosTab  = "UULF"
+	streamsTab = "UULV"
 )
 
 // publication is what the RSS feed knows of a video.
@@ -50,7 +61,7 @@ func (p *Platform) EnrichListing(ctx context.Context, channel string, videos []p
 	if !channelIDPattern.MatchString(channel) {
 		return
 	}
-	entries, err := p.feedEntries(ctx, channel)
+	entries, err := p.feedEntries(ctx, url.Values{"channel_id": {channel}})
 	if err != nil {
 		p.log.Warn("Channel publication dates unavailable", "channel", channel, "error", err)
 		return
@@ -67,10 +78,37 @@ func (p *Platform) EnrichListing(ctx context.Context, channel string, videos []p
 	}
 }
 
-func (p *Platform) feedEntries(ctx context.Context, channel string) (map[string]publication, error) {
+var errNoFeed = errors.New("youtube: only a canonical channel id has feeds")
+
+// LatestVideos reads the feed of the channel's Videos tab.
+func (p *Platform) LatestVideos(ctx context.Context, channel string) ([]string, error) {
+	ids, err := p.tabFeed(ctx, videosTab, channel)
+	if errors.Is(err, errNoFeed) {
+		return nil, nil
+	}
+	return ids, err
+}
+
+// tabFeed lists, sorted, the ids of the latest videos of one tab of the channel; a tab that never had any has no feed.
+func (p *Platform) tabFeed(ctx context.Context, tab, channel string) ([]string, error) {
+	if !channelIDPattern.MatchString(channel) {
+		return nil, errNoFeed
+	}
+	entries, err := p.feedEntries(ctx, url.Values{"playlist_id": {tab + strings.TrimPrefix(channel, "UC")}})
+	var status *statusError
+	if errors.As(err, &status) && status.status == http.StatusNotFound {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return slices.Sorted(maps.Keys(entries)), nil
+}
+
+func (p *Platform) feedEntries(ctx context.Context, query url.Values) (map[string]publication, error) {
 	ctx, cancel := context.WithTimeout(ctx, feedTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.feedURL+"?channel_id="+url.QueryEscape(channel), nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, p.feedURL+"?"+query.Encode(), nil)
 	if err != nil {
 		return nil, err
 	}

@@ -450,57 +450,27 @@ func libLiveTwitch(t *testing.T) (func(*Options), *atomic.Int32) {
 	}, &requests
 }
 
-func TestSubscriptionsLiveSkipsPlatformsTheAccountTurnedOff(t *testing.T) {
+func TestTheWatchSkipsPlatformsNobodyUses(t *testing.T) {
 	t.Parallel()
 	liveChannel := libChannelID("live")
-	binary := testutil.Script(t, "yt-dlp", `echo call >> "$(dirname "$0")/calls"
-case "$*" in
+	binary := testutil.Script(t, "yt-dlp", `case "$*" in
  *channel/`+liveChannel+`/streams*) printf '%s\n' '{"_type":"playlist","id":"`+liveChannel+`","entries":[{"id":"livestream1","title":"On air","live_status":"is_live","view_count":55}]}' ;;
  *) echo 'unexpected YouTube fixture URL' >&2; exit 9 ;;
 esac`)
-	youtubeCalls := func() int {
-		data, err := os.ReadFile(filepath.Join(filepath.Dir(binary), "calls"))
-		if err != nil {
-			return 0
-		}
-		return strings.Count(string(data), "call")
-	}
 	twitchOption, twitchRequests := libLiveTwitch(t)
-	app, handler := libApp(t, libBinary(binary), twitchOption)
+	app, handler := libApp(t, libBinary(binary), twitchOption, watchingLive)
 	owner := testUser(t, app, "live-activation@example.test")
 	token := tokenOf(t, owner)
+	libFail(t, libActivate(t, handler, token, "twitch", false), http.StatusOK, "")
 	libSubscribe(t, app, owner, "twitch", "zerator", "ZeratoR")
 	libSubscribe(t, app, owner, "youtube", liveChannel, "On air")
-	const path = "/api/subscriptions/live"
-	platformsOf := func() []string {
-		t.Helper()
-		var found []string
-		for _, stream := range libOK[[]struct {
-			Platform string `json:"platform"`
-		}](t, request(t, handler, path, token)) {
-			found = append(found, stream.Platform)
-		}
-		return found
-	}
 
-	libFail(t, libActivate(t, handler, token, "twitch", false), http.StatusOK, "")
-	if got := platformsOf(); strings.Join(got, ",") != "youtube" {
-		t.Fatalf("only the enabled platform can be live: %v", got)
-	}
-	if twitchRequests.Load() != 0 {
+	waitFor(t, "the stream of the enabled platform", func() bool { return contentStreamOf(t, app, "youtube", liveChannel) != nil })
+	if twitchRequests.Load() != 0 || contentStreamOf(t, app, "twitch", "zerator") != nil {
 		t.Fatalf("Twitch was asked %d time(s) about a disabled source", twitchRequests.Load())
 	}
-
-	// And the other way around: the platform that is on again is asked, the one that is off is not.
 	libFail(t, libActivate(t, handler, token, "twitch", true), http.StatusOK, "")
-	libFail(t, libActivate(t, handler, token, "youtube", false), http.StatusOK, "")
-	youtubeBefore := youtubeCalls()
-	if got := platformsOf(); strings.Join(got, ",") != "twitch" {
-		t.Fatalf("only the enabled platform can be live: %v", got)
-	}
-	if youtubeCalls() != youtubeBefore {
-		t.Fatal("YouTube was asked about a disabled source")
-	}
+	waitFor(t, "the platform that is on again to be asked", func() bool { return contentStreamOf(t, app, "twitch", "zerator") != nil })
 }
 
 func TestAccountTransferCarriesSourceChoicesAndSkipsUnknownPlatforms(t *testing.T) {

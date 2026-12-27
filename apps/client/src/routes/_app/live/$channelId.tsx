@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { RecordPlayer } from '@/features/video/components/record-player';
 import { PlayerSkeleton } from '@/features/video/components/video-player';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
+import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
 import { ChannelLink } from '@/lib/links';
@@ -40,6 +41,9 @@ function LivePage() {
 function ChannelStream({ channel }: { channel: ChannelRef }) {
   const { t } = useI18n();
   const [live, setLive] = useState<ChannelLive | null>(null);
+  // What the server last saw plays at once; the lookup confirms it meanwhile.
+  const stored = useChannelProfile(channel.id)?.live;
+  const streamId = live ? (live.live ? live.recordId : undefined) : stored?.recordId;
   const [error, setError] = useState<TranslationKey | null>(null);
   const [attempt, setAttempt] = useState(0);
   useAbortableEffect(
@@ -82,8 +86,8 @@ function ChannelStream({ channel }: { channel: ChannelRef }) {
     [channel.id, attempt],
   );
 
-  if (live?.live && live.recordId) {
-    return <RecordPlayer videoId={live.recordId} />;
+  if (streamId) {
+    return <RecordPlayer videoId={streamId} />;
   }
   if (live) {
     return (
