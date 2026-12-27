@@ -40,6 +40,7 @@ type fakePlatform struct {
 	listing  func(ctx context.Context, id string, limit int) (platform.Channel, []platform.Video, error)
 	metadata func(ctx context.Context, id string) (platform.Video, error)
 	enrich   func(videos []platform.Video)
+	latest   func(channelID string) ([]string, error)
 }
 
 func (p *fakePlatform) ID() string                                             { return p.id }
@@ -64,6 +65,10 @@ func (p *fakePlatform) VideoMetadata(ctx context.Context, id, _ string) (platfor
 		return platform.Video{}, context.DeadlineExceeded
 	}
 	return p.metadata(ctx, id)
+}
+
+func (p *fakePlatform) LatestVideos(_ context.Context, channelID string) ([]string, error) {
+	return p.latest(channelID)
 }
 
 func (p *fakePlatform) EnrichListing(_ context.Context, _ string, videos []platform.Video) {

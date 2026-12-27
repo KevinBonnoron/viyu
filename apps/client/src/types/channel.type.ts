@@ -1,5 +1,5 @@
 import type { PocketBaseRecord } from './base.type';
-import type { ChannelResult, Platform } from './platform.type';
+import type { ChannelResult, ChannelStream, Platform } from './platform.type';
 
 export interface ChannelRecord extends PocketBaseRecord {
   platform_id: string;
@@ -16,6 +16,8 @@ export interface ChannelRecord extends PocketBaseRecord {
    * `series_at` is the `listing_at` the stored series were last inferred from.
    */
   synced: { metadata_at?: string; listing_at?: string; series_at?: string } | null;
+  /** What the channel is broadcasting now; kept up to date for the channels somebody subscribes to. */
+  live: ChannelStream | null;
 }
 
 /** Several subscribed channels of one creator on different platforms, shown as one filter entry. */

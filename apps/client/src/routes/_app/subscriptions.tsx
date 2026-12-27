@@ -153,15 +153,7 @@ function SubscriptionsPage() {
     [subscriptions, language],
   );
   const grouping = useGroupSubscriptions();
-  const subscriptionKey = useMemo(
-    () =>
-      subscriptions
-        .map((subscription) => subscription.id)
-        .sort()
-        .join(','),
-    [subscriptions],
-  );
-  const live = useSubscriptionsLive(isReady && subscriptionKey !== '', subscriptionKey);
+  const live = useSubscriptionsLive(useMemo(() => subscriptions.map((subscription) => subscription.channel).sort(), [subscriptions]));
   // A bubble is live when any channel it stands for is.
   const liveFilters = useMemo(() => {
     const channels = new Set(live.map((item) => `${item.platform}:${item.channelRecordId}`));
@@ -471,7 +463,6 @@ function LocalSubscriptions({
       const channel = channels.get(item.channelRecordId);
       if (
         !channel ||
-        !item.recordId ||
         (activePlatform && item.platform !== activePlatform) ||
         !matchesChannels(selectedChannels, { platform: item.platform, channelId: item.channelRecordId })
       ) {
@@ -497,7 +488,7 @@ function LocalSubscriptions({
           description: '',
           tags: [],
           published: '',
-          viewCount: item.viewers ?? 0,
+          viewCount: item.viewers,
           likeCount: null,
           dislikeCount: null,
           live: true,

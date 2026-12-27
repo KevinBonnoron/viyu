@@ -4,6 +4,8 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
@@ -47,7 +49,11 @@ func freshVideoQuery(now time.Time) dbx.Expression {
 }
 
 // refreshTarget is what a background refresh needs to list a channel.
-type refreshTarget struct{ platform, id string }
+type refreshTarget struct {
+	platform, id string
+	// arrived are the new videos the listing is made for, empty for a routine refresh.
+	arrived string
+}
 
 // Refresher keeps the listings of subscribed channels fresh in the background, for the reads and the upkeep
 // that must never wait for a downloader, and lists a public channel for the callers who want the answer.
@@ -60,6 +66,9 @@ type Refresher struct {
 	now       func() time.Time
 	queue     *Queue[string, refreshTarget, struct{}]
 	ledger    *Ledger
+	// unlisted holds, per channel, the new videos its last listing was made for: one that still lacks them is not
+	// made again for the same ones.
+	unlisted sync.Map
 }
 
 // NewRefresher builds a Refresher. spawn owns the goroutines of the background queue (jobs.Group.Go).
@@ -94,7 +103,10 @@ func NewRefresher(app core.App, platforms *platform.Registry, store *catalog.Sto
 		Now:           opts.Now,
 		Limiter:       opts.Limiter,
 		Run: func(ctx context.Context, channelID string, target refreshTarget) (struct{}, error) {
-			_, err := r.Channel(ctx, target.platform, target.id)
+			_, stored, err := r.list(ctx, target.platform, target.id)
+			if stored && target.arrived != "" {
+				r.unlisted.Store(channelID, target.arrived)
+			}
 			if recordErr := recordLookup(ctx, r.ledger, channelID, err, taskCode("refresh")); recordErr != nil {
 				logging.Of(r.app).Warn("Failed to record a channel lookup", "id", target.id, "error", recordErr)
 			}
@@ -111,24 +123,31 @@ func NewRefresher(app core.App, platforms *platform.Registry, store *catalog.Sto
 }
 
 func (r *Refresher) Channel(ctx context.Context, platformID, nativeID string) (platform.Channel, error) {
+	info, _, err := r.list(ctx, platformID, nativeID)
+	return info, err
+}
+
+// list also tells whether the videos were stored: a listing that could not be is still an answer.
+func (r *Refresher) list(ctx context.Context, platformID, nativeID string) (info platform.Channel, stored bool, err error) {
 	p, ok := r.platforms.Get(platformID)
 	if !ok {
-		return platform.Channel{}, apierr.InvalidInput("Unknown video platform.")
+		return platform.Channel{}, false, apierr.InvalidInput("Unknown video platform.")
 	}
 	observation := r.store.ObserveListing()
 	defer observation.Done()
 	info, videos, err := p.ChannelListing(ctx, nativeID, r.opts.ListingSize, "")
 	if err != nil {
-		return platform.Channel{}, apierr.From(err)
+		return platform.Channel{}, false, apierr.From(err)
 	}
 	p.EnrichListing(ctx, info.ID, videos)
-	if err := r.store.StoreListing(videos, observation); err != nil {
-		logging.Of(r.app).Warn("Failed to cache channel videos", "id", nativeID, "platform", platformID, "error", err)
+	storeErr := r.store.StoreListing(videos, observation)
+	if storeErr != nil {
+		logging.Of(r.app).Warn("Failed to cache channel videos", "id", nativeID, "platform", platformID, "error", storeErr)
 	}
 	if err := r.store.StoreChannel(&info); err != nil {
 		logging.Of(r.app).Warn("Failed to cache channel info", "id", nativeID, "platform", platformID, "error", err)
 	}
-	return info, nil
+	return info, storeErr == nil, nil
 }
 
 func NeedsRefresh(app core.App, channel *core.Record) bool {
@@ -200,6 +219,16 @@ func recordIDs(records []*core.Record) []string {
 // pass asks again.
 func (r *Refresher) Schedule(channels []*core.Record) {
 	r.scheduleFrom(channels, "")
+}
+
+// Arrived lists the channel because it published videos that are not stored, however fresh it looks. A listing that
+// failed is made again when they are reported again.
+func (r *Refresher) Arrived(channel *core.Record, videoIDs []string) {
+	arrived := strings.Join(slices.Sorted(slices.Values(videoIDs)), " ")
+	if listed, ok := r.unlisted.Load(channel.Id); ok && listed == arrived {
+		return
+	}
+	r.queue.Restart(channel.Id, refreshTarget{platform: channel.GetString("platform"), id: channel.GetString("platform_id"), arrived: arrived})
 }
 
 // Upkeep supplies id-ordered channels and starts each pass at the first id refused by the previous one.

@@ -159,6 +159,11 @@
           "type": "json"
         },
         {
+          "id": "json4020100151",
+          "name": "live",
+          "type": "json"
+        },
+        {
           "name": "created",
           "type": "autodate",
           "onCreate": true

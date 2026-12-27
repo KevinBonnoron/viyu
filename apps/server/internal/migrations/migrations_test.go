@@ -148,7 +148,7 @@ func TestFinalSchemaShape(t *testing.T) {
 	if videos, ok := collection(t, app, "playlists").Fields.GetByName("videos").(*core.RelationField); !ok || videos.CascadeDelete || videos.MaxSelect <= 1 {
 		t.Errorf("playlists.videos must be a multi relation that does not cascade: %#v", videos)
 	}
-	if got := strings.Join(collection(t, app, "channels").Fields.FieldNames(), ","); got != "id,platform,platform_id,name,thumbnail,description,platform_created_at,country,totals,synced,created,updated" {
+	if got := strings.Join(collection(t, app, "channels").Fields.FieldNames(), ","); got != "id,platform,platform_id,name,thumbnail,description,platform_created_at,country,totals,synced,live,created,updated" {
 		t.Errorf("channels fields: %s", got)
 	}
 	if got := strings.Join(collection(t, app, "series").Fields.FieldNames(), ","); got != "id,name,thumbnail,latest_published,order,channel,videos,created,updated" {

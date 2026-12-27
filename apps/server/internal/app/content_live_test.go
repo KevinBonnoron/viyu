@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
-	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -199,88 +198,65 @@ func TestTheLiveRouteEndsTheStreamsOfAChannelThatIsNotLive(t *testing.T) {
 	}
 }
 
-func TestTheUpkeepClearsStreamsThatEndedWithoutAnyRequest(t *testing.T) {
-	t.Parallel()
-	twitch, _ := contentTwitchServer(t, contentTwitchLive(map[string]bool{"gone": false}, nil))
-	app, handler := newApp(t, twitch, func(o *Options) { o.Jobs.UpkeepEvery = 20 * time.Millisecond })
-	user, _ := viewerOf(t, handler)
-	_, channelID := contentSubscribe(t, app, user, "twitch", "gone", "Gone")
-	channel, err := app.FindRecordById("channels", channelID)
+func watchingLive(o *Options) { o.Jobs.LiveEvery = 20 * time.Millisecond }
+
+// contentStreamOf reads what clients see of the stream of a channel, nil when it names none.
+func contentStreamOf(t *testing.T, app core.App, platformID, nativeID string) *catalog.Stream {
+	t.Helper()
+	record, err := newStore(app).FindChannel(platformID, nativeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	catalog.SetSynced(channel, catalog.Synced{MetadataAt: types.NowDateTime()})
-	if err := app.Save(channel); err != nil {
+	var stream *catalog.Stream
+	if err := record.UnmarshalJSONField("live", &stream); err != nil {
 		t.Fatal(err)
 	}
-	contentLiveVideo(t, app, "twitch", "gone", "gone", false)
+	return stream
+}
 
-	waitFor(t, "the upkeep to clear the record of the finished stream", func() bool {
+func TestTheWatchClearsStreamsThatEndedWithoutAnyRequest(t *testing.T) {
+	t.Parallel()
+	twitch, _ := contentTwitchServer(t, contentTwitchLive(map[string]bool{"gone": false}, nil))
+	app, handler := newApp(t, twitch, watchingLive)
+	user, _ := viewerOf(t, handler)
+	contentLiveVideo(t, app, "twitch", "gone", "gone", false)
+	contentSubscribe(t, app, user, "twitch", "gone", "Gone")
+
+	waitFor(t, "the watch to clear the record of the finished stream", func() bool {
 		_, err := newStore(app).FindVideo("twitch", "gone")
 		return err != nil
 	})
 }
 
-// contentLiveStream is one entry of the subscriptions' live list.
-type contentLiveStream struct {
-	Platform  string  `json:"platform"`
-	ChannelID string  `json:"channelId"`
-	Live      bool    `json:"live"`
-	RecordID  string  `json:"recordId"`
-	Title     string  `json:"title"`
-	Viewers   float64 `json:"viewers"`
-	Thumbnail string  `json:"thumbnail"`
-}
-
-func TestSubscriptionsLiveListsOnlyTheSubscribedChannelsThatAreLive(t *testing.T) {
+func TestTheWatchFindsTheSubscribedChannelsThatAreLiveWithoutAnyRequest(t *testing.T) {
 	t.Parallel()
-	option, calls := contentDownloader(t, contentStreamsDownloader)
-	twitch, requests := contentTwitchServer(t, contentTwitchLive(map[string]bool{"zerator": true, "xqc": false, "stranger": true}, nil))
-	app, handler := newApp(t, option, twitch)
-	user, token := viewerOf(t, handler)
-	stranger := testUser(t, app, "live-stranger@example.test")
-	_, zerator := contentSubscribe(t, app, user, "twitch", "zerator", "ZeratoR")
-	contentSubscribe(t, app, user, "twitch", "xqc", "xQc")
-	_, onAir := contentSubscribe(t, app, user, "youtube", contentLiveChannel, "On air")
-	contentSubscribe(t, app, user, "youtube", contentQuietChannel, "Quiet")
-	contentSubscribe(t, app, stranger, "twitch", "stranger", "Stranger")
-
-	const path = "/api/subscriptions/live"
-	res := request(t, handler, path, token)
-	streams := contentDecode[[]contentLiveStream](t, res)
-	if len(streams) != 2 {
-		t.Fatalf("only the two live channels of this account are expected: %s", res.Body)
+	option, _ := contentDownloader(t, contentStreamsDownloader)
+	twitch, _ := contentTwitchServer(t, contentTwitchLive(map[string]bool{"zerator": true, "xqc": false, "stranger": true}, nil))
+	app, handler := newApp(t, option, twitch, watchingLive)
+	user, _ := viewerOf(t, handler)
+	storedChannel(t, app, "twitch", "stranger", "Stranger")
+	for _, channel := range []string{"zerator", "xqc"} {
+		contentSubscribe(t, app, user, "twitch", channel, channel)
 	}
-	// Most watched first: Twitch's fixture reports 321 viewers, the YouTube stream 55. Channels and streams are
-	// addressed by record id at the boundary.
-	if got := streams[0]; got.Platform != "twitch" || got.ChannelID != zerator || !got.Live || got.RecordID != recordIDOf(t, app, "videos", "zerator", "twitch") || got.Viewers != 321 || got.Thumbnail == "" {
+	for _, channel := range []string{contentLiveChannel, contentQuietChannel} {
+		contentSubscribe(t, app, user, "youtube", channel, channel)
+	}
+
+	waitFor(t, "both streams", func() bool {
+		return contentStreamOf(t, app, "twitch", "zerator") != nil && contentStreamOf(t, app, "youtube", contentLiveChannel) != nil
+	})
+	if got := contentStreamOf(t, app, "twitch", "zerator"); got.RecordID != recordIDOf(t, app, "videos", "zerator", "twitch") || got.Viewers != 321 || got.Category != "World of Warcraft" || got.Thumbnail == "" {
 		t.Fatalf("twitch stream: %+v", got)
 	}
-	if got := streams[1]; got.Platform != "youtube" || got.ChannelID != onAir || got.RecordID != recordIDOf(t, app, "videos", "livestream1", "youtube") || got.Title != "On air" || got.Thumbnail != "https://i.ytimg.com/vi/livestream1/hqdefault_live.jpg" {
+	if got := contentStreamOf(t, app, "youtube", contentLiveChannel); got.RecordID != recordIDOf(t, app, "videos", "livestream1", "youtube") || got.Title != "On air" || got.Thumbnail != "https://i.ytimg.com/vi/livestream1/hqdefault_live.jpg" {
 		t.Fatalf("youtube stream: %+v", got)
 	}
-	// The thumbnail is a picture address that happens to name the stream; no field carries a native id.
-	if body := res.Body.String(); strings.Contains(body, `"videoId"`) || strings.Contains(body, `"channelId":"zerator"`) || strings.Contains(body, `"recordId":"livestream1"`) {
-		t.Fatalf("a native id left the server: %s", body)
+	for platformID, channel := range map[string]string{"twitch": "xqc", "youtube": contentQuietChannel} {
+		if got := contentStreamOf(t, app, platformID, channel); got != nil {
+			t.Fatalf("%s is not live: %+v", channel, got)
+		}
 	}
-
-	twitchRequests, lookups := requests.Load(), calls.count("/streams")
-	if again := request(t, handler, path, token); again.Code != http.StatusOK || requests.Load() != twitchRequests || calls.count("/streams") != lookups {
-		t.Fatalf("a repeated lookup must come from the cache: status=%d, %d new Twitch requests, %d new stream lookups", again.Code, requests.Load()-twitchRequests, calls.count("/streams")-lookups)
-	}
-}
-
-func TestSubscriptionsLiveAnswersTheAccountsOwnList(t *testing.T) {
-	t.Parallel()
-	option, _ := contentDownloader(t, "exit 1")
-	app, handler := newApp(t, option)
-	owner := testUser(t, app, "sub-live-owner@example.test")
-	if res := anonymousRequest(t, handler, "/api/subscriptions/live"); res.Code != http.StatusUnauthorized {
-		t.Fatalf("anonymous request: %d %s", res.Code, res.Body)
-	}
-	// Without subscriptions the list is empty, not null.
-	res := request(t, handler, "/api/subscriptions/live", tokenOf(t, owner))
-	if res.Code != http.StatusOK || strings.TrimSpace(res.Body.String()) != "[]" {
-		t.Fatalf("status=%d body=%s", res.Code, res.Body)
+	if got := contentStreamOf(t, app, "twitch", "stranger"); got != nil {
+		t.Fatalf("a channel nobody follows was looked up: %+v", got)
 	}
 }

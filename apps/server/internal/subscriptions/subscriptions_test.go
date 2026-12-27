@@ -8,8 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"ganigeorgiev.com/pocketbase/dbx"
-
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/catalog"
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
@@ -481,37 +479,6 @@ func TestPruneCreatorsDeletesCreatorsBelowTwoSubscriptions(t *testing.T) {
 	}
 	if f.creator(t, lone.Id) != "" {
 		t.Fatal("the subscription of a pruned creator still points at it")
-	}
-}
-
-func TestSubscribedListsTheChannelsOfOneAccountInOneQuery(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	mine, other := f.user(t, "subscribed@example.test"), f.user(t, "subscribed-other@example.test")
-	first := f.subscribe(t, mine, alpha, "first", "First")
-	second := f.subscribe(t, mine, beta, "second", "Second")
-	f.subscribe(t, other, alpha, "elsewhere", "Elsewhere")
-	if channels, err := f.service.Subscribed(f.user(t, "subscribed-empty@example.test").Id); err != nil || len(channels) != 0 {
-		t.Fatalf("no subscription: %v %v", channels, err)
-	}
-	var got []string
-	queries := countQueries(f.app, "channels", func() {
-		channels, err := f.service.Subscribed(mine.Id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, channel := range channels {
-			got = append(got, channel.Id)
-		}
-	})
-	if len(got) != 2 || !(got[0] == first.GetString("channel") && got[1] == second.GetString("channel") || got[1] == first.GetString("channel") && got[0] == second.GetString("channel")) {
-		t.Fatalf("subscribed channels: %v", got)
-	}
-	if queries != 1 {
-		t.Fatalf("channels were read with %d queries, want 1", queries)
-	}
-	if n := f.count(t, subscriptionsCollection, dbx.HashExp{"user": mine.Id}); n != 2 {
-		t.Fatalf("fixture: %d", n)
 	}
 }
 

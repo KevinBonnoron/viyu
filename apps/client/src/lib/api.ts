@@ -11,7 +11,6 @@ import type {
   SourceFeedKind,
   Stats,
   StatsPeriod,
-  SubscriptionLive,
   SubscriptionRecord,
   VideoResult,
 } from '@/types';
@@ -126,7 +125,6 @@ export const api = {
     ungroup: (creator: string) => request<SubscriptionRecord[]>('/subscriptions/ungroup', { method: 'POST', body: { creator } }),
     renameGroup: (creator: string, name: string) => request<CreatorRecord>('/subscriptions/rename-group', { method: 'POST', body: { creator, name } }),
     detach: (subscription: string) => request<SubscriptionRecord[]>('/subscriptions/detach', { method: 'POST', body: { subscription } }),
-    live: ({ signal }: Aborts = {}) => request<SubscriptionLive[]>('/subscriptions/live', { signal }),
   },
 
   notifications: {

@@ -500,6 +500,15 @@ func (p *Platform) ChannelListing(ctx context.Context, id string, limit int, _ s
 	return info, videos, nil
 }
 
+func (p *Platform) LatestVideos(ctx context.Context, id string) ([]string, error) {
+	_, videos, err := p.ChannelListing(ctx, id, 10, "")
+	ids := make([]string, len(videos))
+	for i, video := range videos {
+		ids[i] = video.ID
+	}
+	return ids, err
+}
+
 // creation is the instant a channel was created, from the instance's timestamp; a malformed one is unknown.
 func creation(createdAt string) string {
 	if created, err := time.Parse(time.RFC3339Nano, createdAt); err == nil {

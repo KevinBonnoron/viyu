@@ -53,7 +53,7 @@ func setup(t *testing.T, p *fake) (*Service, *catalog.Store, core.App) {
 	t.Cleanup(group.Stop)
 	registry := platform.NewRegistry(p)
 	store := catalog.New(app, registry, catalog.Options{})
-	return New(Options{App: app, Platforms: registry, Store: store, Spawn: group.Go}), store, app
+	return New(Options{Platforms: registry, Store: store, Spawn: group.Go}), store, app
 }
 
 func TestALiveStreamIsStoredAddressedByRecordIDAndCached(t *testing.T) {
@@ -135,98 +135,82 @@ func TestAChannelFoundOverClearsItsLiveVideos(t *testing.T) {
 	}
 }
 
-func TestSubscribedKeepsTheChannelsThatAreLiveMostWatchedFirst(t *testing.T) {
+// streamOf reads what clients see of the channel's stream.
+func streamOf(t *testing.T, app core.App, channelID string) *catalog.Stream {
+	t.Helper()
+	record, err := app.FindRecordById("channels", channelID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stream *catalog.Stream
+	if err := record.UnmarshalJSONField("live", &stream); err != nil {
+		t.Fatal(err)
+	}
+	return stream
+}
+
+func TestTheChannelNamesItsStreamWhileItLasts(t *testing.T) {
 	t.Parallel()
+	var live, fail atomic.Bool
+	live.Store(true)
 	p := &fake{id: "twitch"}
-	p.lookup = func(id string) (platform.LiveStream, error) {
-		switch id {
-		case "big":
-			return platform.LiveStream{Live: true, VideoID: "vbig", Viewers: 100}, nil
-		case "small":
-			return platform.LiveStream{Live: true, VideoID: "vsmall", Viewers: 5}, nil
+	p.lookup = func(string) (platform.LiveStream, error) {
+		if fail.Load() {
+			return platform.LiveStream{}, context.DeadlineExceeded
 		}
-		return platform.LiveStream{}, nil
+		return platform.LiveStream{Live: live.Load(), VideoID: "s1", Title: "On air", Viewers: 7, Category: "Games"}, nil
 	}
-	service, store, _ := setup(t, p)
-	var records []*core.Record
-	for _, id := range []string{"idle", "small", "big"} {
-		record, err := store.UpsertChannel("twitch", id, id, "")
-		if err != nil {
-			t.Fatal(err)
-		}
-		records = append(records, record)
+	service, store, app := setup(t, p)
+	channel, err := store.UpsertChannel("twitch", "chan", "Channel", "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	streams, err := service.Subscribed(context.Background(), records)
-	if err != nil || len(streams) != 2 || streams[0].ChannelID != records[2].Id || streams[1].ChannelID != records[1].Id {
-		t.Fatalf("streams: %+v %v", streams, err)
+	service.Check(context.Background(), channel)
+	video, err := store.FindVideo("twitch", "s1")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.HasPrefix(streams[0].Thumbnail, "https://img.test/") {
-		t.Fatalf("thumbnail: %q", streams[0].Thumbnail)
+	want := catalog.Stream{RecordID: video.Id, Title: "On air", Viewers: 7, Category: "Games", Thumbnail: "https://img.test/s1.jpg"}
+	if got := streamOf(t, app, channel.Id); got == nil || *got != want {
+		t.Fatalf("stream %+v, want %+v", got, want)
 	}
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := service.Subscribed(cancelled, records); err == nil {
-		t.Fatal("a cancelled request was answered")
+
+	// A lookup that fails says nothing of the stream.
+	fail.Store(true)
+	service.statuses.Delete("twitch:chan")
+	service.Check(context.Background(), channel)
+	if streamOf(t, app, channel.Id) == nil {
+		t.Fatal("a failed lookup ended the stream")
+	}
+
+	fail.Store(false)
+	live.Store(false)
+	service.Check(context.Background(), channel)
+	if got := streamOf(t, app, channel.Id); got != nil {
+		t.Fatalf("the channel still names a stream that ended: %+v", got)
 	}
 }
 
-func TestSubscribedLeavesAQuietChannelAloneUntilItIsSeenLive(t *testing.T) {
+func TestCheckLeavesAQuietChannelAlone(t *testing.T) {
 	t.Parallel()
 	var live atomic.Bool
 	p := &fake{id: "twitch"}
 	p.lookup = func(string) (platform.LiveStream, error) {
 		return platform.LiveStream{Live: live.Load(), VideoID: "stream"}, nil
 	}
-	service, store, _ := setup(t, p)
+	service, store, app := setup(t, p)
 	channel, err := store.UpsertChannel("twitch", "chan", "Channel", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	subscribed := func() int {
-		t.Helper()
-		streams, err := service.Subscribed(context.Background(), []*core.Record{channel})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return len(streams)
-	}
-	subscribed()
+	service.Check(context.Background(), channel)
 	live.Store(true)
 	service.statuses.Delete("twitch:chan")
-	if n := subscribed(); n != 0 || p.calls.Load() != 1 {
-		t.Fatalf("a quiet channel was looked up again: %d streams, %d calls", n, p.calls.Load())
-	}
-	if !service.Lookup(context.Background(), "twitch", "chan").Live {
-		t.Fatal("the channel's own page must not wait")
-	}
-	if n := subscribed(); n != 1 {
-		t.Fatalf("a channel known to be live is left out: %d streams", n)
-	}
-}
-
-func TestReconcileLooksOnlyAtChannelsWithAFlaggedVideo(t *testing.T) {
-	t.Parallel()
-	p := &fake{id: "twitch"}
-	p.lookup = func(string) (platform.LiveStream, error) { return platform.LiveStream{}, nil }
-	service, store, app := setup(t, p)
-	quiet, err := store.UpsertChannel("twitch", "quiet", "Quiet", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	flagged, err := store.UpsertChannel("twitch", "flagged", "Flagged", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	video := platform.Video{ID: "old", Platform: "twitch", ChannelID: "flagged", ChannelName: "Flagged", Title: "t", Live: true}
-	if err := store.StoreVideo(&video); err != nil {
-		t.Fatal(err)
-	}
-	service.Reconcile(context.Background(), []*core.Record{quiet, flagged})
+	service.Check(context.Background(), channel)
 	if p.calls.Load() != 1 {
-		t.Fatalf("lookups: %d, want only the channel with a flagged video", p.calls.Load())
+		t.Fatalf("a quiet channel was looked up again: %d calls", p.calls.Load())
 	}
-	record, err := app.FindRecordById("videos", video.RecordID)
-	if err != nil || catalog.MetadataOf(record).Live {
-		t.Fatalf("flag not cleared: %v %v", record, err)
+	if !service.Lookup(context.Background(), "twitch", "chan").Live || streamOf(t, app, channel.Id) == nil {
+		t.Fatal("the channel's own page must not wait")
 	}
 }

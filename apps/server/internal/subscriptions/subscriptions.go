@@ -75,17 +75,6 @@ func conflict(message string) *apierr.Error {
 	return apierr.New(http.StatusConflict, apierr.CodeConflict, message)
 }
 
-// Subscribed returns the channel records an account is subscribed to, in one query.
-func (s *Service) Subscribed(userID string) ([]*core.Record, error) {
-	channels, err := s.app.FindAllRecords(channelsCollection, dbx.NewExp(
-		"{{"+channelsCollection+"}}.[[id]] IN (SELECT [[channel]] FROM {{"+subscriptionsCollection+"}} WHERE [[user]] = {:user})",
-		dbx.Params{"user": userID}))
-	if err != nil {
-		return nil, apierr.Internal("Failed to read the subscriptions", err)
-	}
-	return channels, nil
-}
-
 // Create subscribes the account to a channel, addressed by its record id: every surface that shows a channel
 // stored it first, and the platform and name of a client are never trusted. The channel's platform must be
 // turned on for the account. creatorID, when set, is an existing creator of the same
