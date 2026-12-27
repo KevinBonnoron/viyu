@@ -48,6 +48,8 @@ type JobOptions struct {
 // janitorEvery is how often the in-memory caches drop what expired.
 const janitorEvery = time.Minute
 
+const commentsPurgeEvery = time.Hour
+
 // analysisEvery is how often the analysis looks at every subscribed channel again: no read of the series wakes
 // the catalogs that came due any more.
 const analysisEvery = time.Hour
@@ -137,7 +139,7 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	mediaProxy := media.New(media.Options{Platforms: platforms, Cookies: accountSources, Lookup: videoDetails.Manifest, HTTP: opts.MediaHTTP, Spawn: group.Go})
 	chatOptions := opts.Chat
 	chatOptions.Spawn = group.Go
-	commentsService := comments.New(comments.Options{Platforms: platforms, Cookies: accountSources, Spawn: group.Go})
+	commentsService := comments.New(comments.Options{App: app, Platforms: platforms, Cookies: accountSources, Spawn: group.Go, RetryBase: opts.CommentsRetryBase})
 	liveService := live.New(live.Options{App: app, Platforms: platforms, Store: store, Spawn: group.Go, Log: log})
 
 	subscriptionsService := subscriptions.New(app, store, accountSources, platforms)
@@ -171,13 +173,23 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 		group.Go(jobs.NewProfileBackfill(app, platforms, store, accountSources, profilesWake, opts.Jobs.Profiles).Run)
 		group.Go(jobs.NewPublicationBackfill(app, platforms, store, accountSources, publicationsWake, opts.Jobs.Publications).Run)
 	}
+	if err := commentsService.Resume(); err != nil {
+		log.Warn("Failed to resume the comment lookups", "error", err)
+	}
 	group.Go(analysis.Run)
 	if err := catalogs.Resume(); err != nil {
 		log.Warn("Failed to resume the channel listings", "error", err)
 	}
 	group.Go(catalogs.Run)
 	group.Go(func(ctx context.Context) {
-		janitor(ctx, janitorEvery, mediaProxy.Purge, videoDetails.Purge, commentsService.Purge, liveService.Purge, discovery.Purge)
+		janitor(ctx, janitorEvery, mediaProxy.Purge, videoDetails.Purge, liveService.Purge, discovery.Purge)
+	})
+	group.Go(func(ctx context.Context) {
+		janitor(ctx, commentsPurgeEvery, func() {
+			if err := commentsService.Purge(); err != nil {
+				log.Warn("Failed to purge the stored comments", "error", err)
+			}
+		})
 	})
 	group.Go(func(ctx context.Context) {
 		janitor(ctx, analysisEvery, analysis.WakeAll)

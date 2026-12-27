@@ -15,7 +15,7 @@ func (s *Server) registerContent(api Routes) {
 	api.GET("/api/video/{videoId}", s.video)
 	api.GET("/api/video/{videoId}/url", s.videoURL)
 	api.POST("/api/video/{videoId}/prepare", s.prepareVideo)
-	api.GET("/api/video/{videoId}/comments", s.videoComments)
+	api.POST("/api/video/{videoId}/comments", s.requestComments)
 	api.GET("/api/channel/{id}", s.channel)
 	api.GET("/api/channel/{id}/live", s.channelLive)
 	api.GET("/api/subscriptions/live", s.subscriptionsLive)

@@ -26,7 +26,7 @@ func TestRoutesThatReachTheNetworkRequireAnAccount(t *testing.T) {
 		{http.MethodGet, "/api/video/" + video, ""},
 		{http.MethodGet, "/api/video/" + video + "?source=youtube", ""},
 		{http.MethodGet, "/api/video/" + video + "/url", ""},
-		{http.MethodGet, "/api/video/" + video + "/comments", ""},
+		{http.MethodPost, "/api/video/" + video + "/comments", ""},
 		{http.MethodPost, "/api/video/" + video + "/prepare", ""},
 		{http.MethodGet, "/api/channel/" + channel, ""},
 		{http.MethodGet, "/api/channel/" + channel + "?source=youtube", ""},

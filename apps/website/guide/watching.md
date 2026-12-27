@@ -66,8 +66,9 @@ vertical rail beside the video on wide layouts. Touch targets stay at least 44 p
 
 ## Comments and chat
 
-- **YouTube** shows top-level comments, loaded separately from the video so a failure can be retried without interrupting
-  playback. **PeerTube** shows top-level comments.
+- **YouTube** and **PeerTube** show top-level comments. The server fetches them the first time somebody opens the section
+  and keeps them, so they show at once afterwards. If the platform does not answer, it tries again for a while and they
+  appear by themselves; the section shows an error once it gives up, and opening it again starts over.
 - **Twitch** shows the chat. For a live stream it is live; for a VOD it replays in sync with the playhead. The chat is
   read-only, and shows emotes, colours, replies and a badge counting messages received while the panel is closed. If Twitch
   cannot be reached, the section says the chat is unavailable.

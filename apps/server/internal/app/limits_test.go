@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,8 +41,8 @@ func TestChatLiveRefusesAnAccountOverItsConnectionCap(t *testing.T) {
 	})
 }
 
-// Concurrent requests for the comments of one video share one downloader run, whoever asks, and the answer is
-// kept for the requests that follow.
+// Requests for the comments of one video share one downloader run, whoever asks, and the list is kept for the
+// requests that follow.
 func TestCommentFetchIsSharedByConcurrentRequests(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -53,39 +52,29 @@ until [ -e '` + release + `' ]; do sleep 0.02; done
 printf '{"id":"dQw4w9WgXcQ","comments":[{"id":"one","author":"Public","text":"hello","parent":"root"}]}\n'`
 	app, handler := newApp(t, withDownloader(t, script))
 	video := storedVideo(t, app, platform.Video{ID: "dQw4w9WgXcQ"})
-	viewerOf(t, handler) // the account is made on this goroutine, not lazily inside the concurrent requests
+	_, token := viewerOf(t, handler)
 	count := func() int {
 		data, _ := os.ReadFile(calls)
 		return strings.Count(string(data), "call\n")
 	}
 
-	answers := make([]*httptest.ResponseRecorder, 3)
 	var asked sync.WaitGroup
-	ask := func(i int) {
-		asked.Add(1)
-		go func() {
-			defer asked.Done()
-			answers[i] = request(t, handler, "/api/video/"+video+"/comments", "")
-		}()
+	for range 3 {
+		asked.Go(func() {
+			if res := send(t, handler, http.MethodPost, "/api/video/"+video+"/comments", token, ""); res.Code != http.StatusNoContent {
+				t.Errorf("ask for comments: %d %s", res.Code, res.Body)
+			}
+		})
 	}
-	ask(0)
+	asked.Wait()
 	waitFor(t, "the downloader started", func() bool { return count() == 1 })
-	ask(1)
-	ask(2)
 	if err := os.WriteFile(release, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	asked.Wait()
-	for i, res := range answers {
-		var body struct {
-			Comments []map[string]any `json:"comments"`
+	for range 2 {
+		if row := openComments(t, handler, video, "", token, ""); len(row.Comments) != 1 || row.Error != "" {
+			t.Fatalf("comments: %+v", row)
 		}
-		if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil || res.Code != http.StatusOK || len(body.Comments) != 1 {
-			t.Fatalf("request %d: %d %s %v", i, res.Code, res.Body, err)
-		}
-	}
-	if res := request(t, handler, "/api/video/"+video+"/comments", ""); res.Code != http.StatusOK {
-		t.Fatalf("later request: %d %s", res.Code, res.Body)
 	}
 	if got := count(); got != 1 {
 		t.Fatalf("extractions: %d, want 1", got)

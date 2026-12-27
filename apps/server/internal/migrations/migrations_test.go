@@ -100,7 +100,7 @@ func TestSchemaFollowsFieldOrder(t *testing.T) {
 			}
 		}
 	}
-	if checked != 13 {
+	if checked != 14 {
 		t.Fatalf("%d collections checked", checked)
 	}
 }
@@ -227,6 +227,7 @@ func TestRuleStrings(t *testing.T) {
 		{"source_connections", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
 		{"playlists", "@request.auth.id != ''", "@request.auth.id != ''", "<nil>", "<nil>", "<nil>"},
 		{"jobs", "<nil>", "<nil>", "<nil>", "<nil>", "<nil>"},
+		{"video_comments", public + " && (user = '' || user = @request.auth.id)", public + " && (user = '' || user = @request.auth.id)", "<nil>", "<nil>", "<nil>"},
 	} {
 		c := collection(t, app, tc.name)
 		if got := ruleOf(c.ListRule); got != tc.list {

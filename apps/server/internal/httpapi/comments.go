@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"net/http"
-
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
@@ -10,10 +8,10 @@ import (
 	"github.com/KevinBonnoron/viyu/apps/server/internal/platform"
 )
 
-// videoComments answers GET /api/video/{videoId}/comments: the comment list of a video, public unless the
-// request names a connected source (the list is then bound to the account and its session).
-func (s *Server) videoComments(e *core.RequestEvent) error {
-	noStore(e)
+// requestComments answers POST /api/video/{videoId}/comments: the server fetches the comment list of a video unless a
+// recent one is stored, and clients receive it from the video_comments collection. The list is public unless the request
+// names a connected source (it is then bound to the account and its session).
+func (s *Server) requestComments(e *core.RequestEvent) error {
 	conn, err := s.connectionOf(e)
 	if err != nil {
 		return err
@@ -39,18 +37,12 @@ func (s *Server) videoComments(e *core.RequestEvent) error {
 	if err = s.Sources.RequireEnabled(e.Auth.Id, platformID); err != nil {
 		return err
 	}
-	key := comments.Key{Platform: platformID, VideoID: nativeID}
+	key := comments.Key{RecordID: record.Id, Platform: platformID, VideoID: nativeID}
 	if conn.Connected() {
 		key.UserID, key.Revision = e.Auth.Id, conn.Revision
 	}
-	ctx, done := s.requestContext(e)
-	defer done()
-	list, err := s.Comments.List(ctx, key)
-	if err != nil {
+	if err := s.Comments.Request(key); err != nil {
 		return err
 	}
-	if list == nil {
-		list = []platform.Comment{}
-	}
-	return s.respond(e, http.StatusOK, map[string]any{"comments": list})
+	return noContent(e)
 }

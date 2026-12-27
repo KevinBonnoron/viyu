@@ -217,14 +217,15 @@ func TestPeerTubeRefusesAnAccountThatNeverTurnedItOn(t *testing.T) {
 		"/api/search?q=film&platform=peertube",
 		"/api/video/" + video,
 		"/api/video/" + video + "/url",
-		"/api/video/" + video + "/comments",
 		"/api/channel/" + channel,
 		"/api/channel/" + channel + "/live",
 		"/api/stream/" + video,
 	} {
 		contentExpectError(t, request(t, handler, path, ""), http.StatusConflict, "SOURCE_DISABLED")
 	}
-	contentExpectError(t, send(t, handler, http.MethodPost, "/api/video/"+video+"/prepare", "", ""), http.StatusConflict, "SOURCE_DISABLED")
+	for _, path := range []string{"/api/video/" + video + "/comments", "/api/video/" + video + "/prepare"} {
+		contentExpectError(t, send(t, handler, http.MethodPost, path, "", ""), http.StatusConflict, "SOURCE_DISABLED")
+	}
 	if fixture.requests.Load() != 0 {
 		t.Fatalf("the instance was contacted %d time(s) for a disabled source", fixture.requests.Load())
 	}
@@ -234,7 +235,7 @@ func TestPeerTubeVideoMetadataCommentsAndPlayback(t *testing.T) {
 	t.Parallel()
 	fixture, peertube := contentPeerTubeFixture(t)
 	app, handler := newApp(t, peertube)
-	user, _ := viewerOf(t, handler)
+	user, token := viewerOf(t, handler)
 	enableSource(t, app, user.Id, "peertube")
 	id := fixture.storedVideo(t, app, contentPeerTubeUUID)
 	channelRecord := recordIDOf(t, app, "channels", fixture.channelID(), "peertube")
@@ -253,10 +254,9 @@ func TestPeerTubeVideoMetadataCommentsAndPlayback(t *testing.T) {
 	}
 
 	// The instance-qualified native id never reaches the client: the record id alone reaches every route.
-	res := request(t, handler, "/api/video/"+id+"/comments", "")
-	comments := contentDecode[contentComments](t, res)
+	comments := openComments(t, handler, id, "", token, "")
 	if len(comments.Comments) != 2 {
-		t.Fatalf("comments: %s", res.Body)
+		t.Fatalf("comments: %+v", comments)
 	}
 	if first := comments.Comments[0]; first.ID != "7" || first.Author != "Ann" || first.Text != "Hello there\nsecond & last" || first.PublishedAt != "2026-10-08T10:00:00Z" {
 		t.Fatalf("first comment: %+v", first)
@@ -265,7 +265,8 @@ func TestPeerTubeVideoMetadataCommentsAndPlayback(t *testing.T) {
 		t.Fatalf("a deleted comment must not appear: %+v", comments.Comments)
 	}
 
-	if res = request(t, handler, "/api/stream/"+id, ""); res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "#EXTM3U") {
+	res := request(t, handler, "/api/stream/"+id, "")
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), "#EXTM3U") {
 		t.Fatalf("stream: status=%d body=%s", res.Code, res.Body)
 	}
 	if strings.Contains(res.Body.String(), fixture.host) {
@@ -308,7 +309,6 @@ func TestPeerTubeNeverContactsAnInstanceThatIsNotListed(t *testing.T) {
 	channel := recordIDOf(t, app, "channels", "studio@"+stranger, "peertube")
 	for _, path := range []string{
 		"/api/video/" + video,
-		"/api/video/" + video + "/comments",
 		"/api/channel/" + channel + "/live",
 		"/api/stream/" + video,
 	} {

@@ -69,9 +69,13 @@ func (s *Server) connectSource(e *core.RequestEvent) error {
 	}
 	ctx, done := s.requestContext(e)
 	defer done()
-	source, err := s.Sources.Connect(ctx, e.Auth.Id, e.Request.PathValue("platform"), body.Cookies, body.Label)
+	platformID := e.Request.PathValue("platform")
+	source, err := s.Sources.Connect(ctx, e.Auth.Id, platformID, body.Cookies, body.Label)
 	if err != nil {
 		return err
+	}
+	if err := s.Comments.Invalidate(e.Auth.Id, platformID); err != nil {
+		return apierr.Internal("Failed to forget the comments of the previous connection", err)
 	}
 	return s.respond(e, http.StatusOK, source)
 }
@@ -94,7 +98,9 @@ func (s *Server) disconnectSource(e *core.RequestEvent) error {
 	if err := s.Sources.Disconnect(e.Auth.Id, platformID); err != nil {
 		return err
 	}
-	s.Comments.Invalidate(e.Auth.Id, platformID)
+	if err := s.Comments.Invalidate(e.Auth.Id, platformID); err != nil {
+		return apierr.Internal("Failed to forget the comments of the connection", err)
+	}
 	return noContent(e)
 }
 
