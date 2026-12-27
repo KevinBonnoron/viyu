@@ -1,6 +1,11 @@
 package ui
 
-import "ganigeorgiev.com/pocketbase/pocketbase/core"
+import (
+	"io/fs"
+	"strings"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+)
 
 // contentSecurityPolicy is what the served client needs and nothing more: its own scripts and styles,
 // images from any https host (video and channel artwork, emotes), media from itself and from MSE blob
@@ -17,6 +22,21 @@ const contentSecurityPolicy = "default-src 'self'; " +
 	"base-uri 'self'; " +
 	"object-src 'none'; " +
 	"form-action 'self'"
+
+// CacheHeaders lets browsers keep the hashed assets of client for good and makes them ask for everything else again: the
+// embedded files carry no date to revalidate against. A missing asset falls back to the page, which must not be kept in its place.
+func CacheHeaders(client fs.FS) func(e *core.RequestEvent) error {
+	return func(e *core.RequestEvent) error {
+		policy := "no-cache"
+		if path := strings.TrimPrefix(e.Request.URL.Path, "/"); strings.HasPrefix(path, "assets/") {
+			if file, err := fs.Stat(client, path); err == nil && !file.IsDir() {
+				policy = "public, max-age=31536000, immutable"
+			}
+		}
+		e.Response.Header().Set("Cache-Control", policy)
+		return e.Next()
+	}
+}
 
 // SecurityHeaders is the middleware of the route that serves the embedded client.
 func SecurityHeaders(e *core.RequestEvent) error {

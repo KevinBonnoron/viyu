@@ -427,7 +427,8 @@
         "CREATE INDEX idx_videos_channel_published ON videos (channel, published)",
         "CREATE INDEX idx_videos_channel_delisted ON videos (channel, delisted_at, published)",
         "CREATE INDEX idx_videos_timeline ON videos (published, id, delisted_at)",
-        "CREATE INDEX idx_videos_undated ON videos (created) WHERE published = ''"
+        "CREATE INDEX idx_videos_undated ON videos (created) WHERE published = ''",
+        "CREATE INDEX idx_videos_live ON videos (channel) WHERE CASE WHEN json_valid(metadata) THEN json_extract(metadata, '$.live') END = 1"
       ],
       "listRule": "@request.auth.id != ''",
       "viewRule": "@request.auth.id != ''",

@@ -64,7 +64,8 @@ func New(opts Options) *pocketbase.PocketBase {
 		if err := running.start(se, opts); err != nil {
 			return err
 		}
-		se.Router.GET("/{path...}", apis.Static(uiFS(opts.UIDir), true)).BindFunc(ui.SecurityHeaders)
+		client := uiFS(opts.UIDir)
+		se.Router.GET("/{path...}", apis.Static(client, true)).Bind(apis.Gzip()).BindFunc(ui.SecurityHeaders, ui.CacheHeaders(client))
 		return se.Next()
 	})
 	// Run before PocketBase's graceful server shutdown. Stopping our own group cancels yt-dlp and every
