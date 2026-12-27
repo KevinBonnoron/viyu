@@ -1,6 +1,5 @@
 import { ArrowDown, CornerUpLeft } from 'lucide-react';
 import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ErrorSnackbar } from '@/components/error-snackbar';
 import { LinkedText } from '@/components/linked-text';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -127,7 +126,20 @@ const ChatRow = memo(function ChatRow({
 });
 
 /** The scrolling list of a chat: the card's only scrollbar. It follows the newest message unless the user scrolled up. */
-function ChatMessages({ messages, loading, notice, open }: { messages: ChatMessage[]; loading: boolean; notice?: string; open: boolean }) {
+function ChatMessages({
+  messages,
+  loading,
+  notice,
+  failure,
+  open,
+}: {
+  messages: ChatMessage[];
+  loading: boolean;
+  notice: string;
+  /** Why nothing more arrives; what already did stays. */
+  failure?: string;
+  open: boolean;
+}) {
   const { t } = useI18n();
   const { theme } = useTheme();
   const dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -251,7 +263,12 @@ function ChatMessages({ messages, loading, notice, open }: { messages: ChatMessa
               ))}
             </div>
           )}
-          {notice && !loading && messages.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">{notice}</p>}
+          {!failure && !loading && messages.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">{notice}</p>}
+          {failure && (
+            <p role="status" className="px-4 py-3 text-sm text-muted-foreground">
+              {failure}
+            </p>
+          )}
         </div>
       </div>
       {unseen && (
@@ -286,7 +303,8 @@ function LiveChat({ login, open, report }: { login: string; open: boolean; repor
       open={open}
       messages={messages}
       loading={status === 'connecting'}
-      notice={status === 'unavailable' ? t('player.chat.unavailable') : t('player.chat.empty')}
+      notice={t('player.chat.empty')}
+      failure={status === 'unavailable' ? t('player.chat.unavailable') : undefined}
     />
   );
 }
@@ -305,13 +323,16 @@ function ReplayChat({
   report: (count: number) => void;
 }) {
   const { t } = useI18n();
-  const { messages, loading, error, retry } = useChatReplay(vodId, videoRef, version, true);
+  const { messages, loading, error } = useChatReplay(vodId, videoRef, version, true);
   useUnread(messages, open, report);
   return (
-    <>
-      <ChatMessages open={open} messages={messages} loading={loading} notice={error ? undefined : t('player.chat.empty')} />
-      {error && <ErrorSnackbar message={`${t('player.chat.error')} ${t(error)}`} action={t('common.retry')} onAction={retry} />}
-    </>
+    <ChatMessages
+      open={open}
+      messages={messages}
+      loading={loading}
+      notice={t('player.chat.empty')}
+      failure={error ? `${t('player.chat.error')} ${t(error)}` : undefined}
+    />
   );
 }
 
