@@ -16,6 +16,7 @@ in **History**. Live streams do not show a resume bar.
 
 Below the platform filter, **Continue watching** lists the videos you started and did not finish, the last one played
 first, up to twelve. The filter narrows the shelf and the list together.
+The shelf keeps to one row and **Show all** reveals the rest; on a touchscreen, swipe it sideways instead.
 A video leaves the row when a saved checkpoint reaches 90 % of its duration (including after seeking there), when its
 accumulated watch time reaches 90 %, or when it is marked **Watched** or **Not interested**.
 The shelf is hidden when there is nothing to resume. A video shown there is not repeated in the list below it.

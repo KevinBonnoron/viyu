@@ -1,22 +1,27 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VideoCardSkeleton } from '@/components/video-grid-skeleton';
 import { VideoCard } from '@/features/video/components/video-card';
 import { VideoCardMenu } from '@/features/video/components/video-card-menu';
 import type { Resumable } from '@/hooks/useContinueWatching';
+import { useGridColumns } from '@/hooks/useGridColumns';
 import { playbackProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 
-const SHELF = '-mx-1 flex snap-x scroll-px-1 gap-5 overflow-x-auto px-1 pb-2';
-const SHELF_ITEM = 'w-64 shrink-0 snap-start sm:w-72';
+/** A grid of which only the first row shows until it is expanded; a touchscreen swipes it sideways instead. */
+const SHELF =
+  'grid grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] gap-x-5 gap-y-8 pointer-coarse:-mx-1 pointer-coarse:flex pointer-coarse:snap-x pointer-coarse:scroll-px-1 pointer-coarse:overflow-x-auto pointer-coarse:px-1 pointer-coarse:[scrollbar-width:none] pointer-coarse:[&::-webkit-scrollbar]:hidden';
+const SHELF_ITEM = 'min-w-0 pointer-coarse:w-64 pointer-coarse:shrink-0 pointer-coarse:snap-start pointer-coarse:sm:w-72';
 
 export function ContinueWatchingSkeleton() {
+  const { ref, columns = 8 } = useGridColumns();
   return (
-    <div aria-hidden="true" inert className="space-y-3">
+    <div aria-hidden="true" inert className="space-y-3 pb-4">
       <Skeleton className="h-6 w-44" />
-      <div className={SHELF}>
-        {['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'].map((position) => (
+      <div ref={ref} className={SHELF}>
+        {Array.from({ length: columns }, (_, position) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: Fixed placeholder slots have no item identity or state.
           <div key={position} className={SHELF_ITEM}>
             <VideoCardSkeleton />
           </div>
@@ -40,14 +45,31 @@ export function ContinueWatching({
 }) {
   const { t } = useI18n();
   const headingId = useId();
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const { ref, columns = items.length } = useGridColumns();
   if (items.length === 0 && !isError) {
     return isPending ? <ContinueWatchingSkeleton /> : null;
   }
   return (
-    <section aria-labelledby={headingId} className="space-y-3">
-      <h2 id={headingId} className="text-base font-semibold">
-        {t('continue.title')}
-      </h2>
+    <section aria-labelledby={headingId} className="space-y-3 pb-4">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id={headingId} className="text-base font-semibold">
+          {t('continue.title')}
+        </h2>
+        {items.length > columns && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => setExpanded((value) => !value)}
+            className="-my-1 text-muted-foreground"
+          >
+            {expanded ? t('continue.showLess') : t('continue.showAll', { count: items.length })}
+          </Button>
+        )}
+      </div>
       {isError && (
         <div role="alert" className="flex flex-wrap items-center gap-3">
           <p className="text-sm text-destructive">{t('continue.loadError')}</p>
@@ -56,8 +78,8 @@ export function ContinueWatching({
           </Button>
         </div>
       )}
-      <ul className={SHELF}>
-        {items.map(({ row, video }) => (
+      <ul ref={ref} id={listId} className={SHELF}>
+        {(expanded ? items : items.slice(0, columns)).map(({ row, video }) => (
           <li key={row.id} className={SHELF_ITEM}>
             <VideoCard
               video={video}
