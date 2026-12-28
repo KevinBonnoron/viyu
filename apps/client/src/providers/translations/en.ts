@@ -312,6 +312,8 @@ export const en = {
   'feed.all': 'All',
   'feed.allEmpty': 'No recommendations available from your connected sources or Viyu yet.',
   'continue.title': 'Continue watching',
+  'continue.showAll': 'Show all ({count})',
+  'continue.showLess': 'Show less',
   'continue.loadError': 'Unable to load videos to resume.',
   'video.watched': 'Watched',
   'channel.live': 'LIVE',

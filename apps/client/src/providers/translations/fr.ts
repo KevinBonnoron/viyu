@@ -316,6 +316,8 @@ export const fr = {
   'feed.all': 'Tout',
   'feed.allEmpty': 'Aucune recommandation disponible pour le moment dans Viyu ou les sources connectées.',
   'continue.title': 'Reprendre la lecture',
+  'continue.showAll': 'Tout afficher ({count})',
+  'continue.showLess': 'Afficher moins',
   'continue.loadError': 'Impossible de charger les vidéos à reprendre.',
   'video.watched': 'Déjà regardée',
   'channel.live': 'EN DIRECT',
