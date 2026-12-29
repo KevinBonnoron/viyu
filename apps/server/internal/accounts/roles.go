@@ -6,6 +6,7 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/auth"
 	"github.com/spf13/cobra"
 )
 
@@ -46,6 +47,19 @@ func registerRoleGuards(app core.App) {
 	app.OnRecordValidate("users").BindFunc(func(e *core.RecordEvent) error {
 		if e.Record.IsNew() && e.Record.GetString("role") == "" {
 			e.Record.Set("role", "user")
+		}
+		return e.Next()
+	})
+	app.OnRecordAuthWithOAuth2Request("users").BindFunc(func(e *core.RecordAuthWithOAuth2RequestEvent) error {
+		if _, ok := e.ProviderClient.(*auth.OIDC); !ok {
+			return e.Next()
+		}
+		if strings.TrimSpace(e.OAuth2User.Id) == "" || strings.TrimSpace(e.OAuth2User.Email) == "" {
+			return e.ForbiddenError("OpenID Connect requires a subject and a verified email address.", nil)
+		}
+		// PocketBase prefers the signed-in account over an email match and createData over provider claims.
+		if e.Auth != nil || len(e.CreateData) != 0 {
+			return e.BadRequestError("Sign in with OpenID Connect without an existing session or account overrides.", nil)
 		}
 		return e.Next()
 	})

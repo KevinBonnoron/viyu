@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { AuthLayout } from '@/components/auth-layout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { useLoginMethods } from '@/hooks/useLoginMethods';
 import { request } from '@/lib/api';
 import { pb } from '@/lib/pocketbase';
 import { useAuth } from '@/providers/auth-provider';
@@ -27,6 +28,7 @@ function RegisterPage() {
   const [error, setError] = useState<TranslationKey>();
   const [pending, setPending] = useState(false);
   const [enabled, setEnabled] = useState<boolean>();
+  const methods = useLoginMethods();
   useEffect(() => {
     const controller = new AbortController();
     void request<{ enabled: boolean }>('/registration', { signal: controller.signal, cache: 'no-store' })
@@ -58,7 +60,11 @@ function RegisterPage() {
 
   return (
     <AuthLayout title={t('auth.register.title')} description={t('ui.auth.registerDescription')}>
-      {enabled === false ? (
+      {methods === undefined ? (
+        <output>{t('common.loading')}</output>
+      ) : methods?.password === false ? (
+        <p className="text-sm text-muted-foreground">{t('auth.register.useProvider')}</p>
+      ) : enabled === false ? (
         <output className="block rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">{t('auth.register.disabled')}</output>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">

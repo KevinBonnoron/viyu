@@ -298,6 +298,13 @@ export const fr = {
   'auth.password': 'Mot de passe',
   'auth.confirmPassword': 'Confirmer le mot de passe',
   'auth.login.submit': 'Se connecter',
+  'auth.login.provider': 'Continuer avec {provider}',
+  'auth.login.oidcWaiting': 'Terminez la connexion dans votre navigateur.',
+  'auth.login.oidcDenied':
+    'Accès refusé. Vérifiez votre adresse e-mail auprès du fournisseur. Si les inscriptions sont fermées, un compte Viyu existant est requis.',
+  'auth.login.oidcFailed': 'La connexion avec ce fournisseur a échoué. Autorisez les fenêtres contextuelles et réessayez.',
+  'auth.login.methodsUnavailable': 'Impossible de charger les méthodes de connexion. Actualisez la page ou contactez votre administrateur.',
+  'auth.register.useProvider': 'Utilisez votre fournisseur d’identité sur la page de connexion.',
   'auth.register.submit': 'Créer un compte',
   'auth.login.noAccount': 'Vous n’avez pas de compte ?',
   'auth.register.hasAccount': 'Vous avez déjà un compte ?',

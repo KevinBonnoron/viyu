@@ -5,6 +5,12 @@ export const adminFr = {
   'admin.settings': 'Paramètres',
   'admin.settingsDescription': 'Gérez les paramètres qui s’appliquent à toute l’instance Viyu.',
   'admin.usersDescription': 'Gérez les comptes Viyu et les rôles d’administration.',
+  'admin.oidcEnabled': 'Fournisseurs actifs : {providers}',
+  'admin.oidcDisabled': 'Aucun fournisseur actif.',
+  'admin.oidcDescription':
+    'Pour ajouter un fournisseur, ouvrez PocketBase avec un compte superutilisateur. Modifiez la collection users, puis choisissez Options → OAuth2 → OIDC.',
+  'admin.oidcRedirect': 'URL de redirection :',
+  'admin.oidcDashboard': 'Ouvrir PocketBase',
   'admin.registrationTitle': 'Inscriptions publiques',
   'admin.registrationDescription':
     'Autorisez les visiteurs à créer un compte Viyu. Désactiver les inscriptions ne modifie pas les comptes existants ni la création par un administrateur.',
