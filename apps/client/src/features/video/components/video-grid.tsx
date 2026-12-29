@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ErrorSnackbar } from '@/components/error-snackbar';
+import { FilterChip, MediaFilters } from '@/components/media-filters';
 import { MediaGrid } from '@/components/media-grid';
-import { PlatformFilters } from '@/components/platform-filters';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { comparePublicationsNewestFirst } from '@/features/video/utils/publication';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { DISCOVERY_HIDDEN, type HiddenVideos, useVisibleVideos } from '@/hooks/useVisibleVideos';
+import { platformName } from '@/lib/platforms';
 import { resumeProgress, type VideoStatus } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 import type { VideoResult } from '@/types';
@@ -70,7 +71,14 @@ export function VideoGrid({
   }, [loadWhenEmpty, visible.length, settingsReady, statusesReady, statusesError, onEndReached]);
   return (
     <div className="space-y-4">
-      {filterPlatforms && <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />}
+      {filterPlatforms && platforms.length > 1 && (
+        <div className="@container">
+          <div className="flex items-center justify-end gap-2">
+            {platform && <FilterChip label={platformName(platform)} onClear={() => setSelectedPlatform(undefined)} />}
+            <MediaFilters platforms={platforms} platform={platform} onChange={setSelectedPlatform} />
+          </div>
+        </div>
+      )}
       {isReady && videos.length > 0 && ordered.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t('video.allHidden')}</p>
       ) : ordered.length > 0 ? (

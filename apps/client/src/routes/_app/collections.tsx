@@ -52,13 +52,13 @@ function CollectionsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageTitle
         description={t('collections.description')}
         actions={
-          <Button type="button" onClick={() => setDialog({})}>
+          <Button type="button" aria-label={t('collections.newTitle')} title={t('collections.newTitle')} onClick={() => setDialog({})}>
             <Plus aria-hidden="true" className="size-4" />
-            {t('collections.newTitle')}
+            <span className="@max-lg:hidden">{t('collections.newTitle')}</span>
           </Button>
         }
       >

@@ -1,10 +1,10 @@
 import { Link } from '@tanstack/react-router';
 import { ListVideo } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
-import type { ChronologicalOrder } from '@/components/chronological-order-select';
 import { COVER_GRID, CoverGridSkeleton, CoverImage } from '@/components/cover-image';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
+import type { ChronologicalOrder } from '@/components/media-filters';
 import { Button } from '@/components/ui/button';
 import { VirtualGrid } from '@/components/virtual-grid';
 import { thumbnailCandidates } from '@/features/video/utils/video-presentation';
@@ -32,9 +32,6 @@ export function SeriesPage({
   const visibleSeries = useMemo(() => {
     const ids = selectedChannels && new Set(selectedChannels.map((channel) => channel.id));
     const matches = stored?.filter((series) => (!ids || ids.has(series.channelRecordId)) && (!query || foldSearch(series.title).includes(query))) ?? [];
-    if (!active) {
-      return matches;
-    }
     return matches.sort((a, b) => {
       const aDate = Date.parse(a.latestPublishedAt);
       const bDate = Date.parse(b.latestPublishedAt);
@@ -48,16 +45,13 @@ export function SeriesPage({
       }
       return a.title.localeCompare(b.title, language, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id);
     });
-  }, [stored, selectedChannels, query, order, language, active]);
+  }, [stored, selectedChannels, query, order, language]);
   useEffect(() => {
     onCountChange(stored && !failed ? visibleSeries.length : null);
   }, [stored, failed, visibleSeries.length, onCountChange]);
-  if (!active) {
-    return null;
-  }
   return (
-    <div className="space-y-6">
-      {failed && <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={retry} />}
+    <div className="space-y-4">
+      {active && failed && <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={retry} />}
       {!stored && !failed && <CoverGridSkeleton kind="series" />}
       {stored && synchronizing && !failed && <output className="block text-sm text-muted-foreground">{t('series.pending')}</output>}
       {visibleSeries.length > 0 && (

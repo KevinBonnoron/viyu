@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ChannelFilters } from '@/components/channel-filters';
+import { SubscriptionChannels } from '@/components/subscription-channels';
 import { VideoGrid } from '@/features/video/components/video-grid';
 import { channelIdentity } from '@/lib/channel-groups';
 import { useI18n } from '@/providers/i18n-provider';
@@ -46,7 +46,11 @@ export function SubscriptionVideos({
     : videos;
   return (
     <div className="min-w-0 space-y-5">
-      {channels.length > 0 && <ChannelFilters channels={channels} selected={active ? channelIdentity(active) : undefined} onSelect={setSelected} />}
+      {channels.length > 0 && (
+        <div className="flex justify-end">
+          <SubscriptionChannels channels={channels} selected={active} onSelect={setSelected} />
+        </div>
+      )}
       {visible.length > 0 ? (
         <VideoGrid videos={visible} historyActions onEndReached={onEndReached} />
       ) : (

@@ -22,7 +22,7 @@ const LIKES_PAGE_SIZE = 36;
 function LikesPage() {
   const { t } = useI18n();
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageTitle description={t('likes.emptyDescription')}>{t('likes.title')}</PageTitle>
       <LikedVideos />
     </div>

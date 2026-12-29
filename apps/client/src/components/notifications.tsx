@@ -147,9 +147,18 @@ export function MarkAllSeen() {
       <span aria-live="polite" className="min-w-0 text-xs text-destructive empty:hidden">
         {markFailed && t('notifications.markSeenFailed')}
       </span>
-      <Button type="button" variant="outline" size="sm" className="shrink-0 rounded-full" disabled={total === 0 || marking} onClick={() => void markSeen()}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={t('notifications.markSeen')}
+        title={t('notifications.markSeen')}
+        className="shrink-0 rounded-full"
+        disabled={total === 0 || marking}
+        onClick={() => void markSeen()}
+      >
         <CheckCheck aria-hidden="true" className="size-4" />
-        {t('notifications.markSeen')}
+        <span className="@max-lg:hidden">{t('notifications.markSeen')}</span>
       </Button>
     </>
   );

@@ -15,7 +15,7 @@ function NotificationsPage() {
   // The shell checks on its own schedule: opening the page asks again so it never lists a stale answer.
   useEffect(refresh, [refresh]);
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageTitle actions={<MarkAllSeen />}>{t('notifications.title')}</PageTitle>
       <section aria-label={t('notifications.title')} className="mx-auto max-w-2xl overflow-hidden rounded-xl border bg-card text-card-foreground">
         <NotificationsList listClassName="max-h-none overflow-visible" footer={false} />

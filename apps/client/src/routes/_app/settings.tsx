@@ -1,11 +1,9 @@
-import { createFileRoute, Link } from '@tanstack/react-router';
-import { Languages, Palette, Search, SlidersHorizontal, UserRound, Users } from 'lucide-react';
+import { createFileRoute } from '@tanstack/react-router';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { AccentPicker } from '@/components/accent-picker';
-import { PageTitle } from '@/components/page-title';
+import { PageTitle, pageTab, pageTabs } from '@/components/page-title';
 import { SettingsAccount } from '@/components/settings-account';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useUserSettings } from '@/hooks/useUserSettings';
 import { saveSetting } from '@/lib/settings-writes';
@@ -21,10 +19,10 @@ export const Route = createFileRoute('/_app/settings')({
 });
 
 const tabs = [
-  { id: 'account', label: 'settings.tabs.account', icon: UserRound },
-  { id: 'appearance', label: 'settings.tabs.appearance', icon: Palette },
-  { id: 'language', label: 'settings.tabs.language', icon: Languages },
-  { id: 'playback', label: 'settings.tabs.playback', icon: SlidersHorizontal },
+  { id: 'account', label: 'settings.tabs.account' },
+  { id: 'appearance', label: 'settings.tabs.appearance' },
+  { id: 'language', label: 'settings.tabs.language' },
+  { id: 'playback', label: 'settings.tabs.playback' },
 ] as const;
 type Tab = (typeof tabs)[number]['id'];
 type PlaybackField = 'hide_shorts' | 'hide_watched' | 'hide_subscriber_only' | 'use_original_titles' | 'playback_quality' | 'auto_skip_sponsors' | 'autoplay';
@@ -102,9 +100,9 @@ function SettingsPage() {
 
   const navigateTabs = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     let next = index;
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'ArrowRight') {
       next = (index + 1) % tabs.length;
-    } else if (event.key === 'ArrowUp') {
+    } else if (event.key === 'ArrowLeft') {
       next = (index - 1 + tabs.length) % tabs.length;
     } else if (event.key === 'Home') {
       next = 0;
@@ -119,31 +117,38 @@ function SettingsPage() {
   };
 
   return (
-    <div className="w-full space-y-7">
+    <div className="space-y-4">
       <PageTitle
         description={t('ui.settings.description')}
-        actions={
-          <Button asChild variant="outline">
-            <Link to="/collections">
-              <Users aria-hidden="true" className="size-4" />
-              {t('collections.manage')}
-            </Link>
-          </Button>
+        search={{ label: t('settings.search.label'), value: query, onChange: setQuery }}
+        tabs={
+          !searching && (
+            <div role="tablist" aria-label={t('settings.sections')} className={pageTabs}>
+              {tabs.map((tab, index) => (
+                <button
+                  key={tab.id}
+                  ref={(element) => {
+                    tabRefs.current[index] = element;
+                  }}
+                  id={`settings-tab-${tab.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedTab === tab.id}
+                  aria-controls={`settings-panel-${tab.id}`}
+                  tabIndex={selectedTab === tab.id ? 0 : -1}
+                  onClick={() => setSelectedTab(tab.id)}
+                  onKeyDown={(event) => navigateTabs(event, index)}
+                  className={pageTab}
+                >
+                  {t(tab.label)}
+                </button>
+              ))}
+            </div>
+          )
         }
       >
         {t('settings.title')}
       </PageTitle>
-      <div className="relative max-w-xl">
-        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" />
-        <Input
-          type="search"
-          aria-label={t('settings.search.label')}
-          placeholder={t('settings.search.label')}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          className="pl-9"
-        />
-      </div>
       {searching && (
         <section aria-label={t('settings.search.results')} className="space-y-3">
           <output className="block text-sm text-muted-foreground">{t('settings.search.count', { count: results.length })}</output>
@@ -168,31 +173,7 @@ function SettingsPage() {
           </div>
         </section>
       )}
-      <div className={searching ? 'hidden' : 'grid items-start gap-6 sm:grid-cols-[11rem_minmax(0,1fr)] lg:gap-8'}>
-        <div className="sm:sticky sm:top-8">
-          <div role="tablist" aria-label={t('settings.sections')} aria-orientation="vertical" className="flex flex-col gap-1">
-            {tabs.map((tab, index) => (
-              <button
-                key={tab.id}
-                ref={(element) => {
-                  tabRefs.current[index] = element;
-                }}
-                id={`settings-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-selected={selectedTab === tab.id}
-                aria-controls={`settings-panel-${tab.id}`}
-                tabIndex={selectedTab === tab.id ? 0 : -1}
-                onClick={() => setSelectedTab(tab.id)}
-                onKeyDown={(event) => navigateTabs(event, index)}
-                className={`flex items-center gap-2.5 rounded-lg border px-3 py-3 text-left text-sm font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring ${selectedTab === tab.id ? 'border-border bg-card text-primary shadow-xs' : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'}`}
-              >
-                <tab.icon aria-hidden="true" className="size-4" />
-                {t(tab.label)}
-              </button>
-            ))}
-          </div>
-        </div>
+      <div hidden={searching}>
         <div className="min-w-0">
           <section
             id="settings-panel-account"

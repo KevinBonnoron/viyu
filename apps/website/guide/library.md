@@ -6,17 +6,18 @@ devices and are never mixed with another account's.
 ## Feed
 
 The home feed combines Viyu's own recommendations (built from your subscriptions and likes) with, once a source is
-connected, that source's home feed. Source pills select the local feed or one connected feed; _All_ merges them and removes
-duplicates. A platform filter narrows what is loaded. Pages load automatically as you scroll, with skeletons while waiting
+connected, that source's home feed. Source tabs select one connected feed; _All_ merges them and removes
+duplicates. Use **Filters** to narrow the results by platform. Pages load automatically as you scroll, with skeletons while waiting
 and a retry on failure. Videos you marked **Not interested** are hidden from the feed and from recommendations next to the
 player, but not from search, channel pages or history.
 
 Unfinished videos show your saved playback progress on their thumbnail in **Feed** and **Subscriptions**, as
 in **History**. Live streams do not show a resume bar.
 
-Below the platform filter, **Continue watching** lists the videos you started and did not finish, the last one played
-first, up to twelve. The filter narrows the shelf and the list together.
-The shelf keeps to one row and **Show all** reveals the rest; on a touchscreen, swipe it sideways instead.
+**Continue watching** lists the videos you started and did not finish, the last one played first, up to twelve.
+The filter narrows the shelf and the list together. The row fits up to six compact thumbnails, with the title and
+channel underneath. Select the heading to collapse or reopen the row.
+**Show all** reveals the rest; on a touchscreen, you can also swipe sideways.
 A video leaves the row when a saved checkpoint reaches 90 % of its duration (including after seeking there), when its
 accumulated watch time reaches 90 %, or when it is marked **Watched** or **Not interested**.
 The shelf is hidden when there is nothing to resume. A video shown there is not repeated in the list below it.
@@ -33,7 +34,8 @@ pagination.
 ## Mobile navigation
 
 Touchscreens keep the bottom navigation in portrait and landscape; rotating the device does not switch to the desktop sidebar.
-Viyu has no top action bar. Page titles start the content and can wrap to two lines on mobile; page subtitles are shown on desktop only.
+Page titles and actions share a compact header. On narrow screens the tabs move below the title and scroll sideways.
+Use the magnifying glass in History, Subscriptions, Settings or a channel to open a search field. Close it to clear the search.
 **Commands**, **Notifications** and the light/dark **Theme** switch sit at the bottom of the desktop sidebar; on mobile, **Commands** and the theme switch are in the account sheet and **Notifications** is a page of its own.
 Landscape touchscreen grids use three columns between 640 and 1699 CSS pixels wide, keeping thumbnails and their titles above the bottom navigation on a phone.
 
@@ -105,11 +107,12 @@ Videos can also be sorted by view count. Remove an active filter with its **×**
 - **Collections** sort your channels by theme. A channel can be in several collections (a creator doing two
   different things), or in none: **Unclassified** collects channels you subscribed to but did not file yet.
   A creator group is always filed as a whole.
-- **Filing a channel**: on a channel page, the **Collections** button next to **Subscribed** shows where the channel is
+- **Filing a channel**: on a channel page, the **Collections** button below the header shows where the channel is
   filed and opens the collections to tick (or **New collection…**). Right after subscribing anywhere, the snackbar offers
   **File**. To reverse a change made in a filing or sorting dialog, toggle the collection again in the picker; those dialogs
   do not show an Undo snackbar.
-- **Sorting unclassified channels**: open **Channels → Organize → Sort**. One channel at a time,
+- **Sorting unclassified channels**: if you have no collections yet, create one in **Organize collections** first.
+  Then open **Channels → Organize → Sort**. One channel at a time,
   tick its collections (keys 1 to 9), then **Next** (Enter) or **Skip** to leave it unclassified.
 - **Organize collections** (`/collections`) lists the collections: create, edit (name, icon), reorder by dragging, choose
   the notifications of all their channels, or delete them (their channels stay subscribed). Clicking a collection opens

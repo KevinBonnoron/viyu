@@ -8,7 +8,7 @@ export const Route = createFileRoute('/_app/licenses')({ component: LicensesPage
 function LicensesPage() {
   const { t } = useI18n();
   return (
-    <div className="w-full space-y-7">
+    <div className="space-y-4">
       <PageTitle description={t('licenses.description')}>{t('licenses.title')}</PageTitle>
       <section className="space-y-4 rounded-2xl border bg-card p-5 sm:p-6" aria-labelledby="sponsorblock-license">
         <h2 id="sponsorblock-license" className="text-base font-semibold">

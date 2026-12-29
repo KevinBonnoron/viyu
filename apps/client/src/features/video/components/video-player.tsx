@@ -102,7 +102,7 @@ export function PlayerSkeleton() {
   return (
     <PlayerLayout loading panel={<SidePanel sections={[]} context="video" loading />}>
       <Skeleton ref={frameRef} role="status" aria-label={t('common.loading')} className="aspect-video w-full rounded-2xl" style={{ maxHeight }} />
-      <PageTitleSkeleton description={false} />
+      <PageTitleSkeleton embedded />
       <div ref={informationRef}>
         <InformationSkeleton />
       </div>
@@ -712,12 +712,8 @@ function VideoPlayer({
           />
         )}
       </section>
-      <PageTitle>{shown.title}</PageTitle>
-      {source && (
-        <p className="rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-          {t('player.connectedSession', { name: sourceInfo?.name ?? source })}
-        </p>
-      )}
+      <PageTitle embedded>{shown.title}</PageTitle>
+      {source && <p className="text-xs leading-relaxed text-muted-foreground">{t('player.connectedSession', { name: sourceInfo?.name ?? source })}</p>}
       {canMarkWatched && !privatePlayback && (
         <div className="space-y-2 rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
           {sourceWatch.status === 'waiting' && <p>{t('player.history.waiting')}</p>}

@@ -1,16 +1,15 @@
 import { Link } from '@tanstack/react-router';
-import { UserCheck, UserPlus } from 'lucide-react';
+import { Info, UserCheck, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { videoCollection } from '@/collections/video.collection';
 import { ChannelAvatar } from '@/components/channel-avatar';
 import { ChannelCollectionsButton } from '@/components/channel-collections-button';
 import { ChannelNotify } from '@/components/channel-notify';
-import { type ChronologicalOrder, ChronologicalOrderSelect } from '@/components/chronological-order-select';
 import { COVER_GRID, CoverGridSkeleton, CoverImage } from '@/components/cover-image';
-import { PageTitle } from '@/components/page-title';
+import { type ChronologicalOrder, FilterChip, MediaFilters, orderLabel } from '@/components/media-filters';
+import { PageTitle, pageCount, pageTab, pageTabs } from '@/components/page-title';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Snackbar } from '@/components/ui/snackbar';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
@@ -23,14 +22,16 @@ import { useChannelProfile } from '@/hooks/useChannelProfile';
 import { useChannelVideoCount } from '@/hooks/useChannelVideoCount';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { seriesSettled, useChannelSeries } from '@/hooks/useSeriesRecords';
+import { useSubscriptionCount } from '@/hooks/useSubscriptionCount';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
 import { LOOKUP_HIDDEN } from '@/hooks/useVisibleVideos';
 import { api } from '@/lib/api';
 import { requestError } from '@/lib/api-error';
 import { ChannelLink, VideoLink } from '@/lib/links';
+import { pb } from '@/lib/pocketbase';
 import { isSourceActive } from '@/lib/source-activation';
 import { foldSearch } from '@/lib/text';
-import { cn, formatCompactNumber } from '@/lib/utils';
+import { formatCompactNumber } from '@/lib/utils';
 import { type TranslationKey, useI18n } from '@/providers/i18n-provider';
 import { useSources } from '@/providers/sources-provider';
 import type { PlaylistRecord, VideoResult } from '@/types';
@@ -39,7 +40,6 @@ import type { SeriesSummary } from '@/types/series.type';
 export type ChannelTab = 'videos' | 'series' | 'playlists';
 
 const EMPTY_SEARCHES: Record<ChannelTab, string> = { videos: '', series: '', playlists: '' };
-const TAB_CLASS = 'flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium';
 
 /** A channel page for the channel of a `channels` record. `nativeId` is the platform's own id of the channel, only used to tell whether the channel has been resolved yet. */
 export function ChannelScreen({
@@ -68,7 +68,8 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
   const [ensure, setEnsure] = useState<{ status: 'loading' | 'done' } | { status: 'error'; message: TranslationKey }>({ status: 'loading' });
   const [retry, setRetry] = useState(0);
   const [searches, setSearches] = useState(EMPTY_SEARCHES);
-  const [order, setOrder] = useState<ChronologicalOrder>('desc');
+  const [details, setDetails] = useState(false);
+  const [order, setOrder] = useState<ChronologicalOrder | 'popular'>('desc');
   const youtube = platform === 'youtube';
   const videosQuery = useDebouncedValue(searches.videos.trim(), 300);
   // The series records are read once the Series tab has been opened, never before.
@@ -77,6 +78,12 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
     setSeriesOpened(true);
   }
   const channelSeries = useChannelSeries(channelId, youtube && seriesOpened);
+  const totalSeries = useSubscriptionCount(
+    'series',
+    youtube && !seriesOpened ? pb.filter('channel = {:channel}', { channel: channelId }) : undefined,
+    channel?.synced?.series_at ?? '',
+  );
+  const seriesCount = channelSeries.series?.length ?? totalSeries;
   const playlists = useChannelPlaylists(channelId);
   const storedVideos = useChannelVideoCount(channelId);
   const subscription = useChannelSubscription(channel ? { id: channelId, platform: channel.platform, name: channel.name, thumbnail: channel.thumbnail } : null);
@@ -130,8 +137,10 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
   const disabled = !enabled || (ensure.status === 'error' && ensure.message === 'errors.sourceDisabled');
   const showPlaylists = youtube || playlists.playlists.length > 0 || (tab === 'playlists' && (!playlists.isReady || playlists.isError));
   const activeTab: ChannelTab = (tab === 'series' && !youtube) || (tab === 'playlists' && !showPlaylists) ? 'videos' : tab;
-  const tabClass = (name: ChannelTab) =>
-    cn(TAB_CLASS, activeTab === name ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground');
+  const seriesOrder = order === 'popular' ? 'desc' : order;
+  const sort = activeTab === 'series' ? seriesOrder : order;
+  const hasDetails = !!(channel?.description || createdDate || channel?.country || videoCount != null || viewCount != null);
+  const subscriptionLabel = t(subscription.subscribed ? 'player.subscribed' : 'player.subscribe');
 
   if (disabled) {
     return <p className="rounded-2xl border bg-card p-4 text-sm text-muted-foreground">{t('errors.sourceDisabled')}</p>;
@@ -139,148 +148,151 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
 
   if (!channel) {
     return (
-      <section aria-live="polite" aria-busy="true" aria-label={t('channel.loading')} className="space-y-6">
+      <section aria-live="polite" aria-busy="true" aria-label={t('channel.loading')} className="space-y-4">
         <ChannelSkeleton />
       </section>
     );
   }
   return (
-    <div className="space-y-6">
-      {waitingForChannel ? (
-        <section aria-live="polite" aria-busy="true" aria-label={t('channel.loading')}>
-          <ChannelHeaderSkeleton />
-        </section>
-      ) : (
-        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-2xl border bg-card p-4 sm:gap-5 sm:p-6 lg:grid-cols-[auto_minmax(0,1fr)_auto]">
-          <ChannelAvatar src={channel.thumbnail} className="size-16 sm:size-20" />
-          <div className="min-w-0">
-            <PageTitle>{named ? channel.name : t('player.unknownChannel')}</PageTitle>
-            {live && (
-              <p className="mt-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-red-600 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white" />
-                {t('channel.live')}
-              </p>
-            )}
-            {subscribers > 0 && (
-              <p className="text-sm text-muted-foreground" title={t('channel.subscribers', { count: subscribers.toLocaleString(language) })}>
-                {t('channel.subscribers', { count: formatCompactNumber(subscribers, language) })}
-              </p>
-            )}
-            {channel.description && <p className="text-sm text-muted-foreground mt-1 line-clamp-2 [overflow-wrap:anywhere]">{channel.description}</p>}
-          </div>
-          <div className="col-span-2 flex flex-wrap items-center gap-2 lg:col-span-1 lg:justify-end">
-            {live?.recordId && (
-              <Button asChild className="grow rounded-full bg-red-600 text-white hover:bg-red-600/90 lg:grow-0">
-                <VideoLink video={{ id: live.recordId, channelId, live: true, source }} title={live.title}>
-                  <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-white" />
-                  {t('channel.watchLive')}
-                </VideoLink>
-              </Button>
-            )}
+    <div className="space-y-4">
+      <PageTitle
+        tabs={
+          <div className="order-last flex w-full min-w-0 items-center gap-2 @3xl:order-none @3xl:w-auto @3xl:gap-0">
             <Button
               variant={subscription.subscribed ? 'secondary' : 'default'}
-              className="grow rounded-full lg:grow-0"
+              size="sm"
+              className="order-last rounded-full @3xl:order-none @3xl:ml-2"
+              aria-label={subscriptionLabel}
+              title={subscriptionLabel}
               disabled={subscription.disabled}
               aria-pressed={subscription.subscribed}
               onClick={() => void subscription.toggle()}
             >
               {subscription.subscribed ? <UserCheck aria-hidden="true" className="size-4" /> : <UserPlus aria-hidden="true" className="size-4" />}
-              {t(subscription.subscribed ? 'player.subscribed' : 'player.subscribe')}
+              <span className={youtube && showPlaylists ? '@max-[23rem]:hidden' : undefined}>{subscriptionLabel}</span>
             </Button>
-            <ChannelCollectionsButton channelId={channelId} className="grow rounded-full lg:grow-0" />
-            <ChannelNotify channelId={channelId} name={channel.name} className="grow rounded-full lg:grow-0" />
+            <nav aria-label={t('channel.tabs')} className={`${pageTabs} @max-3xl:order-none @max-sm:gap-2.5`}>
+              <ChannelLink channel={target} resetScroll={false} tab="videos" aria-current={activeTab === 'videos' ? 'page' : undefined} className={pageTab}>
+                {t('channel.videos')}
+                {storedVideos !== null && <span className={pageCount}>{storedVideos.toLocaleString(language)}</span>}
+              </ChannelLink>
+              {youtube && (
+                <ChannelLink channel={target} resetScroll={false} tab="series" aria-current={activeTab === 'series' ? 'page' : undefined} className={pageTab}>
+                  {t('nav.series')}
+                  {seriesCount !== null && <span className={pageCount}>{seriesCount.toLocaleString(language)}</span>}
+                </ChannelLink>
+              )}
+              {showPlaylists && (
+                <ChannelLink
+                  channel={target}
+                  resetScroll={false}
+                  tab="playlists"
+                  aria-current={activeTab === 'playlists' ? 'page' : undefined}
+                  className={pageTab}
+                >
+                  {t('playlists.title')}
+                  {playlists.isReady && <span className={pageCount}>{playlists.playlists.length.toLocaleString(language)}</span>}
+                </ChannelLink>
+              )}
+            </nav>
           </div>
-          {(createdDate || channel.country || videoCount != null || viewCount != null) && (
-            <dl className="col-span-full grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 text-sm sm:flex sm:flex-wrap sm:gap-x-8">
-              {createdDate && (
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{t('channel.createdAt')}</dt>
-                  <dd className="mt-1 font-medium">
-                    <time dateTime={channel.platform_created_at}>{createdDate}</time>
-                  </dd>
-                </div>
+        }
+        search={{ label: t('channel.search'), value: searches[activeTab], onChange: (value) => setSearches((current) => ({ ...current, [activeTab]: value })) }}
+        actions={
+          <>
+            {activeTab !== 'playlists' && <MediaFilters order={sort} popular={activeTab === 'videos'} onChange={(_, next) => setOrder(next)} />}
+            {hasDetails && (
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={t('channel.about')}
+                title={t('channel.about')}
+                aria-expanded={details}
+                onClick={() => setDetails(!details)}
+                className="aria-expanded:bg-accent"
+              >
+                <Info aria-hidden="true" />
+              </Button>
+            )}
+          </>
+        }
+      >
+        {waitingForChannel ? (
+          <Skeleton aria-label={t('channel.loading')} className="h-6 w-32" />
+        ) : (
+          <span className="flex min-w-0 max-w-[calc(100cqw-9rem)] items-center gap-2 @3xl:max-w-[34cqw]">
+            <ChannelAvatar src={channel.thumbnail} className="size-9 shrink-0" />
+            <span className="min-w-0">
+              <span className="block truncate" title={channel.name}>
+                {named ? channel.name : t('player.unknownChannel')}
+              </span>
+              {subscribers > 0 && (
+                <span
+                  className="block truncate text-xs font-normal tracking-normal text-muted-foreground"
+                  title={t('channel.subscribers', { count: subscribers.toLocaleString(language) })}
+                >
+                  {t('channel.subscribers', { count: formatCompactNumber(subscribers, language) })}
+                </span>
               )}
-              {channel.country && (
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{t('channel.country')}</dt>
-                  <dd className="mt-1 break-words font-medium">{channel.country}</dd>
-                </div>
-              )}
-              {videoCount != null && (
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{t('channel.videoCount')}</dt>
-                  <dd className="mt-1 break-words font-medium tabular-nums">{videoCount.toLocaleString(language)}</dd>
-                </div>
-              )}
-              {viewCount != null && (
-                <div className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{t('channel.viewCount')}</dt>
-                  <dd className="mt-1 break-words font-medium tabular-nums">{viewCount.toLocaleString(language)}</dd>
-                </div>
-              )}
-            </dl>
-          )}
-        </div>
+            </span>
+          </span>
+        )}
+      </PageTitle>
+      <div className="flex flex-wrap items-center gap-2 empty:hidden">
+        {live && !live.recordId && <span className="rounded-md bg-red-600 px-2 py-1 text-xs font-bold uppercase text-white">{t('channel.live')}</span>}
+        {live?.recordId && (
+          <Button asChild className="grow rounded-full bg-red-600 text-white hover:bg-red-600/90 lg:grow-0">
+            <VideoLink video={{ id: live.recordId, channelId, live: true, source }} title={live.title}>
+              <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-white" />
+              {t('channel.watchLive')}
+            </VideoLink>
+          </Button>
+        )}
+        <ChannelCollectionsButton channelId={channelId} className="h-9 max-w-full rounded-full max-sm:[&>span]:hidden" />
+        <ChannelNotify channelId={channelId} name={channel.name} className="h-9 rounded-full" />
+        {activeTab !== 'playlists' && sort !== 'desc' && <FilterChip label={t(orderLabel[sort])} onClear={() => setOrder('desc')} />}
+      </div>
+      {hasDetails && details && (
+        <section aria-label={t('channel.about')} className="space-y-3 rounded-xl border bg-card p-4">
+          {channel.description && <p className="whitespace-pre-line text-sm text-muted-foreground [overflow-wrap:anywhere]">{channel.description}</p>}
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:flex sm:flex-wrap sm:gap-x-8">
+            {createdDate && (
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{t('channel.createdAt')}</dt>
+                <dd className="mt-1 font-medium">
+                  <time dateTime={channel.platform_created_at}>{createdDate}</time>
+                </dd>
+              </div>
+            )}
+            {channel.country && (
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{t('channel.country')}</dt>
+                <dd className="mt-1 break-words font-medium">{channel.country}</dd>
+              </div>
+            )}
+            {videoCount != null && (
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{t('channel.videoCount')}</dt>
+                <dd className="mt-1 break-words font-medium tabular-nums">{videoCount.toLocaleString(language)}</dd>
+              </div>
+            )}
+            {viewCount != null && (
+              <div className="min-w-0">
+                <dt className="text-xs text-muted-foreground">{t('channel.viewCount')}</dt>
+                <dd className="mt-1 break-words font-medium tabular-nums">{viewCount.toLocaleString(language)}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
       )}
       <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b">
-          <nav aria-label={t('channel.tabs')} className="flex gap-2">
-            <ChannelLink
-              channel={target}
-              resetScroll={false}
-              tab="videos"
-              aria-current={activeTab === 'videos' ? 'page' : undefined}
-              className={tabClass('videos')}
-            >
-              {t('channel.videos')}
-              <CountBadge count={storedVideos ?? 0} label={t('series.videoCount', { count: (storedVideos ?? 0).toLocaleString(language) })} />
-            </ChannelLink>
-            {youtube && (
-              <ChannelLink
-                channel={target}
-                resetScroll={false}
-                tab="series"
-                aria-current={activeTab === 'series' ? 'page' : undefined}
-                className={tabClass('series')}
-              >
-                {t('nav.series')}
-                <CountBadge
-                  count={channelSeries.series?.length ?? 0}
-                  label={t('series.count', { count: (channelSeries.series?.length ?? 0).toLocaleString(language) })}
-                />
-              </ChannelLink>
-            )}
-            {showPlaylists && (
-              <ChannelLink
-                channel={target}
-                resetScroll={false}
-                tab="playlists"
-                aria-current={activeTab === 'playlists' ? 'page' : undefined}
-                className={tabClass('playlists')}
-              >
-                {t('playlists.title')}
-                <CountBadge count={playlists.playlists.length} label={t('playlists.count', { count: playlists.playlists.length.toLocaleString(language) })} />
-              </ChannelLink>
-            )}
-          </nav>
-          <div className="mb-1 flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <Input
-              type="search"
-              aria-label={t('channel.search')}
-              placeholder={t('channel.search')}
-              value={searches[activeTab]}
-              onChange={(event) => setSearches((current) => ({ ...current, [activeTab]: event.target.value }))}
-              className="min-w-0 flex-1 sm:w-72 sm:flex-none"
-            />
-            {activeTab !== 'playlists' && <ChronologicalOrderSelect value={order} onChange={setOrder} />}
-          </div>
-        </div>
         {syncing && (
           <p role="status" className="text-sm text-muted-foreground">
             {t('channel.syncing')}
           </p>
         )}
         <SubscriptionVideoPages
+          key={`${videosQuery}:${order}`}
           collection={videoCollection}
           channelIds={channelIds}
           channels={channels}
@@ -304,7 +316,7 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
               retry={channelSeries.retry}
               pending={!!channel && !failed && !seriesSettled(channel)}
               query={searches.series}
-              order={order}
+              order={seriesOrder}
             />
           </div>
         )}
@@ -342,82 +354,28 @@ function Channel({ channelId, source, platform, nativeId, tab }: { channelId: st
 
 const NO_VIDEOS: ReadonlySet<string> = new Set();
 
-function ChannelHeaderSkeleton() {
-  return (
-    <div
-      aria-hidden="true"
-      className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 rounded-2xl border bg-card p-4 sm:gap-5 sm:p-6 lg:grid-cols-[auto_minmax(0,1fr)_auto]"
-    >
-      <Skeleton className="size-16 rounded-full sm:size-20" />
-      <div className="min-w-0">
-        <Skeleton className="h-6 w-48 max-w-full desktop:h-9 desktop:w-64 desktop:lg:h-10.5" />
-        <Skeleton className="h-5 w-28 max-w-full" />
-        <div className="mt-1 space-y-2">
-          <Skeleton className="h-4 w-full max-w-md" />
-          <Skeleton className="h-4 w-3/4 max-w-sm" />
-        </div>
-      </div>
-      <div className="col-span-2 flex lg:col-span-1 lg:justify-end">
-        <Skeleton className="h-10 grow rounded-full lg:w-32 lg:grow-0" />
-      </div>
-      <div className="col-span-full grid grid-cols-2 gap-x-4 gap-y-3 border-t pt-4 sm:flex sm:flex-wrap sm:gap-x-8">
-        {[0, 1, 2, 3].map((item) => (
-          <div key={item} className="space-y-1">
-            <Skeleton className="h-4 w-16" />
-            <Skeleton className="h-5 w-24" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function ChannelSkeleton() {
   return (
     <>
-      <ChannelHeaderSkeleton />
-      <div aria-hidden="true" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b">
-          <div className="flex gap-2">
-            <div className="flex items-center gap-2 border-b-2 border-transparent px-3 py-2">
-              <Skeleton className="h-5 w-16" />
-            </div>
-            <div className="flex items-center gap-2 border-b-2 border-transparent px-3 py-2">
-              <Skeleton className="h-5 w-14" />
-              <Skeleton className="h-5 w-8 rounded-full" />
-            </div>
+      <PageTitle
+        tabs={
+          <div className={pageTabs}>
+            <Skeleton className="my-auto h-5 w-44" />
           </div>
-          <div className="mb-1 flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            <Skeleton className="h-10 min-w-0 flex-1 rounded-lg sm:w-72 sm:flex-none" />
-            <Skeleton className="h-10 w-40 rounded-lg" />
-          </div>
-        </div>
-        <VideoGridSkeleton />
-      </div>
+        }
+      >
+        <Skeleton className="h-7 w-32" />
+      </PageTitle>
+      <VideoGridSkeleton />
     </>
   );
 }
-
-/** What the channel route shows while it resolves the record, identical to the page's own loading state. */
 export function ChannelLoading() {
   const { t } = useI18n();
   return (
-    <section aria-live="polite" aria-busy="true" aria-label={t('channel.loading')} className="space-y-6">
+    <section aria-live="polite" aria-busy="true" aria-label={t('channel.loading')} className="space-y-4">
       <ChannelSkeleton />
     </section>
-  );
-}
-
-function CountBadge({ count, label }: { count: number; label: string }) {
-  const { language } = useI18n();
-  if (count === 0) {
-    return null;
-  }
-  return (
-    <span title={label} className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">
-      <span aria-hidden="true">{count.toLocaleString(language)}</span>
-      <span className="sr-only">{label}</span>
-    </span>
   );
 }
 

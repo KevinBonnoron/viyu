@@ -49,7 +49,7 @@ function SeriesRowsSkeleton({ count }: { count: number }) {
 function SeriesSkeleton() {
   const { t } = useI18n();
   return (
-    <main aria-busy="true" className="space-y-6">
+    <main aria-busy="true" className="space-y-4">
       <PageTitleSkeleton />
       <output className="block space-y-4" aria-label={t('common.loading')}>
         <Skeleton aria-hidden="true" className="h-8 w-32" />
@@ -77,27 +77,35 @@ function SeriesDetail({ seriesId }: { seriesId: string }) {
   const moreEpisodes = working(episodes);
   const analysing = working(dates);
   return (
-    <main className="space-y-6">
+    <main className="space-y-4">
       {series && (
         <PageTitle
-          description={
-            <ChannelLink channel={{ id: series.channelRecordId, platform: series.platform }} tab="series" className="hover:underline">
-              {series.channelName}
-            </ChannelLink>
+          actions={
+            series.items.length > 0 &&
+            blocks.length === 1 &&
+            blocks[0].season === null && (
+              <Button asChild variant="outline" size="sm">
+                <VideoLink video={series.items[0].video} series={series.id}>
+                  <Play aria-hidden="true" className="size-4 fill-current" />
+                  {t('series.play')}
+                </VideoLink>
+              </Button>
+            )
           }
         >
           {series.title}
+          <ChannelLink
+            channel={{ id: series.channelRecordId, platform: series.platform }}
+            tab="series"
+            className="block text-xs font-normal tracking-normal text-muted-foreground hover:underline"
+          >
+            {series.channelName}
+          </ChannelLink>
         </PageTitle>
       )}
       <SeriesSyncStatus sync={sync} error={error} onRetry={retry} />
       {series && series.items.length > 0 && blocks.length === 1 && blocks[0].season === null && (
         <div className="space-y-4">
-          <Button asChild variant="outline" size="sm">
-            <VideoLink video={series.items[0].video} series={series.id}>
-              <Play aria-hidden="true" className="size-4 fill-current" />
-              {t('series.play')}
-            </VideoLink>
-          </Button>
           <section aria-label={series.title} className="overflow-hidden rounded-2xl border bg-card">
             {blocks[0].items.map(({ item, position }) => (
               <SeriesEpisodeRow

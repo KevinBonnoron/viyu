@@ -345,7 +345,7 @@ export function SearchDialog({
             </button>
           </div>
           <SourceModes
-            className="shrink-0 px-4 pt-3"
+            className="order-none h-12 shrink-0 border-b px-4 @3xl:ml-0 @3xl:h-12 @3xl:w-full"
             source={source}
             capability="search"
             localLabel={t('search.allTab')}

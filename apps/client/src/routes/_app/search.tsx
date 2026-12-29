@@ -3,8 +3,8 @@ import { Search } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
+import { FilterChip, MediaFilters } from '@/components/media-filters';
 import { PageTitle } from '@/components/page-title';
-import { PlatformFilters } from '@/components/platform-filters';
 import { SearchGrid } from '@/components/search-grid';
 import { SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
@@ -104,61 +104,72 @@ function SearchPage() {
     }
   });
   return (
-    <div className="space-y-6">
-      <PageTitle description={t('ui.library.searchDescription')}>{t('nav.search')}</PageTitle>
-      <SourceModes
-        source={source}
-        capability="search"
-        localLabel={t('search.allTab')}
-        // An address holding a pasted link opens it by itself: it is replaced, never stacked, so going back skips it.
-        onChange={(selected, selectedPlatform) =>
-          void navigate({ search: { q }, state: { viyuSource: selected, viyuSearchPlatform: selectedPlatform }, replace: !!qLink })
-        }
-      />
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          const value = query.trim();
-          if (!value) {
-            return;
-          }
-          linkAttempt.current?.abort();
-          linkAttempt.current = null;
-          const link = directLink(value);
-          if (link) {
-            const controller = new AbortController();
-            linkAttempt.current = controller;
-            setLinkError(null);
-            // Any address that opens a link by itself must be replaced, even when submitting a different link.
-            void openLink(value, { source: source === link.platform ? source : undefined, signal: controller.signal, replace: !!qLink }).catch(
-              (failure: unknown) => {
-                if (!controller.signal.aborted) {
-                  setLinkError(requestError(failure));
-                }
-              },
-            );
-          } else if (value === q) {
-            setRetry((previous) => previous + 1);
-          } else {
-            own.current = value;
-            void navigate({ search: { q: value }, state: { viyuSource: source, viyuSearchPlatform: platform } });
-          }
-        }}
-        className="flex flex-col gap-3 rounded-2xl border bg-card p-3 shadow-xs sm:flex-row"
-      >
-        <div className="relative flex-1">
-          <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            ref={searchInput}
-            aria-label={t('search.videos')}
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={t('search.placeholder')}
-            className="border-transparent bg-transparent pl-10 shadow-none focus-visible:border-primary"
+    <div className="space-y-4">
+      <PageTitle
+        description={t('ui.library.searchDescription')}
+        tabs={
+          <SourceModes
+            source={source}
+            capability="search"
+            localLabel={t('search.allTab')}
+            // An address holding a pasted link opens it by itself: it is replaced, never stacked, so going back skips it.
+            onChange={(selected, selectedPlatform) =>
+              void navigate({ search: { q }, state: { viyuSource: selected, viyuSearchPlatform: selectedPlatform }, replace: !!qLink })
+            }
           />
-        </div>
-        <Button type="submit">{t('nav.search')}</Button>
-      </form>
+        }
+        actions={
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              const value = query.trim();
+              if (!value) {
+                return;
+              }
+              linkAttempt.current?.abort();
+              linkAttempt.current = null;
+              const link = directLink(value);
+              if (link) {
+                const controller = new AbortController();
+                linkAttempt.current = controller;
+                setLinkError(null);
+                // Any address that opens a link by itself must be replaced, even when submitting a different link.
+                void openLink(value, { source: source === link.platform ? source : undefined, signal: controller.signal, replace: !!qLink }).catch(
+                  (failure: unknown) => {
+                    if (!controller.signal.aborted) {
+                      setLinkError(requestError(failure));
+                    }
+                  },
+                );
+              } else if (value === q) {
+                setRetry((previous) => previous + 1);
+              } else {
+                own.current = value;
+                void navigate({ search: { q: value }, state: { viyuSource: source, viyuSearchPlatform: platform } });
+              }
+            }}
+            className="flex w-full min-w-0 items-center gap-2 pb-2 @3xl:w-[min(50%,34rem)] @3xl:pb-0"
+          >
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
+              <Input
+                ref={searchInput}
+                aria-label={t('search.videos')}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder={t('search.placeholder')}
+                className="pl-10"
+              />
+            </div>
+            <Button type="submit" aria-label={t('nav.search')}>
+              <Search className="@3xl:hidden" aria-hidden="true" />
+              <span className="@max-3xl:hidden">{t('nav.search')}</span>
+            </Button>
+          </form>
+        }
+      >
+        {t('nav.search')}
+      </PageTitle>
       {q?.trim() && !qLink ? (
         <SearchResults key={`${platform}:${source ?? 'public'}:${q}:${retry}`} query={q} source={source} searchPlatform={platform} reuse={retry === 0} />
       ) : (
@@ -212,7 +223,15 @@ function SearchResults({ query, source, searchPlatform, reuse }: { query: string
 
   return (
     <div className="space-y-4">
-      <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />
+      {combinedResults.length > 0 && (
+        <div className="@container">
+          <div className="flex items-center gap-2">
+            <p className="mr-auto text-xs text-muted-foreground">{t('ui.library.resultCount', { count: visible.length })}</p>
+            {platform && <FilterChip label={platformName(platform)} onClear={() => setSelectedPlatform(undefined)} />}
+            <MediaFilters platforms={platforms} platform={platform} onChange={setSelectedPlatform} />
+          </div>
+        </div>
+      )}
       {platformFailures.length > 0 && (
         <ul role="status" className="space-y-1 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
           {platformFailures.map((failure) => (
@@ -223,7 +242,6 @@ function SearchResults({ query, source, searchPlatform, reuse }: { query: string
           ))}
         </ul>
       )}
-      {combinedResults.length > 0 && <p className="text-xs text-muted-foreground">{t('ui.library.resultCount', { count: visible.length })}</p>}
       {loading && combinedResults.length === 0 && <Skeleton aria-hidden="true" className="h-4 w-24" />}
       {libraryResults.length > 0 && (
         <section aria-label={t('search.localSection')} className="space-y-3">
