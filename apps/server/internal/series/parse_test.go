@@ -166,6 +166,35 @@ var parseMatrix = []themed{
 	{"marker before the name", markerBeforeName()},
 	{"season and episode", seasonMatrix()},
 	{"noise around a numbered title", noiseMatrix()},
+	{"numbered video formats", []parseCase{
+		{"Zelda Twilight Princess HD - LET'S PLAY FR #1", "Zelda Twilight Princess HD", 1, 0},
+		{"Zelda Skyward Sword HD – Let’s Play FR #02 [4K]", "Zelda Skyward Sword HD", 2, 0},
+		{"Chrono Cross Remaster — Lets Play #3", "Chrono Cross Remaster", 3, 0},
+		{"Tomb Raider Anniversary • Walkthrough VF (Partie 4)", "Tomb Raider Anniversary", 4, 0},
+		{"Underkeep | Gameplay FR 4K S02E05", "Underkeep", 5, 2},
+		{"Le boss final | Outer Wilds ｜ LET'S PLAY FR #6", "Outer Wilds", 6, 0},
+		{"Half-Life - Blue Shift - Playthrough English Ep. 7", "Half-Life - Blue Shift", 7, 0},
+		{"Skyrim - Gameplay #8", "Skyrim", 8, 0},
+		{"LET'S PLAY - Skyrim #3", "Skyrim", 3, 0},
+		{"Le départ - Let's Play Skyrim FR #1", "Let's Play Skyrim FR", 1, 0},
+		{"Le retour | Gameplay FR Legends #2", "Gameplay FR Legends", 2, 0},
+	}},
+	{"repeated video format markers", []parseCase{
+		{"Outer Wilds #1 - Gameplay #1", "Outer Wilds", 1, 0},
+		{"Outer Wilds #2 | Gameplay #2", "Outer Wilds", 2, 0},
+		{"Outer Wilds #1 - Gameplay #2", "Outer Wilds", 0, 0},
+		{"Outer Wilds #1 | Gameplay #2", "Outer Wilds", 0, 0},
+		{"Outer Wilds Part 1 • Walkthrough #2", "Outer Wilds", 0, 0},
+		{"Outer Wilds #1-2 | Gameplay #1", "Outer Wilds", 0, 0},
+		{"Outer Wilds #3 – Gameplay S02E03", "Outer Wilds", 3, 2},
+		{"Outer Wilds S02E03 — Gameplay #4", "Outer Wilds", 0, 0},
+		{"Outer Wilds | S02E03 | Gameplay #3", "Outer Wilds", 3, 2},
+		{"Le départ | Outer Wilds ｜ S02E03 ｜ Gameplay #4", "Outer Wilds", 0, 0},
+		{"Outer Wilds | Episode 3 | Gameplay #3", "Outer Wilds", 3, 0},
+		{"Outer Wilds | Season 2 | Episode 3 | Gameplay #3", "Outer Wilds", 3, 2},
+		{"Outer Wilds S02E03 | Gameplay S02E03", "Outer Wilds", 3, 2},
+		{"Outer Wilds S02E03 | Gameplay S03E03", "Outer Wilds", 0, 0},
+	}},
 	{"real titles", []parseCase{
 		// French YouTube.
 		{"Minecraft Hardcore - Saison 3 - Épisode 12 : Le Nether", "Minecraft Hardcore", 12, 3},
@@ -266,6 +295,14 @@ var parseMatrix = []themed{
 
 // parseNegatives are titles that must not name a series.
 var parseNegatives = []themedNegatives{
+	{"video formats without a series", []noSeries{
+		{"LET'S PLAY FR #1", true}, {"Gameplay FR 4K #2", true}, {"Let's Play - Walkthrough VF #3", true},
+		{"Outer Wilds | LET'S PLAY FR", false}, {"Outer Wilds - LET'S PLAY FR", false},
+		{"!don !sub - Gameplay #1", true}, {"!don !sub | Gameplay #1", true},
+		{"#gaming #fr • Walkthrough #2", true},
+		{"#gaming #fr [FR] – Gameplay #2", true},
+		{"Episode 3 | Gameplay #3", true}, {"S02E03 | Gameplay #4", false},
+	}},
 	{"years, dates and times", []noSeries{
 		{"My holiday in 2026", false}, {"Travel (2024)", false}, {"A video (12:30)", false}, {"A video | 2026", false},
 		{"Outer Wilds 2024", false}, {"Outer Wilds - 2024", false}, {"Outer Wilds [2024]", false}, {"Outer Wilds (2025) - Review", false},
