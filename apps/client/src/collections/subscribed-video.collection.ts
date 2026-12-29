@@ -2,6 +2,7 @@ import { createCollection } from '@tanstack/react-db';
 import { pocketbaseCollectionOptions } from 'pocketbase-db-collection';
 import { pb } from '@/lib/pocketbase';
 import { retainSubsets } from '@/lib/shared-subsets';
+import { subscriptionFilter } from '@/lib/subscription-filter';
 import type { VideoRecord } from '@/types';
 import type { VideoCollection } from './video.collection';
 
@@ -23,12 +24,7 @@ export function subscribedVideoCollection(userId: string, collectionId?: string)
   const key = `${userId}|${collectionId ?? ''}`;
   let collection = scopes.get(key);
   if (!collection) {
-    const subscribed = pb.filter('channel.subscriptions_via_channel.user ?= {:user}', { user: userId });
-    collection = createVideoCollection(
-      collectionId
-        ? `${subscribed} && ${pb.filter('channel.subscriptions_via_channel.collections ?~ {:collection}', { collection: collectionId })}`
-        : subscribed,
-    );
+    collection = createVideoCollection(subscriptionFilter(userId, collectionId));
     scopes.set(key, collection);
   }
   return collection;

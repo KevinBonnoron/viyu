@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import { ListVideo } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import type { ChronologicalOrder } from '@/components/chronological-order-select';
 import { COVER_GRID, CoverGridSkeleton, CoverImage } from '@/components/cover-image';
 import { EmptyState } from '@/components/empty-state';
@@ -15,11 +15,13 @@ import { useI18n } from '@/providers/i18n-provider';
 import type { ChannelResult } from '@/types';
 
 export function SeriesPage({
+  active,
   selectedChannels,
   onCountChange,
   query,
   order,
 }: {
+  active: boolean;
   selectedChannels?: ChannelResult[];
   onCountChange: (count: number | null) => void;
   query: string;
@@ -27,29 +29,32 @@ export function SeriesPage({
 }) {
   const { t, language } = useI18n();
   const { series: stored, synchronizing, failed, retry } = useSubscribedSeries(true);
-  const visibleSeries =
-    stored
-      ?.filter(
-        (series) =>
-          (!selectedChannels || selectedChannels.some((channel) => series.platform === channel.platform && series.channelRecordId === channel.id)) &&
-          (!query || foldSearch(series.title).includes(query)),
-      )
-      .sort((a, b) => {
-        const aDate = Date.parse(a.latestPublishedAt);
-        const bDate = Date.parse(b.latestPublishedAt);
-        const aValid = Number.isFinite(aDate);
-        const bValid = Number.isFinite(bDate);
-        if (aValid !== bValid) {
-          return aValid ? -1 : 1;
-        }
-        if (aValid && bValid && aDate !== bDate) {
-          return order === 'asc' ? aDate - bDate : bDate - aDate;
-        }
-        return a.title.localeCompare(b.title, language, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id);
-      }) ?? [];
+  const visibleSeries = useMemo(() => {
+    const ids = selectedChannels && new Set(selectedChannels.map((channel) => channel.id));
+    const matches = stored?.filter((series) => (!ids || ids.has(series.channelRecordId)) && (!query || foldSearch(series.title).includes(query))) ?? [];
+    if (!active) {
+      return matches;
+    }
+    return matches.sort((a, b) => {
+      const aDate = Date.parse(a.latestPublishedAt);
+      const bDate = Date.parse(b.latestPublishedAt);
+      const aValid = Number.isFinite(aDate);
+      const bValid = Number.isFinite(bDate);
+      if (aValid !== bValid) {
+        return aValid ? -1 : 1;
+      }
+      if (aValid && bValid && aDate !== bDate) {
+        return order === 'asc' ? aDate - bDate : bDate - aDate;
+      }
+      return a.title.localeCompare(b.title, language, { sensitivity: 'base', numeric: true }) || a.id.localeCompare(b.id);
+    });
+  }, [stored, selectedChannels, query, order, language, active]);
   useEffect(() => {
     onCountChange(stored && !failed ? visibleSeries.length : null);
   }, [stored, failed, visibleSeries.length, onCountChange]);
+  if (!active) {
+    return null;
+  }
   return (
     <div className="space-y-6">
       {failed && <ErrorSnackbar message={t('errors.requestFailed')} action={t('common.retry')} onAction={retry} />}

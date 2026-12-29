@@ -253,6 +253,12 @@
   }
 }
 
+@media (width >= 1440px) and (hover: hover) and (pointer: fine) {
+  .subscriptions-page .media-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 @media (width >= 1700px) {
   .media-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));

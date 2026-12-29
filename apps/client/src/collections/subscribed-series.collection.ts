@@ -2,6 +2,7 @@ import { createCollection } from '@tanstack/react-db';
 import { pocketbaseCollectionOptions } from 'pocketbase-db-collection';
 import { pb } from '@/lib/pocketbase';
 import { retainSubsets } from '@/lib/shared-subsets';
+import { subscriptionFilter } from '@/lib/subscription-filter';
 import type { SeriesRecord } from '@/types/series.type';
 import type { SeriesCollection } from './series.collection';
 
@@ -11,7 +12,7 @@ function createSeriesCollection(userId: string): SeriesCollection {
       pocketbaseCollectionOptions({
         recordService: pb.collection<SeriesRecord>('series'),
         syncMode: 'on-demand',
-        options: { filter: pb.filter('channel.subscriptions_via_channel.user ?= {:user}', { user: userId }) },
+        options: { filter: subscriptionFilter(userId) },
       }),
     ),
   );
