@@ -1,5 +1,5 @@
 import { eq, gt, ilike, inArray, like, or, useLiveInfiniteQuery } from '@tanstack/react-db';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { VideoCollection } from '@/collections/video.collection';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
@@ -176,11 +176,18 @@ export function SubscriptionVideoPages({
   const ready = !!dated?.ready && (!datedComplete || !!undated?.ready);
   const failed = !!dated?.error || !!undated?.error;
   const fetching = !!dated?.fetching || !!undated?.fetching;
-  const total = useSubscriptionCount(
-    'videos',
-    countScope && frontier ? videoCountFilter(countScope, hideSubscriberOnly, query) : undefined,
-    videos[0]?.id ?? '',
-  );
+  const countFilter = countScope && frontier ? videoCountFilter(countScope, hideSubscriberOnly, query) : undefined;
+  const previous = useRef<VideoResult[] | undefined>(undefined);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const before = previous.current;
+    previous.current = countFilter ? videos : undefined;
+    // Loading another page only appends rows; a change within the loaded prefix can affect the total.
+    if (countFilter && before?.some((video, index) => video.id !== videos[index]?.id)) {
+      setRevision((value) => value + 1);
+    }
+  }, [countFilter, videos]);
+  const total = useSubscriptionCount('videos', countFilter, String(revision));
   const count = narrowing?.length === 0 ? 0 : failed ? null : complete ? videos.length : total;
 
   useEffect(() => onCountChange?.(count), [count, onCountChange]);
