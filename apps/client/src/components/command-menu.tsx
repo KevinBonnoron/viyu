@@ -153,7 +153,7 @@ export function CommandMenu({
 
   return (
     <>
-      <div className="flex items-center gap-3 border-b px-4 py-3">
+      <div className="flex shrink-0 items-center gap-3 border-b px-4 py-3">
         <Command aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
         <Input
           ref={inputRef}
@@ -200,7 +200,7 @@ export function CommandMenu({
           <X aria-hidden="true" className="size-4" />
         </button>
       </div>
-      <div className="max-h-[55dvh] overflow-y-auto p-2">
+      <div className="min-h-0 flex-1 overflow-y-auto p-2 [scrollbar-gutter:stable] [@media(max-height:32rem)]:overflow-y-visible">
         <div id={`${id}-results`} role="listbox" aria-label={t('commands.title')} aria-busy={pending}>
           {choices.map((choice, index) => (
             <Fragment key={choice.id}>
@@ -252,7 +252,7 @@ export function CommandMenu({
           </p>
         )}
       </div>
-      <div className="border-t px-4 py-3 text-xs text-muted-foreground">{t('commands.keyboard')}</div>
+      <div className="shrink-0 border-t px-4 py-3 text-xs text-muted-foreground">{t('commands.keyboard')}</div>
     </>
   );
 }

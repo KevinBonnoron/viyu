@@ -14,6 +14,7 @@
 
 ### Fixed
 
+* Keep the dialog in place when switching between Commands and Search or filtering the command list.
 * Start a video without waiting for its details again: what is already stored shows at once and is refreshed behind playback.
 * Never open a video without its title: a video known only by its address is completed by the server first.
 * Keep loading while failed playback, comments and Twitch chats are retried on their own, instead of showing an error with a retry button. An error only shows for what waiting cannot solve: a video that was removed, is private, restricted or not started says so at once.

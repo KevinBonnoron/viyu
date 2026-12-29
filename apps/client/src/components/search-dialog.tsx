@@ -274,16 +274,12 @@ export function SearchDialog({
       onClose={close}
       closeOnBackdrop
       aria-labelledby={`${id}-title`}
-      className={cn(
-        'max-w-2xl overflow-hidden bg-popover p-0 text-popover-foreground sm:p-0',
-        mode === 'search' &&
-          'h-[min(44rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col open:flex [@media(max-height:32rem)]:overflow-y-auto [@media(max-height:32rem)]:open:block',
-      )}
+      className="h-[min(44rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] max-w-2xl flex-col overflow-hidden bg-popover p-0 text-popover-foreground open:flex sm:p-0 [@media(max-height:32rem)]:overflow-y-auto [@media(max-height:32rem)]:[scrollbar-gutter:stable] [@media(max-height:32rem)]:open:block"
     >
       <h2 id={`${id}-title`} className="sr-only">
         {t(mode === 'commands' ? 'commands.title' : 'search.quick.title')}
       </h2>
-      <fieldset className="flex shrink-0 gap-1 border-b p-2" aria-label={t('commands.mode')}>
+      <fieldset className="grid min-w-0 shrink-0 grid-cols-2 gap-1 border-b p-2" aria-label={t('commands.mode')}>
         {(['commands', 'search'] as const).map((value) => (
           <button
             key={value}
@@ -291,7 +287,7 @@ export function SearchDialog({
             aria-pressed={mode === value}
             onClick={() => onModeChange(value)}
             className={cn(
-              'flex flex-1 flex-wrap items-baseline justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium',
+              'flex flex-wrap items-baseline justify-center gap-x-2 rounded-lg px-2 py-2 text-sm font-medium',
               mode === value ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted',
             )}
           >
