@@ -3,6 +3,11 @@ export const adminEn = {
   'admin.settings': 'Settings',
   'admin.settingsDescription': 'Manage settings that apply to the whole Viyu instance.',
   'admin.usersDescription': 'Manage Viyu accounts and administrator roles.',
+  'admin.oidcEnabled': 'Active providers: {providers}',
+  'admin.oidcDisabled': 'No active providers.',
+  'admin.oidcDescription': 'To add a provider, open PocketBase as a superuser. Edit the users collection and choose Options → OAuth2 → OIDC.',
+  'admin.oidcRedirect': 'Redirect URL:',
+  'admin.oidcDashboard': 'Open PocketBase',
   'admin.registrationTitle': 'Public registration',
   'admin.registrationDescription':
     'Allow visitors to create a Viyu account. Disabling registration does not affect existing accounts or administrator-created users.',

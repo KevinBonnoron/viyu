@@ -31,6 +31,24 @@ on first start, or through the link printed in the startup log.
 Public registration is on by default. If the server is for a few people, turn it off in Administration → Settings and create
 accounts from Administration → Users.
 
+## OpenID Connect
+
+1. In Viyu, open **Administration → Settings → OpenID Connect**. Copy the redirect URL, for example
+   `https://viyu.example.org/api/oauth2-redirect`. Use the public HTTPS address, including any path prefix.
+2. Register a confidential client with your identity provider. Add that exact redirect URI and enable the
+   authorization code flow with PKCE and the `openid`, `email` and `profile` scopes. The user info endpoint must
+   return a stable `sub`, `email` and `email_verified: true`. Only verify addresses after proving ownership.
+3. Open **PocketBase** from the Viyu settings page and sign in as a dashboard superuser. Edit the **users** collection,
+   open **Options → OAuth2**, enable it and add **OIDC**. Choose a display name, enter the client ID and secret,
+   leave PKCE enabled and copy the authorization, token and user info URLs from the provider's OpenID configuration.
+4. Save the provider and collection. In a private browser window, open Viyu and select the provider.
+   Allow pop-ups and make sure your reverse proxy streams `/api/realtime` without buffering. Desktop and Android use
+   the system browser; return to the app after authorizing. Keep password sign-in enabled until you have tested access.
+
+The first sign-in links an existing account by verified email. If that account was unverified, PocketBase resets its
+old password for security. With public registration off, create the account in **Administration → Users** first.
+With registration on, a new account starts as an ordinary user. Signing out of Viyu does not sign you out of the provider.
+
 ## Sources and yt-dlp
 
 All extraction goes through yt-dlp, and the server limits how many yt-dlp processes run at once (default 6,

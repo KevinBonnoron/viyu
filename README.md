@@ -123,6 +123,12 @@ Matching server, desktop and Android downloads are marked **Pre-release** on [Gi
 Use a separate data volume or [back up the data](#data-and-backups) first. A candidate may migrate the database;
 switching back to `:latest` can require restoring the pre-upgrade backup.
 
+### OpenID Connect (OIDC)
+
+In **Administration → Settings → OpenID Connect**, copy the redirect URL and open PocketBase as a superuser.
+[Configure your identity provider and the `users` collection](apps/website/guide/self-hosting.md#openid-connect).
+Enabled OIDC providers appear on the sign-in page. Keep password login enabled until you have tested access.
+
 ### Development (Nix devshell)
 
 Every command runs inside the devshell, which provides Go, Bun, Task, yt-dlp, FFmpeg, Deno, the GTK/WebKit libraries for the
