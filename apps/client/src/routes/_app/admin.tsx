@@ -20,7 +20,7 @@ function AdminPage() {
   const users = tab === 'users';
 
   return (
-    <div className="w-full space-y-7">
+    <div className="space-y-4">
       <PageTitle description={t(users ? 'admin.usersDescription' : 'admin.settingsDescription')}>{t(users ? 'admin.users' : 'admin.settings')}</PageTitle>
       {adminError ? (
         <section role="alert" className="space-y-3 rounded-2xl border bg-card p-5">

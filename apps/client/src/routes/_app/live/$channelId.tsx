@@ -91,7 +91,7 @@ function ChannelStream({ channel }: { channel: ChannelRef }) {
   }
   if (live) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4">
         <PageTitle>{t('live.offlineTitle')}</PageTitle>
         <EmptyState icon={Radio} title={t('live.offlineTitle')} description={t('live.offlineDescription', { name: channel.name })}>
           <Button asChild variant="outline">

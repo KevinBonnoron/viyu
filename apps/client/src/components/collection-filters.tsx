@@ -41,7 +41,7 @@ export function CollectionFilters({
         ];
   return (
     <section aria-label={t('collections.filter')} className={cn('relative min-w-0 desktop:max-w-full', swipeRowClass)}>
-      <div className={cn('flex gap-2 py-1', swipeRowContentClass)}>
+      <div className={cn('flex gap-2 py-1 @max-5xl:[&>button:not([aria-pressed])]:order-first', swipeRowContentClass)}>
         {chips.map(({ scope, label, collection, count }) => (
           <Button
             key={scope}

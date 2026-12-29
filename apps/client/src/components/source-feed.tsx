@@ -2,8 +2,8 @@ import { Video } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
+import { pageTab, pageTabs } from '@/components/page-title';
 import { PlatformBadge } from '@/components/platform-badge';
-import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { VideoGrid } from '@/features/video';
 import { SubscriptionVideos } from '@/features/video/components/subscription-videos';
@@ -24,14 +24,12 @@ export function SourceModes({
   localLabel = 'Viyu',
   onChange,
   className,
-  pills = false,
 }: {
   source?: string;
   capability: string;
   localLabel?: string;
   onChange: (source?: string, platform?: string) => void;
   className?: string;
-  pills?: boolean;
 }) {
   const { sources, loading, error, refresh } = useSources();
   const { t } = useI18n();
@@ -41,56 +39,33 @@ export function SourceModes({
     return loading ? <output className="sr-only">{t('sourceFeed.loadingConnections')}</output> : null;
   }
   return (
-    <div className={cn('space-y-2', className)}>
-      <div className={cn('flex flex-wrap items-center justify-between gap-3', pills ? 'pb-1' : 'border-b pb-4')}>
-        <section className={cn('flex flex-wrap', pills ? 'gap-2' : 'gap-1 rounded-lg bg-muted p-1')} aria-label={t('sourceFeed.selection')}>
-          <Button
-            variant="ghost"
-            className={cn(
-              'h-8 px-3 text-xs text-muted-foreground',
-              pills
-                ? 'rounded-full border border-transparent aria-pressed:border-border aria-pressed:bg-accent aria-pressed:text-foreground'
-                : 'rounded-md aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs',
-            )}
-            aria-pressed={!source}
-            onClick={() => onChange(undefined, capability === 'search' ? 'all' : undefined)}
+    <>
+      <section className={cn(pageTabs, className)} aria-label={t('sourceFeed.selection')}>
+        <button type="button" className={pageTab} aria-pressed={!source} onClick={() => onChange(undefined, capability === 'search' ? 'all' : undefined)}>
+          {localLabel}
+        </button>
+        {modes.map((item) => (
+          <button
+            type="button"
+            key={item.platform}
+            className={pageTab}
+            aria-pressed={source === item.platform}
+            onClick={() => onChange(item.platform, item.platform)}
           >
-            {capability === 'search' && <PlatformBadge platform="all" decorative className="size-5 border-0 bg-transparent shadow-none" />}
-            {localLabel}
-          </Button>
-          {modes.map((item) => (
-            <Button
-              key={item.platform}
-              variant="ghost"
-              className={cn(
-                'h-8 px-3 text-xs text-muted-foreground',
-                pills
-                  ? 'rounded-full border border-transparent aria-pressed:border-border aria-pressed:bg-accent aria-pressed:text-foreground'
-                  : 'rounded-md aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-xs',
-              )}
-              aria-pressed={source === item.platform}
-              onClick={() => onChange(item.platform, item.platform)}
-            >
-              <PlatformBadge platform={item.platform} decorative className="size-5 border-0 bg-transparent shadow-none" />
-              {item.name}
-            </Button>
-          ))}
-          {source && !modes.some((item) => item.platform === source) && (
-            <Button
-              aria-pressed
-              variant="ghost"
-              className={cn('h-8 px-3 text-xs', pills ? 'rounded-full border border-border bg-accent' : 'rounded-md bg-card shadow-xs')}
-              onClick={() => onChange(source, source)}
-            >
-              <PlatformBadge platform={source} decorative className="size-5 border-0 bg-transparent shadow-none" />
-              {sources.find((item) => item.platform === source)?.name ?? source}
-            </Button>
-          )}
-        </section>
-      </div>
+            <PlatformBadge platform={item.platform} decorative className="size-5 border-0 bg-transparent shadow-none" />
+            {item.name}
+          </button>
+        ))}
+        {source && !modes.some((item) => item.platform === source) && (
+          <button type="button" className={pageTab} aria-pressed onClick={() => onChange(source, source)}>
+            <PlatformBadge platform={source} decorative className="size-5 border-0 bg-transparent shadow-none" />
+            {sources.find((item) => item.platform === source)?.name ?? source}
+          </button>
+        )}
+      </section>
       {loading && <output className="sr-only">{t('sourceFeed.loadingConnections')}</output>}
       {error && <ErrorSnackbar message={`${t('sourceFeed.listError')} ${t(error)}`} action={t('common.retry')} onAction={refresh} />}
-    </div>
+    </>
   );
 }
 

@@ -1049,7 +1049,10 @@ export function VideoControls({
           )}
         >
           {fullscreen && title && (
-            <p title={title} className="min-w-0 flex-1 self-center line-clamp-2 text-sm font-medium leading-snug [overflow-wrap:anywhere] sm:text-base">
+            <p
+              data-overflow-title=""
+              className="min-w-0 flex-1 self-center line-clamp-2 text-sm font-medium leading-snug [overflow-wrap:anywhere] sm:text-base"
+            >
               {title}
             </p>
           )}

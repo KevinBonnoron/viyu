@@ -228,6 +228,15 @@
   }
 }
 
+.resume-grid {
+  display: grid;
+  grid-template-columns: repeat(
+      auto-fill,
+      minmax(max(min(44%, 11rem), (100% - 5rem) / 6), 1fr)
+    );
+  gap: 0.75rem 1rem;
+}
+
 .media-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -253,13 +262,8 @@
   }
 }
 
-@media (width >= 1440px) and (hover: hover) and (pointer: fine) {
-  .subscriptions-page .media-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-@media (width >= 1700px) {
+@media (width >= 1440px) and (hover: hover) and (pointer: fine),
+  (width >= 1700px) {
   .media-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

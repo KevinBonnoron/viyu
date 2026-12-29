@@ -1,11 +1,10 @@
 import { createFileRoute, Link, redirect, useLocation } from '@tanstack/react-router';
 import { Play, Search } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { ContinueWatching } from '@/components/continue-watching';
 import { EmptyState } from '@/components/empty-state';
-import { FilterSkeleton } from '@/components/filter-skeleton';
+import { FilterChip, MediaFilters } from '@/components/media-filters';
 import { PageTitle } from '@/components/page-title';
-import { PlatformFilters } from '@/components/platform-filters';
 import { SourceFeedView, SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
@@ -14,6 +13,7 @@ import { useContinueWatching } from '@/hooks/useContinueWatching';
 import { useHomeFeeds } from '@/hooks/useHomeFeeds';
 import { useLatestLike } from '@/hooks/useVideoStatuses';
 import { mergeFeedVideos } from '@/lib/feed-results';
+import { platformName } from '@/lib/platforms';
 import { isSourceActive } from '@/lib/source-activation';
 import { useI18n } from '@/providers/i18n-provider';
 import { useActiveSource, useSources } from '@/providers/sources-provider';
@@ -36,26 +36,24 @@ function FeedPage() {
   const source = useActiveSource(useLocation({ select: (location) => location.state.viyuSource }));
   const navigate = Route.useNavigate();
   const { sources, revision } = useSources();
-  const homeSources = sources.filter((item) => isSourceActive(item) && item.capabilities.includes('home'));
-  return (
-    <div className="space-y-6">
-      <PageTitle description={t('ui.library.feedDescription')}>
-        {t('nav.feed')}
-        {source && <span className="font-normal text-muted-foreground"> · {sources.find((item) => item.platform === source)?.name ?? source}</span>}
-      </PageTitle>
-      <SourceModes
-        source={source}
-        capability="home"
-        localLabel={t('feed.all')}
-        pills
-        onChange={(selected) => void navigate({ state: { viyuSource: selected } })}
-      />
-      {source ? <SourceFeedView platform={source} kind="home" /> : <LocalFeed key={revision} sources={homeSources} />}
-    </div>
+  const modes = (
+    <SourceModes source={source} capability="home" localLabel={t('feed.all')} onChange={(selected) => void navigate({ state: { viyuSource: selected } })} />
   );
+  if (source) {
+    return (
+      <div className="space-y-4">
+        <PageTitle tabs={modes} description={t('ui.library.feedDescription')}>
+          {t('nav.feed')}
+        </PageTitle>
+        <SourceFeedView platform={source} kind="home" />
+      </div>
+    );
+  }
+  const homeSources = sources.filter((item) => isSourceActive(item) && item.capabilities.includes('home'));
+  return <LocalFeed key={revision} sources={homeSources} modes={modes} />;
 }
 
-function LocalFeed({ sources }: { sources: Source[] }) {
+function LocalFeed({ sources, modes }: { sources: Source[]; modes: ReactNode }) {
   const { t } = useI18n();
   const { latest: latestLike, isReady: likesReady, isError: likesError } = useLatestLike();
   const { data: subscriptions, isReady: subscriptionsReady, isError: subscriptionsError } = useSubscriptions();
@@ -79,14 +77,6 @@ function LocalFeed({ sources }: { sources: Source[] }) {
   const feedPending = own.loading || connected.some((feed) => feed.loading);
   const activityPending = combined.length === 0 && ((!likesReady && !likesError) || (!subscriptionsReady && !subscriptionsError));
   const pending = feedPending || activityPending || (combined.length === 0 && !resume.isReady && !resume.isError);
-  const loadingPlatforms = pending && platforms.length === 0 ? new Set(sources.map((source) => source.platform)) : undefined;
-  if (loadingPlatforms) {
-    for (const subscription of subscriptions) {
-      if (subscription.channelInfo) {
-        loadingPlatforms.add(subscription.channelInfo.platform);
-      }
-    }
-  }
   const hasErrors = failures.length > 0 || resume.isError || likesError || subscriptionsError;
   const hasMore = connected.some((feed) => feed.hasMore && !feed.error && (!platform || feed.platform === platform));
   const loadMore = useCallback(() => {
@@ -97,24 +87,30 @@ function LocalFeed({ sources }: { sources: Source[] }) {
     }
   }, [connected, loadMoreOf, platform]);
 
-  if (!pending && !hasErrors && !hasActivity && combined.length === 0 && connected.length === 0 && resume.items.length === 0) {
-    return (
-      <EmptyState icon={Play} title={t('feed.welcomeTitle')} description={t('feed.welcomeDescription')} className="min-h-[360px]">
-        <Button asChild variant="outline">
-          <Link to="/search">
-            <Search aria-hidden="true" />
-            {t('search.videos')}
-          </Link>
-        </Button>
-      </EmptyState>
-    );
-  }
+  const welcome = !pending && !hasErrors && !hasActivity && combined.length === 0 && connected.length === 0 && resume.items.length === 0;
   return (
     <div className="space-y-4">
-      {loadingPlatforms ? (
-        <FilterSkeleton platforms={loadingPlatforms} />
-      ) : (
-        <PlatformFilters platforms={platforms} selected={platform} onChange={setSelectedPlatform} />
+      <PageTitle
+        description={t('ui.library.feedDescription')}
+        tabs={modes}
+        actions={
+          <>
+            {platform && <FilterChip label={platformName(platform)} onClear={() => setSelectedPlatform(undefined)} />}
+            <MediaFilters platforms={platforms} platform={platform} onChange={setSelectedPlatform} />
+          </>
+        }
+      >
+        {t('nav.feed')}
+      </PageTitle>
+      {welcome && (
+        <EmptyState icon={Play} title={t('feed.welcomeTitle')} description={t('feed.welcomeDescription')} className="min-h-[360px]">
+          <Button asChild variant="outline">
+            <Link to="/search">
+              <Search aria-hidden="true" />
+              {t('search.videos')}
+            </Link>
+          </Button>
+        </EmptyState>
       )}
       <ContinueWatching items={shownResume} isPending={!resume.isReady && resume.items.length === 0} isError={resume.isError} onRetry={resume.retry} />
       {(likesError || subscriptionsError) && (
@@ -130,6 +126,9 @@ function LocalFeed({ sources }: { sources: Source[] }) {
           </Button>
         </div>
       ))}
+      {shownVideos.length > 0 && shownResume.length > 0 && (
+        <h2 className="text-base font-semibold tracking-tight desktop:text-lg">{t('feed.recommendations')}</h2>
+      )}
       {(shownVideos.length > 0 || hasMore) && (
         <VideoGrid
           videos={shownVideos}
@@ -146,7 +145,7 @@ function LocalFeed({ sources }: { sources: Source[] }) {
           <VideoGridSkeleton fillViewport={combined.length === 0} />
         </div>
       )}
-      {!pending && !hasErrors && combined.length === 0 && resume.items.length === 0 && (
+      {!welcome && !pending && !hasErrors && combined.length === 0 && resume.items.length === 0 && (
         <p className="text-muted-foreground">{connected.length ? t('feed.allEmpty') : t('feed.empty')}</p>
       )}
     </div>

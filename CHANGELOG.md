@@ -10,7 +10,7 @@
 * Prepare the videos likely to be opened next while the server is idle: the first ones of **Continue watching**, the one the mouse rests on and the next episode.
 * Search the history by video title or channel name; the search is kept in the page address with the collection filter.
 * Keep subscriptions compact: browse collections, search channels within a collection, and see video and series totals beside the tabs. **Filters** holds platform and sort options, including most popular videos. Collapse **Continue watching** to make more room for new videos.
-* Use compact controls on phones in the feed, search, history and channel pages.
+* Share the compact header, tabs and on-demand controls across Viyu. Feed and Subscriptions share a collapsible **Continue watching** row with up to six compact thumbnails and titles underneath. Subscribe from the channel header. Video lists show single-line titles with tooltips only when truncated, and four columns on large desktops.
 
 ### Fixed
 

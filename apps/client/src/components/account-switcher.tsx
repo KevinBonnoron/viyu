@@ -1,4 +1,4 @@
-import { Check, Plus, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
 import type { RecordModel } from 'pocketbase';
 import { useState } from 'react';
 import { AccountAvatar, accountDisplayName } from '@/components/account-avatar';
@@ -61,13 +61,12 @@ export function AccountSwitcher({
       <ul className="max-h-60 overflow-y-auto">
         {sessionOnly && (
           <li>
-            <div aria-current="true" className="flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm">
+            <div aria-current="true" className="flex items-center gap-2.5 rounded-lg bg-muted px-2 py-2 text-sm">
               <AccountAvatar user={sessionOnly} className="size-7 text-xs" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{accountDisplayName(sessionOnly)}</span>
+                <span className="block truncate font-semibold text-primary">{accountDisplayName(sessionOnly)}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">{t('accounts.sessionOnly')}</span>
               </span>
-              <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />
             </div>
           </li>
         )}
@@ -76,31 +75,30 @@ export function AccountSwitcher({
           const selected = account.id === current?.id;
           const name = accountDisplayName(record);
           return (
-            <li key={account.id} className="flex items-center gap-0.5">
+            <li key={account.id} className={cn('flex items-center rounded-lg pr-1 transition-colors hover:bg-muted', selected && 'bg-muted')}>
               <button
                 type="button"
                 aria-current={selected ? 'true' : undefined}
                 disabled={pending !== undefined}
                 onClick={() => void choose(account)}
                 className={cn(
-                  'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm transition-colors hover:bg-muted',
+                  'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2 text-left text-sm focus-visible:ring-inset focus-visible:ring-offset-0',
                   rowHeight,
                   pending === account.id && 'opacity-60',
                 )}
               >
                 <AccountAvatar user={record} className="size-7 text-xs" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{name}</span>
+                  <span className={cn('block truncate', selected && 'font-semibold text-primary')}>{name}</span>
                   {account.name.trim() && <span className="block truncate text-[11px] text-muted-foreground">{account.email}</span>}
                 </span>
-                {selected && <Check aria-hidden="true" className="size-4 shrink-0 text-primary" />}
               </button>
               <button
                 type="button"
                 aria-label={t('accounts.forget', { name })}
                 title={t('accounts.forget', { name })}
                 onClick={() => forgetAccount(account.id)}
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
               >
                 <X aria-hidden="true" className="size-4" />
               </button>

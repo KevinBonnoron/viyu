@@ -3,7 +3,7 @@ import { BarChart3, CircleAlert, Clock, Film, RotateCcw, Users } from 'lucide-re
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { ChannelAvatar } from '@/components/channel-avatar';
 import { EmptyState } from '@/components/empty-state';
-import { PageTitle } from '@/components/page-title';
+import { PageTitle, pageTab, pageTabs } from '@/components/page-title';
 import { PlatformBadge } from '@/components/platform-badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -27,9 +27,10 @@ export function StatsPage() {
   const { t } = useI18n();
   const [period, setPeriod] = useState<StatsPeriod>('all');
   return (
-    <div className="flex flex-col gap-6">
-      <PageTitle description={t('stats.description')}>{t('stats.title')}</PageTitle>
-      <PeriodSelector period={period} onChange={setPeriod} />
+    <div className="space-y-4">
+      <PageTitle description={t('stats.description')} tabs={<PeriodSelector period={period} onChange={setPeriod} />}>
+        {t('stats.title')}
+      </PageTitle>
       <StatsContent period={period} />
     </div>
   );
@@ -38,23 +39,11 @@ export function StatsPage() {
 function PeriodSelector({ period, onChange }: { period: StatsPeriod; onChange: (period: StatsPeriod) => void }) {
   const { t } = useI18n();
   return (
-    <fieldset className="m-0 inline-flex min-w-0 max-w-full overflow-x-auto rounded-lg border bg-muted p-0.5">
-      <legend className="sr-only">{t('stats.period.label')}</legend>
+    <fieldset aria-label={t('stats.period.label')} className={pageTabs}>
       {PERIODS.map((value) => (
-        <Button
-          key={value}
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-pressed={period === value}
-          onClick={() => onChange(value)}
-          className={cn(
-            'h-8 rounded-md px-3',
-            period === value ? 'bg-card text-foreground shadow-xs hover:bg-card' : 'text-muted-foreground hover:bg-transparent hover:text-foreground',
-          )}
-        >
+        <button key={value} type="button" aria-pressed={period === value} onClick={() => onChange(value)} className={pageTab}>
           {t(PERIOD_LABELS[value])}
-        </Button>
+        </button>
       ))}
     </fieldset>
   );

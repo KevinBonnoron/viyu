@@ -1,7 +1,6 @@
 import { createFileRoute, Link, redirect } from '@tanstack/react-router';
-import { FolderInput, Search, Users, X } from 'lucide-react';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { FolderInput, Users } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { subscribedVideoCollection } from '@/collections/subscribed-video.collection';
 import type { WatchHistoryScope } from '@/collections/watch-history.collection';
 import { ChannelGroupBar } from '@/components/channel-group-bar';
@@ -9,15 +8,15 @@ import { CollectionFilters } from '@/components/collection-filters';
 import { ContinueWatching, ContinueWatchingSkeleton } from '@/components/continue-watching';
 import { EmptyState } from '@/components/empty-state';
 import { ErrorSnackbar } from '@/components/error-snackbar';
+import { FilterChip, MediaFilters, orderLabel } from '@/components/media-filters';
 import { useNotifications } from '@/components/notifications';
+import { PageTitle, pageCount, pageTab, pageTabs } from '@/components/page-title';
 import { PlatformBadge } from '@/components/platform-badge';
 import { SeriesPage } from '@/components/series-page';
 import { SubscriptionChannels } from '@/components/subscription-channels';
-import { SubscriptionFilters, subscriptionOrderLabel } from '@/components/subscription-filters';
 import { SubscriptionVideoPages } from '@/components/subscription-timeline';
 import { TriageDialog } from '@/components/triage-dialog';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { useContinueWatching } from '@/hooks/useContinueWatching';
@@ -79,23 +78,6 @@ function SubscriptionsPage() {
   );
   const [search, setSearch] = useSearchParamText(q, writeQuery);
   const searched = useDebouncedValue(search.trim(), SEARCH_DEBOUNCE_MS);
-  const [searchOpen, setSearchOpen] = useState(search !== '');
-  if (search && !searchOpen) {
-    setSearchOpen(true);
-  }
-  const searchRowId = useId();
-  const searchInput = useRef<HTMLInputElement>(null);
-  const searchToggle = useRef<HTMLButtonElement>(null);
-  const openSearch = () => {
-    // Phones only show the keyboard for a focus made within the tap itself.
-    flushSync(() => setSearchOpen(true));
-    searchInput.current?.focus();
-  };
-  const closeSearch = () => {
-    setSearch('');
-    setSearchOpen(false);
-    searchToggle.current?.focus();
-  };
   const [videoCount, setVideoCount] = useState<number | null>(null);
   const [seriesCount, setSeriesCount] = useState<number | null>(null);
   const [seriesOpened, setSeriesOpened] = useState(series);
@@ -166,152 +148,125 @@ function SubscriptionsPage() {
     return new Set(filters.filter((filter) => filterChannels(filter).some((channel) => channels.has(`${channel.platform}:${channel.id}`))).map(filterIdentity));
   }, [live, filters]);
   return (
-    <div className="subscriptions-page @container -mt-3 space-y-4 desktop:-mt-6">
+    <div className="@container space-y-4">
       <div className="space-y-2">
-        <header data-page-title="" className="flex flex-wrap items-center gap-x-1 border-b pt-1 @3xl:h-[60px] @3xl:flex-nowrap @3xl:gap-x-2 @3xl:pt-0">
-          <h1 className="mr-auto truncate text-lg font-bold tracking-tight @3xl:mr-5 @3xl:text-2xl">{t('nav.subscriptions')}</h1>
-          <nav
-            aria-label={t('nav.subscriptions')}
-            className={cn(
-              'order-last flex h-10 gap-5 @3xl:order-none @3xl:mr-auto @3xl:h-full',
-              selectedFilter ? '@max-3xl:order-1 @max-3xl:mr-auto @max-3xl:gap-3' : 'w-full @3xl:w-auto',
-            )}
-          >
-            {(['videos', 'series'] as const).map((next) => {
-              const current = next === (series ? 'series' : 'videos');
-              const count = isReady && scoped.length === 0 ? 0 : counts[next];
-              return (
-                <Link
-                  key={next}
-                  from="/subscriptions"
-                  to="/subscriptions"
-                  search={(current) => ({ ...current, tab: next, order: next === 'series' && current.order === 'popular' ? undefined : current.order })}
-                  aria-current={current ? 'page' : undefined}
-                  className={cn(
-                    'inline-flex items-center gap-1.5 border-b-2 text-sm font-semibold',
-                    current ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground',
+        <PageTitle
+          search={{ label: t('subscriptions.search'), value: search, onChange: setSearch }}
+          tabs={
+            <nav
+              aria-label={t('nav.subscriptions')}
+              className={cn(pageTabs, selectedFilter && '@max-3xl:order-1 @max-3xl:w-auto @max-3xl:mr-auto @max-3xl:gap-3')}
+            >
+              {(['videos', 'series'] as const).map((next) => {
+                const current = next === (series ? 'series' : 'videos');
+                const count = isReady && scoped.length === 0 ? 0 : counts[next];
+                return (
+                  <Link
+                    key={next}
+                    from="/subscriptions"
+                    to="/subscriptions"
+                    search={(current) => ({ ...current, tab: next, order: next === 'series' && current.order === 'popular' ? undefined : current.order })}
+                    aria-current={current ? 'page' : undefined}
+                    className={pageTab}
+                  >
+                    {t(next === 'videos' ? 'subscriptions.videos' : 'nav.series')}
+                    {count !== null && <span className={pageCount}>{count.toLocaleString(language)}</span>}
+                  </Link>
+                );
+              })}
+            </nav>
+          }
+          actions={
+            <>
+              <MediaFilters
+                platforms={platforms}
+                platform={platform}
+                order={order}
+                popular={!series}
+                onChange={(next, sort) => updateSearch((current) => ({ ...current, platform: next, order: sort === 'desc' ? undefined : sort }))}
+              />
+              {selectedFilter && <div aria-hidden="true" className="w-full @3xl:hidden" />}
+              <div className={cn('min-w-0', selectedFilter && '@max-3xl:order-2 @max-3xl:max-w-[38%]')}>
+                <SubscriptionChannels channels={filters} selected={selectedFilter} scopeName={scopeName} live={liveFilters} onSelect={selectChannel}>
+                  {isReady && (selectedFilter || duplicates.length > 0 || unclassified.length > 0) && (
+                    <details className="space-y-2">
+                      <summary className="cursor-pointer rounded-lg py-2 text-sm font-medium text-muted-foreground hover:text-foreground">
+                        {t('collections.organize')}
+                      </summary>
+                      {duplicates.length > 0 && (
+                        <ul className="space-y-2">
+                          {duplicates.map((duplicate) => {
+                            const platforms = duplicate.platforms.map(platformName).join(' / ');
+                            return (
+                              <li key={duplicate.key} className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+                                <span className="flex shrink-0 -space-x-1">
+                                  {duplicate.platforms.map((platform) => (
+                                    <PlatformBadge key={platform} platform={platform} className="size-6 rounded-full" />
+                                  ))}
+                                </span>
+                                <span className="min-w-0 flex-1 text-muted-foreground">
+                                  {t('subscriptions.group.duplicate', { name: duplicate.name, platforms })}
+                                </span>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  aria-label={t('subscriptions.group.label', { name: duplicate.name, platforms })}
+                                  disabled={!!grouping.pendingKey}
+                                  onClick={() =>
+                                    void grouping.group(
+                                      duplicate.key,
+                                      duplicate.subscriptions.map((subscription) => subscription.id),
+                                    )
+                                  }
+                                >
+                                  {t('subscriptions.group.action')}
+                                </Button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                      {unclassified.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+                          <FolderInput aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+                          <span className="min-w-0 flex-1 text-muted-foreground">
+                            {t(unclassifiedChannels === 1 ? 'collections.unclassifiedOne' : 'collections.unclassifiedMany', { count: unclassifiedChannels })}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-haspopup="dialog"
+                            onClick={() => setSorting(unclassified.map((row) => row.key))}
+                          >
+                            {t('collections.sort')}
+                          </Button>
+                        </div>
+                      )}
+                      {selectedFilter && (
+                        <ChannelGroupBar
+                          key={filterIdentity(selectedFilter)}
+                          selected={selectedFilter}
+                          subscription={singleSubscription}
+                          subscriptions={subscriptions}
+                          grouping={grouping}
+                          onGrouped={() => {
+                            const grouped = filterIdentity(selectedFilter);
+                            updateSearch((current) => (current.channel === grouped ? { ...current, channel: undefined } : current));
+                          }}
+                        />
+                      )}
+                    </details>
                   )}
-                >
-                  {t(next === 'videos' ? 'subscriptions.videos' : 'nav.series')}
-                  {count !== null && (
-                    <span className="text-[11px] font-normal tabular-nums text-muted-foreground sm:text-xs">{count.toLocaleString(language)}</span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-          <Button
-            ref={searchToggle}
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={t('subscriptions.search')}
-            aria-expanded={searchOpen}
-            aria-controls={searchRowId}
-            onClick={searchOpen ? closeSearch : openSearch}
-            className="aria-expanded:bg-accent aria-expanded:text-primary"
-          >
-            <Search aria-hidden="true" className="size-[18px]" />
-          </Button>
-          <SubscriptionFilters
-            platforms={platforms}
-            platform={platform}
-            order={order}
-            series={series}
-            onChange={(next, sort) => updateSearch((current) => ({ ...current, platform: next, order: sort === 'desc' ? undefined : sort }))}
-          />
-          {selectedFilter && <div aria-hidden="true" className="w-full @3xl:hidden" />}
-          <div className={cn('min-w-0', selectedFilter && '@max-3xl:order-2 @max-3xl:max-w-[38%]')}>
-            <SubscriptionChannels channels={filters} selected={selectedFilter} scopeName={scopeName} live={liveFilters} onSelect={selectChannel}>
-              {isReady && (selectedFilter || duplicates.length > 0 || unclassified.length > 0) && (
-                <details className="space-y-2">
-                  <summary className="cursor-pointer rounded-lg py-2 text-sm font-medium text-muted-foreground hover:text-foreground">
-                    {t('collections.organize')}
-                  </summary>
-                  {duplicates.length > 0 && (
-                    <ul className="space-y-2">
-                      {duplicates.map((duplicate) => {
-                        const platforms = duplicate.platforms.map(platformName).join(' / ');
-                        return (
-                          <li key={duplicate.key} className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
-                            <span className="flex shrink-0 -space-x-1">
-                              {duplicate.platforms.map((platform) => (
-                                <PlatformBadge key={platform} platform={platform} className="size-6 rounded-full" />
-                              ))}
-                            </span>
-                            <span className="min-w-0 flex-1 text-muted-foreground">
-                              {t('subscriptions.group.duplicate', { name: duplicate.name, platforms })}
-                            </span>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              aria-label={t('subscriptions.group.label', { name: duplicate.name, platforms })}
-                              disabled={!!grouping.pendingKey}
-                              onClick={() =>
-                                void grouping.group(
-                                  duplicate.key,
-                                  duplicate.subscriptions.map((subscription) => subscription.id),
-                                )
-                              }
-                            >
-                              {t('subscriptions.group.action')}
-                            </Button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                  {unclassified.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
-                      <FolderInput aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 flex-1 text-muted-foreground">
-                        {t(unclassifiedChannels === 1 ? 'collections.unclassifiedOne' : 'collections.unclassifiedMany', { count: unclassifiedChannels })}
-                      </span>
-                      <Button type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={() => setSorting(unclassified.map((row) => row.key))}>
-                        {t('collections.sort')}
-                      </Button>
-                    </div>
-                  )}
-                  {selectedFilter && (
-                    <ChannelGroupBar
-                      key={filterIdentity(selectedFilter)}
-                      selected={selectedFilter}
-                      subscription={singleSubscription}
-                      subscriptions={subscriptions}
-                      grouping={grouping}
-                      onGrouped={() => {
-                        const grouped = filterIdentity(selectedFilter);
-                        updateSearch((current) => (current.channel === grouped ? { ...current, channel: undefined } : current));
-                      }}
-                    />
-                  )}
-                </details>
-              )}
-              {grouping.error && <ErrorSnackbar message={t('subscriptions.group.failed')} action={t('common.dismiss')} onAction={grouping.dismissError} />}
-            </SubscriptionChannels>
-          </div>
-        </header>
-        <div id={searchRowId} className={cn('items-center gap-1', searchOpen ? 'flex' : 'hidden')}>
-          <Input
-            ref={searchInput}
-            type="search"
-            aria-label={t('subscriptions.search')}
-            placeholder={t('subscriptions.search')}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                closeSearch();
-              }
-            }}
-            className="min-w-0 flex-1"
-          />
-          <Button type="button" variant="ghost" size="icon" aria-label={t('search.quick.close')} onClick={closeSearch}>
-            <X aria-hidden="true" />
-          </Button>
-        </div>
+                  {grouping.error && <ErrorSnackbar message={t('subscriptions.group.failed')} action={t('common.dismiss')} onAction={grouping.dismissError} />}
+                </SubscriptionChannels>
+              </div>
+            </>
+          }
+        >
+          {t('nav.subscriptions')}
+        </PageTitle>
         {isReady ? (
           <CollectionFilters
             collections={collections}
@@ -321,28 +276,8 @@ function SubscriptionsPage() {
             manage
             onSelect={(next) => updateSearch((current) => ({ ...current, collection: next === ALL_SCOPE ? undefined : next, channel: undefined }))}
           >
-            {platform && (
-              <Button
-                variant="outline"
-                className="order-first h-8 rounded-full border-primary/40 text-xs text-primary @5xl:order-none"
-                aria-label={t('subscriptions.removeFilter', { name: platformName(platform) })}
-                onClick={() => updateSearch((current) => ({ ...current, platform: undefined }))}
-              >
-                {platformName(platform)}
-                <X aria-hidden="true" className="size-3" />
-              </Button>
-            )}
-            {order !== 'desc' && (
-              <Button
-                variant="outline"
-                className="order-first h-8 rounded-full border-primary/40 text-xs text-primary @5xl:order-none"
-                aria-label={t('subscriptions.removeFilter', { name: t(subscriptionOrderLabel[order]) })}
-                onClick={() => updateSearch((current) => ({ ...current, order: undefined }))}
-              >
-                {t(subscriptionOrderLabel[order])}
-                <X aria-hidden="true" className="size-3" />
-              </Button>
-            )}
+            {platform && <FilterChip label={platformName(platform)} onClear={() => updateSearch((current) => ({ ...current, platform: undefined }))} />}
+            {order !== 'desc' && <FilterChip label={t(orderLabel[order])} onClear={() => updateSearch((current) => ({ ...current, order: undefined }))} />}
           </CollectionFilters>
         ) : (
           <div aria-hidden="true" className="py-1">
@@ -507,14 +442,14 @@ function LocalSubscriptions({
     return (
       <div aria-live="polite" aria-busy="true" className="space-y-6">
         <span className="sr-only">{t('subscriptions.loading')}</span>
-        {shelfPending && <ContinueWatchingSkeleton compact />}
+        {shelfPending && <ContinueWatchingSkeleton />}
         <VideoGridSkeleton />
       </div>
     );
   }
   return (
     <>
-      <ContinueWatching compact items={resume.items} isPending={shelfPending} isError={resume.isError} onRetry={resume.retry} />
+      <ContinueWatching items={resume.items} isPending={shelfPending} isError={resume.isError} onRetry={resume.retry} />
       {waitingForResume && (
         <div aria-live="polite" aria-busy="true">
           <span className="sr-only">{t('subscriptions.loading')}</span>
@@ -523,7 +458,7 @@ function LocalSubscriptions({
       )}
       <SubscriptionVideoPages
         key={`${scope}|${channelIds?.join(',')}|${allowedPlatforms?.join(',')}|${searched}|${hideSubscriberOnly}|${order}`}
-        heading={searched ? t('subscriptions.results') : (channelName ?? t(order === 'desc' ? 'subscriptions.latest' : subscriptionOrderLabel[order]))}
+        heading={searched ? t('subscriptions.results') : (channelName ?? t(order === 'desc' ? 'subscriptions.latest' : orderLabel[order]))}
         order={order}
         hideSubscriberOnly={hideSubscriberOnly}
         collection={subscribedVideoCollection(userId, scope)}

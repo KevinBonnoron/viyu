@@ -13,26 +13,24 @@ import { cn } from '@/lib/utils';
 import { playbackProgress } from '@/lib/video-status';
 import { useI18n } from '@/providers/i18n-provider';
 
-const ROWS = 'col-span-full grid grid-cols-subgrid gap-y-3';
+const ROWS = 'col-span-full grid grid-cols-subgrid gap-y-4';
 const SWIPE =
   'col-span-full -m-1 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-px-1 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
-const CARD = 'relative grid min-w-0 grid-cols-[37%_minmax(0,1fr)] items-center gap-2.5 sm:grid-cols-[40%_minmax(0,1fr)] sm:gap-3';
-const SLIDE = 'max-w-80 basis-[85%] shrink-0 snap-start';
+const CARD = 'min-w-0';
+const SLIDE = 'max-w-56 basis-[60%] shrink-0 snap-start';
 
 export function CompactSkeleton({ ref, columns }: { ref: Ref<HTMLDivElement>; columns: number }) {
+  const touch = useMediaQuery('(pointer: coarse)');
   return (
-    <div ref={ref} aria-hidden="true" inert className="media-grid gap-y-3!">
+    <div ref={ref} aria-hidden="true" inert className="resume-grid">
       <Skeleton className="col-span-full h-7 w-48" />
-      <div className={columns === 1 ? SWIPE : ROWS}>
+      <div className={touch ? SWIPE : ROWS}>
         {Array.from({ length: Math.max(2, columns) }, (_, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: Fixed placeholder slots have no item identity or state.
-          <div className={cn(CARD, columns === 1 && SLIDE)} key={index}>
+          <div className={cn(CARD, touch && SLIDE)} key={index}>
             <Skeleton className="aspect-video w-full" />
-            <div className="space-y-2">
-              <Skeleton className="h-3 w-full" />
-              <Skeleton className="h-3 w-4/5" />
-              <Skeleton className="h-3 w-1/2" />
-            </div>
+            <Skeleton className="mt-2 h-5 w-11/12" />
+            <Skeleton className="my-1 h-4 w-1/2" />
           </div>
         ))}
       </div>
@@ -63,8 +61,8 @@ export function CompactHeading({
   const FoldIcon = folded ? ChevronRight : ChevronDown;
   const ExpandIcon = expanded ? ChevronUp : ChevronRight;
   return (
-    <div className="col-span-full flex items-center justify-between gap-2">
-      <h2 id={headingId} className="text-base font-semibold tracking-tight max-[360px]:text-sm desktop:text-lg">
+    <div className="col-span-full flex items-center justify-between gap-1 min-[384px]:gap-2">
+      <h2 id={headingId} className="text-[13px] font-semibold tracking-tight min-[384px]:text-base desktop:text-lg">
         <button
           type="button"
           className="flex items-center gap-1.5 rounded-lg text-left hover:text-primary"
@@ -81,7 +79,7 @@ export function CompactHeading({
           type="button"
           variant="ghost"
           size="sm"
-          className="-my-1 gap-0.5 text-primary has-[>svg]:px-0 sm:gap-1.5 sm:text-[13px]"
+          className="-my-1 gap-0.5 text-primary sm:gap-1.5 sm:text-[13px]"
           aria-expanded={expanded}
           aria-controls={listId}
           onClick={onExpand}
@@ -111,7 +109,7 @@ export function CompactCards({
   const { settings } = useUserSettings();
   const touch = useMediaQuery('(pointer: coarse)');
   const overflow = !expanded && items.length > columns;
-  const swipe = overflow && (touch || columns === 1);
+  const swipe = overflow && touch;
   const visible = overflow && !swipe ? items.slice(0, columns) : items;
   const cardClass = cn(CARD, swipe && SLIDE);
   return (
@@ -121,41 +119,39 @@ export function CompactCards({
         const progress = playbackProgress(row.position, video.duration);
         return (
           <li key={row.id} className={cardClass}>
-            <div className="relative overflow-hidden rounded-lg">
-              <CoverImage candidates={thumbnailCandidates(video)} />
-              {progress !== undefined && (
-                <div
-                  role="progressbar"
-                  aria-label={t('history.progress')}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={Math.round(progress * 100)}
-                  className="absolute inset-x-0 bottom-0 h-[3px] bg-black/50"
-                >
-                  <div className="h-full bg-primary" style={{ width: `${progress * 100}%` }} />
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold leading-snug tracking-tight">
-                <VideoLink video={video} title={title} className="block rounded-sm after:absolute after:inset-0 after:rounded-lg hover:text-primary">
-                  <span className="line-clamp-2 break-words">{title}</span>
-                </VideoLink>
-              </h3>
-              <div className="mt-1.5 flex h-4 items-center gap-1 text-xs text-muted-foreground sm:text-[13px]">
-                {video.channelId && video.channelName ? (
-                  <ChannelLink
-                    channel={{ id: video.channelId, platform: video.platform, source: video.source }}
-                    className="relative truncate rounded-sm hover:text-foreground"
+            <VideoLink video={video} className="group block rounded-lg" aria-label={title}>
+              <div className="relative overflow-hidden rounded-lg">
+                <CoverImage candidates={thumbnailCandidates(video)} />
+                {progress !== undefined && (
+                  <div
+                    role="progressbar"
+                    aria-label={t('history.progress')}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(progress * 100)}
+                    className="absolute inset-x-0 bottom-0 h-1 bg-black/60"
                   >
-                    {video.channelName}
-                  </ChannelLink>
-                ) : (
-                  <span className="truncate">{video.channelName}</span>
+                    <div className="h-full bg-primary" style={{ width: `${progress * 100}%` }} />
+                  </div>
                 )}
-                <div className="relative ml-auto shrink-0">
-                  <VideoCardMenu video={{ video: video.id, title }} canMarkWatched canDismiss />
-                </div>
+              </div>
+              <h3 data-overflow-title="" className="mt-2 truncate text-[13px] font-semibold leading-5 group-hover:text-primary">
+                {title}
+              </h3>
+            </VideoLink>
+            <div className="flex h-6 items-center gap-1 text-xs text-muted-foreground">
+              {video.channelId && video.channelName ? (
+                <ChannelLink
+                  channel={{ id: video.channelId, platform: video.platform, source: video.source }}
+                  className="truncate rounded-sm hover:text-foreground"
+                >
+                  {video.channelName}
+                </ChannelLink>
+              ) : (
+                <span className="truncate">{video.channelName}</span>
+              )}
+              <div className="-mr-1 ml-auto shrink-0">
+                <VideoCardMenu video={{ video: video.id, title }} canMarkWatched canDismiss />
               </div>
             </div>
           </li>

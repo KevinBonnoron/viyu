@@ -16,8 +16,6 @@ import { PageTitle } from '@/components/page-title';
 import { type SavedVideoEntry, SavedVideoGrid } from '@/components/saved-video-grid';
 import { SourceFeedView, SourceModes } from '@/components/source-feed';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Skeleton } from '@/components/ui/skeleton';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { useSearchParamText } from '@/hooks/useSearchParamText';
@@ -48,22 +46,32 @@ function HistoryPage() {
   const { t } = useI18n();
   const source = useActiveSource(useLocation({ select: (location) => location.state.viyuSource }));
   const navigate = Route.useNavigate();
+  const modes = (
+    <SourceModes
+      source={source}
+      capability="history"
+      localLabel={t('history.localTab')}
+      onChange={(selected) => void navigate({ state: { viyuSource: selected } })}
+    />
+  );
   return (
-    <div className="space-y-6">
-      <PageTitle description={t('ui.library.historyDescription')}>{t('nav.history')}</PageTitle>
-      <SourceModes
-        source={source}
-        capability="history"
-        localLabel={t('history.localTab')}
-        onChange={(selected) => void navigate({ state: { viyuSource: selected } })}
-      />
-      {source ? <SourceFeedView platform={source} kind="history" /> : <LocalHistory />}
+    <div className="space-y-4">
+      {source ? (
+        <>
+          <PageTitle description={t('ui.library.historyDescription')} tabs={modes}>
+            {t('nav.history')}
+          </PageTitle>
+          <SourceFeedView platform={source} kind="history" />
+        </>
+      ) : (
+        <LocalHistory modes={modes} />
+      )}
     </div>
   );
 }
 
 /** The account's history, newest first, one page at a time: each page is loaded from PocketBase when the end of the list scrolls into view. */
-function LocalHistory() {
+function LocalHistory({ modes }: { modes: ReactNode }) {
   const { t } = useI18n();
   const { user } = useAuth();
   const userId = user?.id ?? '';
@@ -128,15 +136,24 @@ function LocalHistory() {
     clearUserPlaybackPositions(user.id);
   };
   const filters = (
-    <div className="space-y-3">
-      <Input
-        type="search"
-        aria-label={t('history.search')}
-        placeholder={t('history.search')}
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        className="sm:max-w-md"
-      />
+    <div className="space-y-2">
+      <PageTitle
+        tabs={modes}
+        description={t('ui.library.historyDescription')}
+        search={{ label: t('history.search'), value: search, onChange: setSearch }}
+        actions={
+          isReady &&
+          data.length > 0 &&
+          !q && (
+            <Button variant="outline" aria-label={t('history.clearAll')} title={t('history.clearAll')} size="sm" onClick={() => setConfirmClear(true)}>
+              <Trash2 aria-hidden="true" className="size-4" />
+              <span className="@max-lg:hidden">{t('history.clearAll')}</span>
+            </Button>
+          )
+        }
+      >
+        {t('nav.history')}
+      </PageTitle>
       {collections.length > 0 && (
         <CollectionFilters
           collections={collections}
@@ -160,27 +177,10 @@ function LocalHistory() {
       </p>
     );
   } else if (!isReady) {
-    content = (
-      <>
-        {!q && (
-          <div className="-mt-2 mb-4 flex justify-end" aria-hidden="true">
-            <Skeleton className="h-8 w-40" />
-          </div>
-        )}
-        <VideoGridSkeleton saved />
-      </>
-    );
+    content = <VideoGridSkeleton saved />;
   } else {
     content = (
       <>
-        {data.length > 0 && !q && (
-          <div className="-mt-2 mb-4 flex justify-end">
-            <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)}>
-              <Trash2 aria-hidden="true" className="size-4" />
-              {t('history.clearAll')}
-            </Button>
-          </div>
-        )}
         {data.length === 0 && (q || collection) ? (
           <p className="mt-4 text-muted-foreground">{t(q ? 'history.noSearchResults' : 'history.collectionEmpty')}</p>
         ) : (

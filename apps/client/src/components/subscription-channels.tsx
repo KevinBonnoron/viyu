@@ -15,7 +15,7 @@ interface SubscriptionChannelsProps {
   channels: ChannelFilterItem[];
   selected?: ChannelFilterItem;
   scopeName?: string;
-  live: ReadonlySet<string>;
+  live?: ReadonlySet<string>;
   onSelect: (key?: string) => void;
   children?: ReactNode;
 }
@@ -144,11 +144,11 @@ function ChannelDrawer({ channels, selected, scopeName, live, children, onSelect
         <span className="min-w-0 flex-1 truncate" title={channel?.name}>
           {channel?.name ?? t('subscriptions.channels.all')}
         </span>
-        {key && live.has(key) && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[0.625rem] font-bold text-white">{t('channel.live')}</span>}
-        {channel && isChannelGroup(channel) && (
+        {key && live?.has(key) && <span className="rounded bg-red-600 px-1.5 py-0.5 text-[0.625rem] font-bold text-white">{t('channel.live')}</span>}
+        {channel && (
           <span className="flex -space-x-1">
-            {channel.channels.map((member) => (
-              <PlatformBadge key={member.platform} platform={member.platform} className="size-5 rounded-full [&_svg]:size-3" />
+            {(isChannelGroup(channel) ? channel.channels : [channel]).map((member) => (
+              <PlatformBadge key={member.id} platform={member.platform} className="size-5 rounded-full [&_svg]:size-3" />
             ))}
           </span>
         )}

@@ -30,7 +30,7 @@ function SourcesPage() {
   const disabled = sources.filter((source) => !source.enabled);
 
   return (
-    <div className="max-w-5xl space-y-7">
+    <div className="space-y-4">
       <PageTitle description={t('ui.sources.description')}>{t('nav.sources')}</PageTitle>
       {loading && <output>{t('sources.loading')}</output>}
       {error && (
@@ -42,7 +42,7 @@ function SourcesPage() {
         </div>
       )}
       {enabled.length > 0 && (
-        <section className="space-y-3">
+        <section className="max-w-5xl space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('sources.enabledGroup')}</h2>
           <div className="grid gap-4 md:grid-cols-2">
             {enabled.map((source) => (
@@ -52,7 +52,7 @@ function SourcesPage() {
         </section>
       )}
       {disabled.length > 0 && (
-        <section className="space-y-3">
+        <section className="max-w-5xl space-y-3">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('sources.disabledGroup')}</h2>
           <div className="grid gap-4 md:grid-cols-2">
             {disabled.map((source) => (

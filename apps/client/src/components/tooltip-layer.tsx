@@ -17,7 +17,7 @@ export function TooltipLayer() {
     const close = () => {
       clearTimeout(timer);
       if (target) {
-        if (!target.hasAttribute('title')) {
+        if (!target.hasAttribute('data-overflow-title') && !target.hasAttribute('title')) {
           target.setAttribute('title', text);
         }
         if (description === null) {
@@ -37,7 +37,11 @@ export function TooltipLayer() {
         return;
       }
       close();
-      text = element.getAttribute('title')?.trim() ?? '';
+      const overflowTitle = element.hasAttribute('data-overflow-title');
+      if (overflowTitle && element.scrollWidth <= element.clientWidth && element.scrollHeight <= element.clientHeight) {
+        return;
+      }
+      text = (overflowTitle ? element.textContent : element.getAttribute('title'))?.trim() ?? '';
       if (!text) {
         return;
       }
@@ -55,7 +59,7 @@ export function TooltipLayer() {
       if (event instanceof PointerEvent) {
         touchInput = false;
       }
-      const element = event.target instanceof Element ? event.target.closest<HTMLElement>('[title]') : null;
+      const element = event.target instanceof Element ? event.target.closest<HTMLElement>('[title], [data-overflow-title]') : null;
       if (element) {
         show(element, event.type === 'focusin');
       }

@@ -10,7 +10,7 @@ export function RecordNotFound({ kind }: { kind: 'video' | 'channel' | 'series' 
   const { t } = useI18n();
   const title = t(`notFound.${kind}.title`);
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageTitle>{title}</PageTitle>
       <EmptyState icon={kind === 'video' ? Video : kind === 'channel' ? Users : ListVideo} title={title} description={t(`notFound.${kind}.description`)}>
         <Button asChild variant="outline">
