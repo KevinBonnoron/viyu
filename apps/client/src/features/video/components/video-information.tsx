@@ -1,5 +1,5 @@
 import { Share2, ThumbsDown, ThumbsUp, UserCheck, UserPlus } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { ChannelAvatar } from '@/components/channel-avatar';
 import { Button } from '@/components/ui/button';
 import { useCommunityDislikes } from '@/features/video/hooks/use-community-dislikes';
@@ -24,6 +24,7 @@ export function VideoInformation({
   onSubscribe,
   onReact,
   onShare,
+  panelTabs,
   viewers,
   nativeId,
 }: {
@@ -37,6 +38,7 @@ export function VideoInformation({
   onSubscribe: () => void;
   onReact: (reaction: Exclude<VideoReactionRecord['reaction'], 'not_interested'>) => void;
   onShare: () => void;
+  panelTabs: ReactNode;
   /** The audience of a stream in progress, when a lookup fresher than the video's own count exists. */
   viewers?: number;
   /** The platform's own id of the video: Return YouTube Dislike is asked about YouTube videos by it. */
@@ -82,7 +84,7 @@ export function VideoInformation({
   }, [showCredits, credits, video.channelName]);
   const owner = (
     <>
-      <ChannelAvatar src={channelAvatar} className="size-12" />
+      <ChannelAvatar src={channelAvatar} className="size-9 shrink-0 @3xl/information:size-11" />
       <span className="min-w-0">
         <span className="block truncate text-sm font-semibold">{video.channelName || t('player.unknownChannel')}</span>
         {subscriberCount != null && (
@@ -97,9 +99,9 @@ export function VideoInformation({
   const audience = video.live ? (viewers ?? video.viewCount) : video.viewCount;
   const audienceKey = video.live ? 'video.watching' : 'video.views';
   return (
-    <header className="@container/information space-y-3">
+    <header className="@container/information space-y-2">
       {showCredits && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="player-credits flex items-center gap-2 overflow-x-auto [&>*]:shrink-0">
           {credits.map((credit) => {
             const channel =
               credit === video.channelName
@@ -125,17 +127,17 @@ export function VideoInformation({
           })}
         </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-3 @3xl/information:w-auto @3xl/information:flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="flex w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-1 @3xl/information:w-auto @3xl/information:flex-1">
           {video.channelId ? (
             <ChannelLink
               channel={{ id: video.channelId, platform: video.platform, source: video.source }}
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-full hover:text-primary @3xl/information:flex-none"
+              className="flex min-w-0 flex-1 items-center gap-3 rounded-full hover:text-primary @3xl/information:max-w-56 @3xl/information:flex-initial"
             >
               {owner}
             </ChannelLink>
           ) : (
-            <div className="flex min-w-0 flex-1 items-center gap-3 @3xl/information:flex-none">{owner}</div>
+            <div className="flex min-w-0 flex-1 items-center gap-3 @3xl/information:max-w-56 @3xl/information:flex-initial">{owner}</div>
           )}
           {video.channelId && (
             <Button
@@ -150,7 +152,7 @@ export function VideoInformation({
               {t(subscribed ? 'player.subscribed' : 'player.subscribe')}
             </Button>
           )}
-          <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground @3xl/information:w-auto">
+          <div className="player-statistics flex w-full min-w-0 items-center gap-x-2 whitespace-nowrap text-xs text-muted-foreground @5xl/information:w-auto">
             {audience > 0 && (
               <span title={t(audienceKey, { count: audience.toLocaleString(language) })}>
                 {t(audienceKey, { count: formatCompactNumber(audience, language) })}
@@ -162,47 +164,47 @@ export function VideoInformation({
                 {formatRelativePublication(published, language, undefined, hasTime)}
               </time>
             )}
-            {video.category && <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">{video.category}</span>}
+            {video.category && <span className="truncate rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-foreground">{video.category}</span>}
           </div>
         </div>
-        <div className="flex w-full shrink-0 items-center justify-between gap-2 @3xl/information:w-auto @3xl/information:justify-start">
-          <Button variant="outline" size="sm" className="rounded-full" onClick={onShare}>
-            <Share2 aria-hidden="true" className="size-4" />
-            {t('player.share')}
-          </Button>
-          <fieldset className="inline-flex h-8 shrink-0 overflow-hidden rounded-full border bg-card" aria-label={t('player.reactions.label')}>
+        <div className="flex w-full items-center justify-between gap-2 @3xl/information:w-auto @3xl/information:gap-3">
+          <fieldset className="player-action-group" aria-label={t('player.reactions.label')}>
+            <Button variant="ghost" size="icon" onClick={onShare} aria-label={t('player.share')} title={t('player.share')}>
+              <Share2 aria-hidden="true" className="size-[18px]" />
+            </Button>
             {(['like', 'dislike'] as const).map((kind) => {
               const count = kind === 'like' ? video.likeCount : (video.dislikeCount ?? communityDislikes);
               const communityEstimate = kind === 'dislike' && video.dislikeCount == null && communityDislikes != null;
               const Icon = kind === 'like' ? ThumbsUp : ThumbsDown;
+              const label = t(kind === 'like' ? 'player.like' : 'player.dislike');
               return (
                 <Button
                   key={kind}
                   type="button"
                   variant="ghost"
                   size="sm"
-                  aria-label={t(kind === 'like' ? 'player.like' : 'player.dislike')}
+                  aria-label={label}
                   aria-pressed={reaction === kind}
                   disabled={pending}
-                  title={
-                    [count == null ? '' : count.toLocaleString(language), communityEstimate ? t('player.reactions.communityDislikes') : '']
-                      .filter(Boolean)
-                      .join('\n') || undefined
-                  }
+                  title={[
+                    count == null ? label : `${label} · ${count.toLocaleString(language)}`,
+                    communityEstimate ? t('player.reactions.communityDislikes') : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n')}
                   aria-description={communityEstimate ? t('player.reactions.communityDislikes') : undefined}
                   onClick={() => onReact(kind)}
-                  className={cn(
-                    'h-full rounded-none tabular-nums hover:bg-muted focus-visible:ring-inset disabled:cursor-wait',
-                    kind === 'dislike' && 'border-l',
-                    reaction === kind && 'bg-primary/10 text-primary',
-                  )}
+                  className="tabular-nums disabled:cursor-wait"
                 >
-                  <Icon aria-hidden="true" className={cn('size-4', reaction === kind && 'fill-current')} />
-                  {count != null && <span>{`${communityEstimate ? '≈ ' : ''}${formatCompactNumber(count, language)}`}</span>}
+                  <Icon aria-hidden="true" className={cn('size-[18px]', reaction === kind && 'fill-current')} />
+                  {count != null && (
+                    <span className="@max-[23rem]/information:hidden @max-[26rem]/information:in-[div:has(>[data-player-tabs]>button:nth-child(4))]:hidden">{`${communityEstimate ? '≈ ' : ''}${formatCompactNumber(count, language)}`}</span>
+                  )}
                 </Button>
               );
             })}
           </fieldset>
+          {panelTabs}
         </div>
       </div>
     </header>

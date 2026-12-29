@@ -1,11 +1,9 @@
-import { Link } from '@tanstack/react-router';
-import { CircleAlert, FileText, ListVideo, MessageSquare, SkipForward, Sparkles } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CircleAlert, FileText, MessageSquare, SkipForward, Sparkles } from 'lucide-react';
+import { type ReactNode, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PageTitle, PageTitleSkeleton } from '@/components/page-title';
-import { SeriesEpisodeList, SeriesSyncStatus } from '@/components/series';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { SidePanel, type SidePanelSection } from '@/features/video/components/side-panel';
+import { type SidePanelSection, useSidePanel } from '@/features/video/components/side-panel';
 import { SponsorSkipNotice } from '@/features/video/components/sponsor-skip-notice';
 import { VideoChat } from '@/features/video/components/video-chat';
 import { VideoComments } from '@/features/video/components/video-comments';
@@ -16,11 +14,11 @@ import { VideoInformation } from '@/features/video/components/video-information'
 import { VideoRecommendations } from '@/features/video/components/video-recommendations';
 import { ShareDialog } from '@/features/video/components/video-share-dialog';
 import { useAutoplay } from '@/features/video/hooks/use-autoplay';
+import { useEpisodePanel } from '@/features/video/hooks/use-episode-panel';
 import { useHlsPlayback } from '@/features/video/hooks/use-hls-playback';
 import { useKeepAwake } from '@/features/video/hooks/use-keep-awake';
 import { usePlaybackCheckpoint } from '@/features/video/hooks/use-playback-checkpoint';
 import { usePlayerFullscreen } from '@/features/video/hooks/use-player-fullscreen';
-import { usePlayerLayout, useSidePanelPlacement } from '@/features/video/hooks/use-player-layout';
 import { useRecommendations } from '@/features/video/hooks/use-recommendations';
 import { useResumePosition } from '@/features/video/hooks/use-resume-position';
 import { useSponsorSkip } from '@/features/video/hooks/use-skip-notice';
@@ -32,14 +30,12 @@ import { videoRecordToResult } from '@/features/video/utils/video-utils';
 import { useAbortableEffect } from '@/hooks/useAbortableEffect';
 import { useChannelLive } from '@/hooks/useChannelLive';
 import { useChannelProfile } from '@/hooks/useChannelProfile';
-import { usePlaylistPlayback } from '@/hooks/usePlaylistPlayback';
-import { useSeriesDetails } from '@/hooks/useSeriesRecords';
 import { useChannelSubscription } from '@/hooks/useSubscriptions';
 import { useHideSubscriberOnly, useHideWatched, useUserSettings } from '@/hooks/useUserSettings';
 import { useVideoReaction, useVideoStatuses } from '@/hooks/useVideoStatuses';
 import { api } from '@/lib/api';
 import { type ApiError, requestError } from '@/lib/api-error';
-import { ChannelLink, useOpenVideo } from '@/lib/links';
+import { useOpenVideo } from '@/lib/links';
 import { hintVideo } from '@/lib/prepare-video';
 import { setReaction } from '@/lib/reactions';
 import { endScreenKind, endScreenSuggestions, videoKey } from '@/lib/recommendations';
@@ -55,15 +51,23 @@ import type { SponsorSegment, VideoChapter, VideoRecord, VideoResult } from '@/t
 // the poster goes: a paused video (autoplay off or blocked) would otherwise keep showing it instead of that frame.
 const TRANSPARENT_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
-function PlayerLayout({ children, panel, loading }: { children: ReactNode; panel: ReactNode; loading?: boolean }) {
-  const pageRef = useRef<HTMLDivElement>(null);
-  const placement = useSidePanelPlacement(pageRef);
+function PlayerLayout({
+  ref,
+  children,
+  panel,
+  loading,
+  immersive,
+}: {
+  ref?: Ref<HTMLDivElement>;
+  children: ReactNode;
+  panel?: ReactNode;
+  loading?: boolean;
+  immersive?: boolean;
+}) {
   return (
-    <div ref={pageRef} data-player-layout={placement} className="w-full space-y-5" aria-busy={loading}>
-      <div className={panel ? 'beside:flex beside:items-stretch beside:gap-4' : undefined}>
-        <div className="min-w-0 space-y-5 beside:flex-1">{children}</div>
-        {panel && <div className="stacked:mt-5 beside:flex beside:shrink-0">{panel}</div>}
-      </div>
+    <div ref={ref} className={cn('player-layout', immersive && 'player-immersive')} aria-busy={loading}>
+      <div className="player-main">{children}</div>
+      {panel}
     </div>
   );
 }
@@ -96,16 +100,11 @@ function InformationSkeleton() {
 
 export function PlayerSkeleton() {
   const { t } = useI18n();
-  const frameRef = useRef<HTMLDivElement>(null);
-  const informationRef = useRef<HTMLDivElement>(null);
-  const maxHeight = usePlayerLayout(frameRef, informationRef, false, []);
   return (
-    <PlayerLayout loading panel={<SidePanel sections={[]} context="video" loading />}>
-      <Skeleton ref={frameRef} role="status" aria-label={t('common.loading')} className="aspect-video w-full rounded-2xl" style={{ maxHeight }} />
+    <PlayerLayout loading>
+      <Skeleton role="status" aria-label={t('common.loading')} className="player-frame aspect-video w-full rounded-2xl" />
       <PageTitleSkeleton embedded />
-      <div ref={informationRef}>
-        <InformationSkeleton />
-      </div>
+      <InformationSkeleton />
     </PlayerLayout>
   );
 }
@@ -142,6 +141,34 @@ export function PlayerScreen({
   );
 }
 
+export function UnavailableEpisode({
+  videoId,
+  series,
+  playlist,
+  source,
+  message,
+}: {
+  videoId: string;
+  series?: string;
+  playlist?: string;
+  source?: string;
+  message: TranslationKey;
+}) {
+  const { t } = useI18n();
+  const { section } = useEpisodePanel(videoId, series, playlist, source);
+  const { tabs, panel } = useSidePanel(section ? [section] : [], 'series', 'series', false);
+  return (
+    <PlayerLayout panel={panel}>
+      <PageTitle embedded actions={tabs}>
+        {t('player.errorTitle')}
+      </PageTitle>
+      <p role="alert" className="text-sm text-muted-foreground">
+        {t(message)}
+      </p>
+    </PlayerLayout>
+  );
+}
+
 function VideoPlayer({
   record,
   settled,
@@ -164,19 +191,13 @@ function VideoPlayer({
   const { user } = useAuth();
   const openVideo = useOpenVideo();
   const { privatePlayback } = usePlaybackPrivacy();
-  const seriesDetails = useSeriesDetails(seriesId);
-  const playlistPlayback = usePlaylistPlayback(seriesId ? undefined : playlistId);
-  const list = seriesId ? seriesDetails.series : playlistPlayback.list;
-  const listError = seriesId ? seriesDetails.error : playlistPlayback.error;
-  const retryList = seriesId ? seriesDetails.retry : playlistPlayback.retry;
-  const listContext = useMemo(() => (seriesId ? { series: seriesId } : playlistId ? { playlist: playlistId } : null), [seriesId, playlistId]);
-  const { sources, loading: sourcesLoading } = useSources();
+  const { sources } = useSources();
   const sourceInfo = sources.find((item) => item.platform === source);
   const canMarkWatched = !!(source && sourceInfo?.enabled && sourceInfo.capabilities.includes('history-write'));
   const videoRef = useRef<HTMLVideoElement>(null);
   const attachVideo = useMemo(() => audioPreservingRef(videoRef), []);
   const frameRef = useRef<HTMLElement>(null);
-  const informationRef = useRef<HTMLDivElement>(null);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const mounted = useRef(true);
   const advancedOnEnd = useRef(false);
   const sponsorSkipPending = useRef(false);
@@ -223,9 +244,8 @@ function VideoPlayer({
   const { persist, deactivate, resetSample } = checkpoint;
   const sourceWatch = useSourceWatch({ source, videoId, enabled: canMarkWatched, videoRef, progress: checkpoint.progress, persist });
   const autoplay = useAutoplay({ videoRef, videoId, source, defaultAutoplay: settings?.autoplay ?? true, streamVersion });
-  const playerFullscreen = usePlayerFullscreen(frameRef, videoRef);
+  const playerFullscreen = usePlayerFullscreen(layoutRef, videoRef);
   const { fullscreen, immersive } = playerFullscreen;
-  const playerMaxHeight = usePlayerLayout(frameRef, informationRef, fullscreen, [shown, source, canMarkWatched, privatePlayback]);
   useKeepAwake(videoRef, streamVersion);
   const { noticeVisible, skip: skipSponsor } = useSponsorSkip({
     videoRef,
@@ -241,17 +261,15 @@ function VideoPlayer({
   const [shareOpen, setShareOpen] = useState(false);
   const [reactionError, setReactionError] = useState(false);
   const subscription = useChannelSubscription({ id: shown.channelId, platform: shown.platform, name: shown.channelName, thumbnail: channelAvatar });
-  const listIndex = list ? list.items.findIndex((item) => item.video.id === videoId) : -1;
-  const nextEpisode = listIndex >= 0 ? list?.items[listIndex + 1] : undefined;
-  const contextError = listError ?? (list && listIndex < 0 ? 'series.invalidContext' : null);
+  const { list, listContext, nextEpisode, section: episodeSection } = useEpisodePanel(videoId, seriesId, playlistId, source, shown);
   const listContinuation = useRef<{ video: VideoResult; context: NonNullable<typeof listContext> } | null>(null);
 
   useEffect(() => {
-    listContinuation.current = listContext && nextEpisode && !contextError ? { video: nextEpisode.video, context: listContext } : null;
-  }, [listContext, nextEpisode, contextError]);
+    listContinuation.current = listContext && nextEpisode ? { video: nextEpisode.video, context: listContext } : null;
+  }, [listContext, nextEpisode]);
 
   // What shows over the video once it ended: the next episode, or a replay with recommendations (never for a stream).
-  const hasNext = !!(listContext && nextEpisode && !contextError);
+  const hasNext = !!nextEpisode;
   const endKind = endScreenKind({ live: !!shown.live, hasNextEpisode: hasNext });
   const autoplayOn = settings?.autoplay ?? true;
   const listKeys = list ? new Set(list.items.map((item) => videoKey(item.video))) : undefined;
@@ -460,65 +478,7 @@ function VideoPlayer({
   }, [updateSponsorSegment, streamVersion]);
 
   const showEndScreen = ended && !streamFailure && (endKind === 'suggestions' || (endKind === 'next' && !!nextEpisode));
-  const listPanel = listContext ? (
-    <>
-      {listError && !list && <SeriesSyncStatus sync={null} error={listError} onRetry={retryList} />}
-      {list && listIndex >= 0 ? (
-        <SeriesEpisodeList list={list} context={listContext} index={listIndex} source={source} />
-      ) : (
-        !listError && (
-          <div className="space-y-3 p-4 text-sm" aria-live="polite">
-            {contextError ? (
-              <>
-                <p role="alert" className="text-destructive">
-                  {t(contextError)}
-                </p>
-                <div className="flex flex-wrap gap-3">
-                  <Button variant="outline" onClick={retryList}>
-                    {t('common.retry')}
-                  </Button>
-                  <Button asChild variant="outline">
-                    {seriesId ? (
-                      <Link to="/series/$seriesId" params={{ seriesId }}>
-                        {t('series.open')}
-                      </Link>
-                    ) : (
-                      <ChannelLink channel={{ id: shown.channelId, platform: shown.platform }} tab="playlists">
-                        {t('playlists.open')}
-                      </ChannelLink>
-                    )}
-                  </Button>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-3" aria-hidden="true">
-                <Skeleton className="h-5 w-44" />
-                <Skeleton className="h-4 w-2/3" />
-              </div>
-            )}
-          </div>
-        )
-      )}
-    </>
-  ) : null;
-  // What the side panel offers for this video; the panel is closed unless the user chose a section or the video suggests one.
-  const sections: SidePanelSection[] = [];
-  if (listContext) {
-    sections.push({
-      id: 'series',
-      label: list?.title ?? t(seriesId ? 'nav.series' : 'playlists.title'),
-      icon: <ListVideo aria-hidden="true" className="size-5" />,
-      shortcut: 's',
-      badge:
-        list && listIndex >= 0 ? (
-          <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-            {t('series.position', { position: listIndex + 1, count: list.items.length })}
-          </span>
-        ) : undefined,
-      scroll: false,
-      children: () => listPanel,
-    });
-  }
+  const sections: SidePanelSection[] = episodeSection ? [episodeSection] : [];
   if (shown.description) {
     const { description, duration } = shown;
     sections.push({
@@ -576,16 +536,13 @@ function VideoPlayer({
   const liveChat = isLiveChat(shown);
   const preferredSection = liveChat ? COMMENTS_SECTION : listContext ? 'series' : undefined;
   const panelContext = liveChat ? 'live' : listContext ? 'series' : 'video';
+  const { tabs, panel } = useSidePanel(sections, panelContext, preferredSection, fullscreen);
   return (
-    <PlayerLayout panel={<SidePanel sections={sections} preferred={preferredSection} context={panelContext} loading={sourcesLoading} />}>
+    <PlayerLayout ref={layoutRef} immersive={immersive} panel={panel}>
       <section
         ref={frameRef}
-        style={{ maxHeight: fullscreen ? undefined : playerMaxHeight }}
         aria-label={t('player.controls.player')}
-        className={cn(
-          'player-frame relative aspect-video touch-pan-y touch-pinch-zoom select-none overflow-hidden rounded-2xl bg-black shadow-sm [-webkit-touch-callout:none]',
-          immersive && 'player-immersive',
-        )}
+        className="player-frame relative aspect-video w-full touch-pan-y touch-pinch-zoom select-none overflow-hidden rounded-2xl bg-black shadow-sm [-webkit-touch-callout:none]"
       >
         {/* biome-ignore lint/a11y/useMediaCaption: HLS text tracks are provided dynamically by hls.js */}
         <video
@@ -674,6 +631,11 @@ function VideoPlayer({
           />
         )}
         {ended && !streamFailure && endKind === 'suggestions' && <SuggestionsCard videos={endSuggestions} onReplay={replay} />}
+        {fullscreen && (streamFailure || showEndScreen) && tabs && (
+          <div data-player-topbar="" className="absolute right-2 top-2 z-30">
+            {tabs}
+          </div>
+        )}
         {streamFailure ? (
           <div role="alert" className="absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-black/90 p-3 text-white sm:p-6">
             <div className="max-w-md space-y-2 text-center sm:space-y-3">
@@ -688,6 +650,7 @@ function VideoPlayer({
             frameRef={frameRef}
             endScreen={showEndScreen}
             fullscreen={fullscreen}
+            panelTabs={fullscreen && tabs}
             title={shown.title}
             touch={playerFullscreen.touch}
             onToggleFullscreen={playerFullscreen.toggle}
@@ -706,7 +669,7 @@ function VideoPlayer({
             positionKnown={resume.ready}
             onSeek={seekTo}
             onPlaybackIntentChange={autoplay.setPlaybackPaused}
-            onNext={listContext && nextEpisode && !contextError ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
+            onNext={listContext && nextEpisode ? () => void openVideo(nextEpisode.video, { ...listContext, source }) : undefined}
             nextTitle={nextEpisode?.video.title}
             live={shown.live}
           />
@@ -715,7 +678,7 @@ function VideoPlayer({
       <PageTitle embedded>{shown.title}</PageTitle>
       {source && <p className="text-xs leading-relaxed text-muted-foreground">{t('player.connectedSession', { name: sourceInfo?.name ?? source })}</p>}
       {canMarkWatched && !privatePlayback && (
-        <div className="space-y-2 rounded-xl border bg-card px-4 py-3 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
+        <div className="space-y-2 text-xs leading-relaxed text-muted-foreground" aria-live="polite">
           {sourceWatch.status === 'waiting' && <p>{t('player.history.waiting')}</p>}
           {sourceWatch.status === 'marking' && <p>{t('player.history.marking')}</p>}
           {sourceWatch.status === 'marked' && <p>{t('player.history.marked')}</p>}
@@ -731,23 +694,22 @@ function VideoPlayer({
           )}
         </div>
       )}
-      <div className="space-y-5">
-        <div ref={informationRef}>
-          <VideoInformation
-            video={shown}
-            channelAvatar={channelAvatar}
-            subscriberCount={channelSubscriberCount}
-            viewers={liveNow?.viewers}
-            nativeId={nativeId}
-            subscribed={subscription.subscribed}
-            subscriptionDisabled={subscription.disabled}
-            reaction={reaction}
-            pending={reactionPending || !reactionReady}
-            onSubscribe={() => void subscription.toggle()}
-            onReact={(kind) => void toggleReaction(kind)}
-            onShare={() => setShareOpen(true)}
-          />
-        </div>
+      <div className="space-y-2">
+        <VideoInformation
+          video={shown}
+          panelTabs={!fullscreen && tabs}
+          channelAvatar={channelAvatar}
+          subscriberCount={channelSubscriberCount}
+          viewers={liveNow?.viewers}
+          nativeId={nativeId}
+          subscribed={subscription.subscribed}
+          subscriptionDisabled={subscription.disabled}
+          reaction={reaction}
+          pending={reactionPending || !reactionReady}
+          onSubscribe={() => void subscription.toggle()}
+          onReact={(kind) => void toggleReaction(kind)}
+          onShare={() => setShareOpen(true)}
+        />
         {shareOpen && (
           <ShareDialog
             video={shown}

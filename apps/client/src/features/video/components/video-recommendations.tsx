@@ -45,15 +45,10 @@ export function VideoRecommendations({
   };
 
   return (
-    <div className="space-y-4 p-4">
-      {recommended.length > 0 && <div className="grid grid-cols-1 gap-4 stacked:grid-cols-2 min-[1400px]:stacked:grid-cols-4">{recommended.map(card)}</div>}
+    <div className="@container space-y-4 p-4">
+      {recommended.length > 0 && <div className="grid grid-cols-1 gap-4 @lg:grid-cols-2">{recommended.map(card)}</div>}
       {loading && recommended.length === 0 && (
-        <div
-          role="status"
-          aria-busy="true"
-          aria-label={t('player.recommendations.loading')}
-          className="grid grid-cols-1 gap-4 stacked:grid-cols-2 min-[1400px]:stacked:grid-cols-4"
-        >
+        <div role="status" aria-busy="true" aria-label={t('player.recommendations.loading')} className="grid grid-cols-1 gap-4 @lg:grid-cols-2">
           {['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'].map((position) => (
             <VideoCardSkeleton key={position} />
           ))}

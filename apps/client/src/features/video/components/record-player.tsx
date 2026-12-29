@@ -2,7 +2,7 @@ import { Video } from 'lucide-react';
 import { EmptyState } from '@/components/empty-state';
 import { PageTitle } from '@/components/page-title';
 import { RecordNotFound } from '@/components/record-not-found';
-import { PlayerScreen, PlayerSkeleton } from '@/features/video/components/video-player';
+import { PlayerScreen, PlayerSkeleton, UnavailableEpisode } from '@/features/video/components/video-player';
 import { usePreparedVideo } from '@/features/video/hooks/use-prepared-video';
 import { recordTitles } from '@/features/video/utils/titles';
 import { useStoredVideo } from '@/hooks/useStoredVideo';
@@ -28,6 +28,10 @@ function OpenedVideo({ videoId, source, series, playlist, startAt }: RecordPlaye
   const { settled, refusal } = usePreparedVideo(videoId, source);
   if (record && recordTitles(record.titles).title) {
     return <PlayerScreen record={record} settled={settled} source={source} series={series} playlist={playlist} startAt={startAt} />;
+  }
+  const failure = isReady && !record ? 'notFound.video.description' : refusal;
+  if (failure && (series || playlist)) {
+    return <UnavailableEpisode videoId={videoId} series={series} playlist={playlist} source={source} message={failure} />;
   }
   if (isReady && !record) {
     return <RecordNotFound kind="video" />;
