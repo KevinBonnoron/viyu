@@ -37,7 +37,8 @@ var (
 	// "#1 in the world", "n°1 mondial": a ranking, not an episode.
 	rankSuffix = regexp.MustCompile(`(?i)^\s*(?:in\s+(?:the\s+)?(?:world|us|uk|usa|france)\b|worldwide|globally|mondial|dans\s+le\s+monde|en\s+france|on\s+(?:steam|twitch|youtube|the\s+charts?)\b)`)
 	// "Top 10": a list's length, never a series.
-	topList = regexp.MustCompile(`^top [0-9]+$`)
+	topList     = regexp.MustCompile(`^top [0-9]+$`)
+	videoFormat = regexp.MustCompile(`^(?:let ?s play|gameplay|playthrough|walkthrough|full game)(?: (?:fr|vf|vostfr|français|english|4k|hd|60fps))*$`)
 	// A discovery qualifier — (découverte), (first look)… — names the pilot of the series rather
 	// than a series of its own: the creator's first video of a game he then numbers.
 	pilotQualifier = regexp.MustCompile(`(?i)^(.*?)\s*\((?:découverte|first\s+look|d[ée]mo|preview|playtest|early\s+access)\)\s*$`)
@@ -72,35 +73,18 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 	if title == "" {
 		return Parsed{}, false
 	}
-	candidate := title
-	explicit := false
-	if match := pairedSeries.FindStringSubmatch(title); match != nil {
-		candidate, explicit = match[1], true
-	} else if parts := splitPipes(title); len(parts) > 1 {
-		candidate, explicit = p.pipeLabel(parts), true
-	} else if label, ok := p.groupLabel(title); ok {
-		candidate, explicit = label, true
-	} else if parts := splitTitle(title); len(parts) > 1 {
-		// A numbered suffix after a spaced dash or bullet is an explicit series label when a name stands
-		// before its marker ("Show - Series #12", "Episode title • Series (Partie 3)"); a marker alone
-		// ("Show - Episode 12") leaves the series in the text before the separator, which the whole
-		// title yields.
-		// Shell operators such as :|: are not title delimiters.
-		suffix := strings.TrimSpace(parts[len(parts)-1])
-		if rest, number, _ := p.Number(suffix); number != nil && trimName(rest) != "" {
-			candidate, explicit = suffix, true
+	label, explicit := p.label(title)
+	name, episode, season := label.number()
+	if explicit {
+		name = stripNotes(name)
+		if onlyTags(name) {
+			return Parsed{}, false
 		}
-	}
-	if explicit && onlyTags(candidate) {
-		return Parsed{}, false
-	}
-	candidate = stripNotes(candidate)
-	name, episode, season := p.Number(candidate)
-	if episode == nil && explicit {
-		// Paired delimiters often put the number before/after the series label.
-		_, episode, season = p.Number(title)
-	}
-	if !explicit && episode == nil && name == candidate {
+		if episode == nil && label.formatEpisode == nil {
+			// Paired delimiters often put the number before/after the series label.
+			_, episode, season = numberIn(title)
+		}
+	} else if name == title {
 		return Parsed{}, false
 	}
 	name = trimName(name)
@@ -119,6 +103,52 @@ func (p *Parser) Parse(title string) (Parsed, bool) {
 		return Parsed{}, false
 	}
 	return Parsed{Name: name, Episode: episode, Season: season}, true
+}
+
+type seriesLabel struct {
+	text          string
+	formatEpisode *float64
+	formatSeason  *int
+}
+
+func (l seriesLabel) number() (string, *float64, *int) {
+	name, episode, season := numberIn(l.text)
+	if name == l.text {
+		return name, l.formatEpisode, l.formatSeason
+	}
+	if l.formatEpisode == nil {
+		return name, episode, season
+	}
+	if episode == nil || *episode != *l.formatEpisode || (season != nil && l.formatSeason != nil && *season != *l.formatSeason) {
+		return name, nil, nil
+	}
+	if season == nil {
+		season = l.formatSeason
+	}
+	return name, episode, season
+}
+
+func (p *Parser) label(title string) (seriesLabel, bool) {
+	if match := pairedSeries.FindStringSubmatch(title); match != nil {
+		return seriesLabel{text: match[1]}, true
+	}
+	if parts := splitPipes(title); len(parts) > 1 {
+		return p.pipeLabel(parts), true
+	}
+	if label, ok := p.groupLabel(title); ok {
+		return seriesLabel{text: label}, true
+	}
+	if parts := splitTitle(title); len(parts) > 1 {
+		suffix := parts[len(parts)-1]
+		if rest, episode, season := numberIn(suffix); episode != nil && trimName(rest) != "" {
+			if videoFormat.MatchString(normalizedName(rest)) {
+				prefix := strings.TrimSpace(strings.TrimSuffix(title, suffix))
+				return seriesLabel{strings.TrimSpace(strings.TrimRight(prefix, "-–—•")), episode, season}, true
+			}
+			return seriesLabel{text: suffix}, true
+		}
+	}
+	return seriesLabel{text: title}, false
 }
 
 type endGroup struct{ content, outside string }
@@ -157,11 +187,11 @@ func tailNoise(tail string) bool {
 // included: "Episode title (Let's play Game - BONUS #1)". A marker outside the group stays the episode's.
 func (p *Parser) groupLabel(title string) (string, bool) {
 	for _, group := range endGroups(title) {
-		rest, number, _ := p.Number(group.content)
+		rest, number, _ := numberIn(group.content)
 		if number == nil || !p.validName(trimName(rest)) {
 			continue
 		}
-		if outside, _, _ := p.Number(group.outside); outside != group.outside {
+		if outside, _, _ := numberIn(group.outside); outside != group.outside {
 			continue
 		}
 		return group.content, true
@@ -197,26 +227,35 @@ func splitTitle(title string) []string {
 // marker standing alone belongs to the segment before it ("Series | Episode 7"), or, when it opens the
 // title, to the last segment ("Episode 12 | Series"). Without any marker the last segment is the series
 // ("Title | Series").
-func (p *Parser) pipeLabel(parts []string) string {
+func (p *Parser) pipeLabel(parts []string) seriesLabel {
 	last := len(parts) - 1
 	for i := last; i >= 0; i-- {
-		rest, _, _ := p.Number(parts[i])
+		rest, episode, season := numberIn(parts[i])
 		if rest == parts[i] {
 			continue
 		}
 		if p.validName(trimName(rest)) {
-			return strings.TrimSpace(parts[i])
+			return seriesLabel{text: strings.TrimSpace(parts[i])}
+		}
+		var label seriesLabel
+		end := i + 1
+		if i > 0 && episode != nil && videoFormat.MatchString(normalizedName(rest)) {
+			label.formatEpisode, label.formatSeason = episode, season
+			end = i
 		}
 		// "Series | Season 2 | Episode 4": the marker is spread over the segments before it.
 		for j := i - 1; j >= 0; j-- {
-			joined := strings.Join(parts[j:i+1], " ")
-			if rest, _, _ := p.Number(joined); p.validName(trimName(rest)) {
-				return strings.TrimSpace(joined)
+			label.text = strings.TrimSpace(strings.Join(parts[j:end], " "))
+			if j == 0 && label.formatEpisode != nil {
+				return label
+			}
+			if rest, _, _ := numberIn(label.text); p.validName(trimName(rest)) {
+				return label
 			}
 		}
 		break
 	}
-	return strings.TrimSpace(parts[last])
+	return seriesLabel{text: strings.TrimSpace(parts[last])}
 }
 
 // stripNotes removes the bracketed tags that close a title ("[FR]", "[4K 60fps]") unless the tag is
@@ -275,10 +314,20 @@ func splitPipes(title string) []string {
 
 // Number splits the explicit episode syntax off a title: what comes before it, the episode and the season.
 // Only explicit syntax is numeric metadata; years, durations and bare trailing numbers are not. Wrapped
-// numbers are restricted to three digits. A title with several markers or a range ("#1-2") has no number.
+// numbers are restricted to three digits. Conflicting markers or a range ("#1-2") have no number.
 // Callers use it to tell whether a title already carries its episode number, so reading it from the
 // thumbnail would be pointless.
 func (p *Parser) Number(title string) (rest string, episode *float64, season *int) {
+	rest, episode, season = numberIn(title)
+	if rest != title && strings.ContainsAny(title, "|｜-–—•") {
+		if label, _ := p.label(title); label.formatEpisode != nil {
+			_, episode, season = label.number()
+		}
+	}
+	return rest, episode, season
+}
+
+func numberIn(title string) (rest string, episode *float64, season *int) {
 	body := stripNotes(title)
 	if rest, episode, season = readNumber(body); rest == body {
 		return title, nil, nil
@@ -286,7 +335,6 @@ func (p *Parser) Number(title string) (rest string, episode *float64, season *in
 	return rest, episode, season
 }
 
-// readNumber is Number on a title whose closing tags are already stripped.
 func readNumber(title string) (rest string, episode *float64, season *int) {
 	for _, pattern := range []*regexp.Regexp{seasonCompact, seasonWords} {
 		if matches := pattern.FindAllStringSubmatchIndex(title, -1); len(matches) > 0 {
@@ -421,11 +469,11 @@ func (p *Parser) validName(name string) bool {
 	if !letter {
 		return false
 	}
-	if p.reserved[normalized] || topList.MatchString(normalized) {
+	if p.reserved[normalized] || topList.MatchString(normalized) || videoFormat.MatchString(normalized) {
 		return false
 	}
 	switch normalized {
-	case "gameplay", "lets play", "let s play", "playthrough", "walkthrough", "episode", "épisode", "episodes", "épisodes", "ep", "live", "stream", "vod", "gaming", "fr", "vf", "vostfr", "français", "english", "full game", "part", "partie", "highlights", "best of", "subscribe", "abonnez vous", "shorts", "short", "clips", "clip", "trailer", "bande annonce", "4k", "hd", "60fps":
+	case "episode", "épisode", "episodes", "épisodes", "ep", "live", "stream", "vod", "gaming", "fr", "vf", "vostfr", "français", "english", "part", "partie", "highlights", "best of", "subscribe", "abonnez vous", "shorts", "short", "clips", "clip", "trailer", "bande annonce", "4k", "hd", "60fps":
 		return false
 	}
 	return true

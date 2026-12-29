@@ -183,6 +183,36 @@ func TestInferReconcilesOriginalTitlesAndIsolatesChannels(t *testing.T) {
 	}
 }
 
+func TestInferSeparatesGamesSharingANumberedFormat(t *testing.T) {
+	t.Parallel()
+	videos := channelVideos("UCgames",
+		platform.Video{ID: "tp1", Title: "Zelda Twilight Princess HD - LET'S PLAY FR #1"},
+		platform.Video{ID: "ss1", Title: "Zelda Skyward Sword HD - LET'S PLAY FR #1"},
+		platform.Video{ID: "cc1", Title: "Chrono Cross Remaster - LET'S PLAY FR #1"},
+		platform.Video{ID: "tr1", Title: "Tomb Raider Anniversary - LET'S PLAY FR #1"},
+		platform.Video{ID: "uk1", Title: "Underkeep - LET'S PLAY FR #1"},
+	)
+	if list := infer(videos...); len(list) != 0 {
+		t.Fatalf("unrelated first episodes formed a series: %+v", list)
+	}
+	videos = append(videos, channelVideos("UCgames",
+		platform.Video{ID: "ss2", Title: "Zelda Skyward Sword HD - LET'S PLAY FR #2"},
+		platform.Video{ID: "tp3", Title: "Zelda Twilight Princess HD #3"},
+		platform.Video{ID: "tp2", Title: "Zelda Twilight Princess HD - LET’S PLAY FR #2"},
+	)...)
+	got := map[string][]string{}
+	for _, s := range infer(videos...) {
+		got[s.Title] = ids(s)
+	}
+	want := map[string][]string{
+		"Zelda Twilight Princess HD": {"tp1", "tp2", "tp3"},
+		"Zelda Skyward Sword HD":     {"ss1", "ss2"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("series=%v want %v", got, want)
+	}
+}
+
 func TestInferOrdersKnownEpisodesDespiteDuplicatesAndUnknownDates(t *testing.T) {
 	t.Parallel()
 	list := infer(channelVideos("UCindiemanche",

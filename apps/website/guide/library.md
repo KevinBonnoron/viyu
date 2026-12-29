@@ -123,10 +123,11 @@ Videos can also be sorted by view count. Remove an active filter with its **×**
 
 Viyu infers series from the public catalogs of the YouTube and Twitch channels you follow. Explicit delimiters and episode
 markers in titles are recognised (`Part 3`, `[09]`, `S05E01`). The series may also follow the episode's own title when it
-carries the number (`Boss fight • Series (Partie 3)`, after a bullet, a spaced dash or a pipe). When such a series starts at part 2,
-the one unnumbered video of the channel titled `First video • Series`, published no later than part 2, becomes its part 1. Two matching videos are required, and unrelated recurring
-words do not create a series. A title ending in `(first look)`, `(preview)`, `(demo)` and similar qualifiers is treated as the
-pilot of the series.
+carries the number (`Boss fight • Series (Partie 3)`, after a bullet, a spaced dash or a pipe). When such a series starts
+at part 2, the one unnumbered video of the channel titled `First video • Series`, published no later than part 2, becomes
+its part 1. If the numbered label is only a video format, Viyu uses the game name instead: `Outer Wilds - Let's Play FR #3`
+is episode 3 of `Outer Wilds`. Two matching videos are required, and unrelated recurring words do not create a series.
+A title ending in `(first look)`, `(preview)`, `(demo)` and similar qualifiers is treated as the pilot of the series.
 
 A numbered series label in final parentheses or brackets keeps its complete name, including internal dashes; trailing
 sentence punctuation is ignored. Shorter and longer names on the same channel may be joined when their numbering is
