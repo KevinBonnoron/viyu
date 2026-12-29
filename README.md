@@ -1,15 +1,46 @@
-# Viyu
+<h1 align="center">
+  <img src="apps/client/public/favicon.svg" width="36" alt="" align="middle">
+  Viyu
+</h1>
 
-Self-hosted video subscriptions and player for YouTube, Twitch and PeerTube.
+<p align="center">
+  A self-hosted video library and player for <strong>YouTube, Twitch and PeerTube</strong>.<br>
+  Follow channels in one timeline and pick up where you left off on the web, desktop or Android.
+</p>
 
-A single Go process runs the video API, [PocketBase](https://pocketbase.io) (accounts, storage, realtime) and the embedded
-React web UI. yt-dlp does the extraction. A Linux desktop app (Wails 3) and an Android app (Capacitor) are thin clients of
-a Viyu server you choose.
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> ·
+  <a href="https://kevinbonnoron.github.io/viyu/">User guide</a> ·
+  <a href="https://github.com/kevinbonnoron/viyu/releases/latest">Downloads</a> ·
+  <a href="#security-and-privacy">Privacy</a>
+</p>
 
-> **Status: pre-alpha.** The database schema is one snapshot; a running instance is brought up to it at startup, data
-> kept (see [Data and backups](#data-and-backups)). Expect rough edges.
+![Viyu subscriptions in dark mode, with collection filters, a Continue watching row and the latest YouTube and Twitch videos](docs/screenshots/subscriptions.webp)
+
+> **Pre-alpha.** Viyu updates the database schema on startup. [Back up your data and encryption key](#data-and-backups)
+> before upgrading.
 
 ## Features
+
+- **Follow creators across platforms.** Group their channels, organise subscriptions into collections and choose which
+  uploads or live streams trigger notifications.
+- **Choose what to watch.** Browse subscriptions in chronological order or discover videos based on your likes.
+  You don't need a YouTube or Twitch account for public videos.
+- **Watch at your pace.** Resume on another device, jump between chapters, change speed or audio language, and skip
+  sponsor segments with SponsorBlock. Follow Twitch chat live or in replay.
+- **Share a server, not a history.** Each person has their own subscriptions, recommendations, watch progress and
+  statistics. Switch between remembered accounts on a shared device.
+
+<p align="center">
+  <img src="docs/screenshots/sources.webp" width="32%" alt="Mobile source settings with YouTube and Twitch enabled and PeerTube turned off">
+  <img src="docs/screenshots/history.webp" width="32%" alt="Mobile watch history with progress bars and collection filters">
+  <img src="docs/screenshots/stats.webp" width="32%" alt="Mobile viewing statistics showing watch time by month and favourite topics">
+</p>
+
+<p align="center"><sub>Mobile web in light mode · Demo library with photos from <a href="https://unsplash.com/">Unsplash</a></sub></p>
+
+<details>
+<summary>Full feature list and playback details</summary>
 
 - Subscribe to YouTube, Twitch and PeerTube channels; one feed, one subscriptions timeline, history, likes and "not interested". Channel and subscription pages share newest/oldest sorting across their video and series tabs, with undated entries last. Initial loading fills the available viewport; pagination adds one placeholder row matching the grid's columns.
 - One account per person (yourself, a family member, a guest): subscriptions, collections, creator groups, history, resume positions, reactions, home feed, notifications, statistics and accent colour all belong to the account, and an administrator creates the accounts of family members. Several accounts can be remembered on a device and switched between without retyping the password. Collections sort channels by theme (a channel can be in several, or unclassified): channels are filed from their channel page, right after subscribing, or one at a time in a sorting dialog, and collection chips filter the subscriptions timeline and the home feed. Notifications are set per channel or per collection (all new videos, live streams only, none). Cross-platform channels can be grouped under a chosen name; groups can be renamed or separated.
@@ -33,11 +64,17 @@ a Viyu server you choose.
 - Administration: public registration switch, user and role management, thumbnail OCR switch.
 - English and French interface; light, dark or system theme.
 
-The [user guide](https://kevinbonnoron.github.io/viyu/) describes each of them.
+</details>
 
 ## Quick start
 
+One Go process serves the React web app, the video API and [PocketBase](https://pocketbase.io) for accounts, storage and
+realtime updates. It uses yt-dlp to extract videos. The [desktop and Android apps](#native-clients) connect to the same
+server.
+
 ### Docker
+
+Save this as `compose.yaml` and replace the example dashboard credentials before starting the server.
 
 ```yaml
 # compose.yaml
