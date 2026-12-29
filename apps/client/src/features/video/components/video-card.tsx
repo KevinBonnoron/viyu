@@ -120,7 +120,7 @@ export function VideoCard({
           </div>
           <h3
             title={title}
-            className={`mt-3 truncate text-[13px] font-semibold leading-5 text-foreground transition-colors group-hover:text-primary sm:text-sm ${actions ? 'pr-9' : ''}`}
+            className={`mt-3 truncate text-[13px] font-semibold leading-5 text-foreground transition-colors group-hover:text-primary sm:text-sm in-[.subscriptions-page]:line-clamp-2 in-[.subscriptions-page]:min-h-10 in-[.subscriptions-page]:whitespace-normal ${actions ? 'pr-9' : ''}`}
           >
             {title}
           </h3>

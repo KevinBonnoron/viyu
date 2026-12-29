@@ -13,6 +13,11 @@ test('the subscriptions filters are read back from the URL, defaults left out', 
   });
 });
 
+test('popularity orders videos by views, not series without a view count', () => {
+  expect(parseSubscriptionsSearch({ order: 'popular' })).toEqual({ order: 'popular' });
+  expect(parseSubscriptionsSearch({ tab: 'series', order: 'popular' })).toEqual({ tab: 'series' });
+});
+
 test('unknown or empty values fall back to the defaults', () => {
   expect(parseSubscriptionsSearch({ tab: 'other', collection: '', q: '   ', order: 'desc', platform: {} })).toEqual({});
 });

@@ -1,13 +1,14 @@
 import { eq, gt, ilike, inArray, like, or, useLiveInfiniteQuery } from '@tanstack/react-db';
 import { useEffect, useMemo, useState } from 'react';
 import type { VideoCollection } from '@/collections/video.collection';
-import type { ChronologicalOrder } from '@/components/chronological-order-select';
 import { ErrorSnackbar } from '@/components/error-snackbar';
 import { VideoGridSkeleton } from '@/components/video-grid-skeleton';
 import { VideoGrid } from '@/features/video/components/video-grid';
 import { TRANSLATION_LANGUAGE } from '@/features/video/utils/titles';
 import { videoRecordToResult } from '@/features/video/utils/video-utils';
+import { useSubscriptionCount, videoCountFilter } from '@/hooks/useSubscriptionCount';
 import type { HiddenVideos } from '@/hooks/useVisibleVideos';
+import type { SubscriptionOrder } from '@/lib/subscription-filter';
 import { useI18n } from '@/providers/i18n-provider';
 import type { ChannelRecord, VideoRecord, VideoResult } from '@/types';
 
@@ -26,6 +27,7 @@ interface FeedState {
 function ChannelFeed({
   collection,
   channelIds,
+  platforms,
   term,
   hideSubscriberOnly,
   order,
@@ -34,9 +36,10 @@ function ChannelFeed({
 }: {
   collection: VideoCollection;
   channelIds: readonly string[] | undefined;
+  platforms?: readonly string[];
   term: string;
   hideSubscriberOnly: boolean;
-  order: ChronologicalOrder;
+  order: SubscriptionOrder;
   unknown: boolean;
   report: (state: FeedState) => void;
 }) {
@@ -46,7 +49,11 @@ function ChannelFeed({
   const feed = useLiveInfiniteQuery(
     (q) => {
       const listed = q.from({ videos: collection }).where(({ videos }) => eq(videos.delisted_at, ''));
-      const narrowed = channelIds ? listed.where(({ videos }) => inArray(videos.channel, [...channelIds])) : listed;
+      const narrowed = channelIds
+        ? listed.where(({ videos }) => inArray(videos.channel, [...channelIds]))
+        : platforms
+          ? listed.where(({ videos }) => inArray(videos.platform, [...platforms]))
+          : listed;
       const searched = term
         ? narrowed.where(({ videos }) =>
             ascii
@@ -55,6 +62,9 @@ function ChannelFeed({
           )
         : narrowed;
       const visible = hideSubscriberOnly ? searched.where(({ videos }) => eq(videos.subscriber_only, false)) : searched;
+      if (order === 'popular') {
+        return visible.orderBy(({ videos }) => videos.view_count, 'desc').orderBy(({ videos }) => videos.id);
+      }
       return unknown
         ? visible.where(({ videos }) => eq(videos.published, '')).orderBy(({ videos }) => videos.id)
         : visible
@@ -89,6 +99,7 @@ function distinct(rows: readonly VideoRecord[]): VideoRecord[] {
 export function SubscriptionVideoPages({
   collection,
   channelIds,
+  platforms,
   channels,
   query,
   hideSubscriberOnly,
@@ -97,6 +108,8 @@ export function SubscriptionVideoPages({
   excludedIds,
   visible,
   syncing = false,
+  heading,
+  countScope,
   onCountChange,
   emptyMessage,
   decorate,
@@ -106,11 +119,14 @@ export function SubscriptionVideoPages({
   collection: VideoCollection;
   /** Narrows the collection to these `channels` record ids; absent, the whole collection is shown. */
   channelIds?: readonly string[];
+  platforms?: readonly string[];
+  heading?: string;
+  countScope?: string;
   /** The channel records by id, for the cards' channel names. */
   channels: ReadonlyMap<string, ChannelRecord>;
   query: string;
   hideSubscriberOnly: boolean;
-  order: ChronologicalOrder;
+  order: SubscriptionOrder;
   liveVideos: VideoResult[];
   /** `videos` record ids shown elsewhere on the page (the continue-watching row): left out of the timeline. */
   excludedIds: ReadonlySet<string>;
@@ -127,7 +143,7 @@ export function SubscriptionVideoPages({
   const [dated, setDated] = useState<FeedState>();
   const [unknown, setUnknown] = useState<FeedState>();
   const [retry, setRetry] = useState(0);
-  const datedComplete = !!dated?.ready && !dated.hasNextPage;
+  const datedComplete = order !== 'popular' && !!dated?.ready && !dated.hasNextPage;
   const undated = datedComplete ? unknown : undefined;
 
   const videos = useMemo(
@@ -156,11 +172,16 @@ export function SubscriptionVideoPages({
   );
   const active = datedComplete ? undated : dated;
   const frontier = active?.ready && active.hasNextPage ? active : undefined;
-  const complete = !!undated?.ready && !undated.hasNextPage;
+  const complete = !!active?.ready && !active.hasNextPage;
   const ready = !!dated?.ready && (!datedComplete || !!undated?.ready);
   const failed = !!dated?.error || !!undated?.error;
   const fetching = !!dated?.fetching || !!undated?.fetching;
-  const count = narrowing?.length === 0 ? 0 : failed ? null : ready && complete ? videos.length : null;
+  const total = useSubscriptionCount(
+    'videos',
+    countScope && frontier ? videoCountFilter(countScope, hideSubscriberOnly, query) : undefined,
+    videos[0]?.id ?? '',
+  );
+  const count = narrowing?.length === 0 ? 0 : failed ? null : complete ? videos.length : total;
 
   useEffect(() => onCountChange?.(count), [count, onCountChange]);
 
@@ -180,6 +201,7 @@ export function SubscriptionVideoPages({
         key={`dated:${retry}`}
         collection={collection}
         channelIds={narrowing}
+        platforms={platforms}
         term={query}
         hideSubscriberOnly={hideSubscriberOnly}
         order={order}
@@ -191,6 +213,7 @@ export function SubscriptionVideoPages({
           key={`unknown:${retry}`}
           collection={collection}
           channelIds={narrowing}
+          platforms={platforms}
           term={query}
           hideSubscriberOnly={hideSubscriberOnly}
           order={order}
@@ -198,6 +221,7 @@ export function SubscriptionVideoPages({
           report={setUnknown}
         />
       )}
+      {heading && (shown.length > 0 || loading) && <h2 className="truncate text-base font-semibold tracking-tight desktop:text-lg">{heading}</h2>}
       {shown.length > 0 && (
         <VideoGrid
           videos={shown}

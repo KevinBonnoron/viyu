@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
-import { Plus, SlidersHorizontal } from 'lucide-react';
+import { FolderCog, Plus } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { AppearanceIcon } from '@/components/appearance-icon';
 import { swipeRowClass, swipeRowContentClass } from '@/components/swipe-row';
 import { Button } from '@/components/ui/button';
@@ -18,6 +19,7 @@ export function CollectionFilters({
   unclassified = false,
   counts,
   manage = false,
+  children,
   onSelect,
 }: {
   collections: readonly CollectionRecord[];
@@ -25,6 +27,7 @@ export function CollectionFilters({
   unclassified?: boolean;
   counts?: ScopeCounts;
   manage?: boolean;
+  children?: ReactNode;
   onSelect: (scope: CollectionScope) => void;
 }) {
   const { t } = useI18n();
@@ -32,7 +35,7 @@ export function CollectionFilters({
     collections.length === 0
       ? []
       : [
-          { scope: ALL_SCOPE, label: t('collections.all'), count: counts?.all },
+          { scope: ALL_SCOPE, label: t('collections.all') },
           ...collections.map((collection) => ({ scope: collection.id, label: collection.name, collection, count: counts?.byCollection.get(collection.id) })),
           ...(unclassified ? [{ scope: UNCLASSIFIED_SCOPE, label: t('collections.unclassified'), count: counts?.unclassified }] : []),
         ];
@@ -51,10 +54,7 @@ export function CollectionFilters({
             <span className="max-w-40 truncate">{label}</span>
             {count !== undefined && count > 0 && (
               <>
-                <span
-                  aria-hidden="true"
-                  className="min-w-4 rounded-full bg-primary px-1 text-center text-[0.625rem] font-semibold leading-4 tabular-nums text-primary-foreground"
-                >
+                <span aria-hidden="true" className="text-[11px] font-normal tabular-nums text-muted-foreground">
                   {count > 99 ? '99+' : count}
                 </span>
                 <span className="sr-only">{t('collections.newVideos', { count })}</span>
@@ -62,6 +62,7 @@ export function CollectionFilters({
             )}
           </Button>
         ))}
+        {children}
         {manage && (
           <Button
             asChild
@@ -75,8 +76,7 @@ export function CollectionFilters({
               </Link>
             ) : (
               <Link to="/collections" aria-label={t('collections.manage')} title={t('collections.manage')}>
-                <SlidersHorizontal aria-hidden="true" />
-                <span className="hidden sm:inline">{t('collections.organize')}</span>
+                <FolderCog aria-hidden="true" />
               </Link>
             )}
           </Button>

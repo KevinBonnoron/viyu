@@ -4,7 +4,7 @@ export interface SubscriptionsSearch {
   channel?: string;
   platform?: string;
   q?: string;
-  order?: 'asc';
+  order?: 'asc' | 'popular';
 }
 
 // The router parses each value as JSON when it can: a hand-typed `?q=2024` arrives as a number.
@@ -21,7 +21,7 @@ export function parseSubscriptionsSearch(search: Record<string, unknown>): Subsc
     channel: text(search.channel),
     platform: text(search.platform),
     q: text(search.q),
-    order: search.order === 'asc' ? 'asc' : undefined,
+    order: search.order === 'asc' || (search.order === 'popular' && search.tab !== 'series') ? search.order : undefined,
   };
 }
 
