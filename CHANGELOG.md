@@ -22,6 +22,7 @@
 * Open dubbed YouTube videos about three seconds sooner.
 * Stop long lookups from being cancelled and started over after 20 seconds.
 * Show the subscriptions page sooner: count new videos from an index, compress the web client and let browsers keep it.
+* Keep the video and its actions on screen while reading comments, descriptions, recommendations or episodes. The panel scrolls independently on the right on desktop, below the video on mobile and over the video in full screen. The episode list stays accessible even if a video is unavailable.
 * Keep **Continue watching** to one row with a **Show all** button instead of a scrollbar that covered the cards; touchscreens still swipe it, without a scrollbar.
 * Load a page of the subscriptions timeline from an index instead of sorting every stored video.
 * Look up subscribed channels that are not live every five minutes instead of every two, so an open subscriptions page no longer keeps the server busy.

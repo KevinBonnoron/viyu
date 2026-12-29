@@ -57,12 +57,15 @@ has nothing or is unreachable, playback is unaffected.
 
 ## Side panel
 
-Next to the video (below it on narrow or tall windows) a panel offers the sections the video has: the **series** episode list,
-the **description** (timestamps seek), **comments** or **chat**, and **recommendations**. It opens by itself for a live stream's chat and for an
-episode of a series, and Viyu remembers whether you closed it, separately for streams, series episodes and plain videos.
+The first group of buttons lets you share and react. The second opens the **series** or **playlist**, **description**
+(timestamps seek), **comments** or **chat**, and **recommendations**. Hover over a button for its name and available shortcut.
+Select the highlighted button again or use the close button to collapse the panel.
+The panel opens on the right on desktop and below the video on phones and narrow windows. Only the panel content scrolls. Switch sections
+without losing your place in each one.
 
-Below the video, the sections use one compact row of text buttons with the selected section highlighted. Icons remain in the
-vertical rail beside the video on wide layouts. Touch targets stay at least 44 pixels high; long labels truncate rather than wrapping to a second row.
+Live chat and the episode list open by default. Viyu remembers your choice separately for streams, series episodes and
+plain videos. Full screen starts with the panel closed: reveal the playback controls and use the buttons at the top
+to open an overlay. Leaving full screen restores the previous panel.
 
 ## Comments and chat
 

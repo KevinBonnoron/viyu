@@ -105,7 +105,7 @@ export function SeriesEpisodeList({
               >
                 <span className="w-6 shrink-0 pt-px text-center text-xs tabular-nums text-muted-foreground">{number}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words">{item.video.title}</span>
+                  <span className="block break-words">{item.video.title || t('series.episode', { episode: number })}</span>
                   <span className="mt-0.5 block text-xs text-muted-foreground">
                     <SeriesItemLabel item={item} />
                   </span>

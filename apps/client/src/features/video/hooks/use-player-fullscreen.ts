@@ -18,7 +18,7 @@ const PHONE_LANDSCAPE_QUERY = `${TOUCH_PLAYER_QUERY} and (orientation: landscape
  * in it upgrades it to the real full screen. Leaving the sideways view (button, back, Escape) keeps the page until the phone
  * has been turned upright once.
  */
-export function usePlayerFullscreen(frameRef: RefObject<HTMLElement | null>, videoRef: RefObject<HTMLVideoElement | null>) {
+export function usePlayerFullscreen(layoutRef: RefObject<HTMLElement | null>, videoRef: RefObject<HTMLVideoElement | null>) {
   const touch = useMediaQuery(TOUCH_PLAYER_QUERY);
   const phoneLandscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const [native, setNative] = useState(false);
@@ -28,7 +28,7 @@ export function usePlayerFullscreen(frameRef: RefObject<HTMLElement | null>, vid
 
   useEffect(() => {
     const update = () => {
-      const active = document.fullscreenElement === frameRef.current;
+      const active = document.fullscreenElement === layoutRef.current;
       setNative(active);
       if (active) {
         return;
@@ -43,20 +43,20 @@ export function usePlayerFullscreen(frameRef: RefObject<HTMLElement | null>, vid
     };
     document.addEventListener('fullscreenchange', update);
     return () => document.removeEventListener('fullscreenchange', update);
-  }, [frameRef]);
+  }, [layoutRef]);
 
   useEffect(() => {
     if (phoneLandscape) {
       return;
     }
     setDismissed(false);
-    if (document.fullscreenElement === frameRef.current && !locked.current) {
+    if (document.fullscreenElement === layoutRef.current && !locked.current) {
       void document.exitFullscreen().catch(() => undefined);
     }
-  }, [phoneLandscape, frameRef]);
+  }, [phoneLandscape, layoutRef]);
 
   useEffect(() => {
-    const frame = frameRef.current;
+    const frame = layoutRef.current;
     if (!immersive || !frame) {
       return;
     }
@@ -65,7 +65,10 @@ export function usePlayerFullscreen(frameRef: RefObject<HTMLElement | null>, vid
     root.style.overflow = 'hidden';
     // A tap on the video itself (which shows the controls), not on a control: the exit button must not upgrade.
     const upgrade = (event: MouseEvent) => {
-      if (event.target instanceof Element && event.target.closest('button, input, a, [role="menu"], [data-chapters], [data-player-end-screen]')) {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('button, input, a, [role="menu"], [data-chapters], [data-player-end-screen], .player-panel')
+      ) {
         return;
       }
       if (!document.fullscreenElement) {
@@ -88,10 +91,10 @@ export function usePlayerFullscreen(frameRef: RefObject<HTMLElement | null>, vid
       frame.removeEventListener('click', upgrade);
       window.removeEventListener('keydown', dismissOnEscape);
     };
-  }, [immersive, frameRef]);
+  }, [immersive, layoutRef]);
 
   const toggle = useCallback(async () => {
-    const frame = frameRef.current;
+    const frame = layoutRef.current;
     if (!frame) {
       return;
     }
@@ -113,7 +116,7 @@ export function usePlayerFullscreen(frameRef: RefObject<HTMLElement | null>, vid
         // No orientation lock here (iOS, some browsers): the full screen follows the phone.
       }
     }
-  }, [frameRef, videoRef, immersive, touch]);
+  }, [layoutRef, videoRef, immersive, touch]);
 
   return { fullscreen: native || immersive, immersive, touch, toggle };
 }

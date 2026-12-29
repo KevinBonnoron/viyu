@@ -17,6 +17,7 @@ import {
 import {
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
+  type ReactNode,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
   useCallback,
@@ -75,6 +76,7 @@ export function VideoControls({
   videoRef,
   frameRef,
   fullscreen,
+  panelTabs,
   title,
   endScreen,
   touch,
@@ -102,6 +104,7 @@ export function VideoControls({
   frameRef: RefObject<HTMLElement | null>;
   /** Whether the frame fills the screen (the Fullscreen API, or the sideways view of a phone). */
   fullscreen: boolean;
+  panelTabs: ReactNode;
   title?: string;
   /** The end screen owns the frame and its keyboard interactions. */
   endScreen: boolean;
@@ -901,7 +904,7 @@ export function VideoControls({
   const progress = media.duration > 0 ? (timelineTime / media.duration) * 100 : 0;
   const busy = loading || media.buffering;
   const buttonClass =
-    'flex size-11 shrink-0 touch-manipulation items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:ring-white focus-visible:ring-offset-0 disabled:opacity-40 sm:size-9';
+    'flex size-9 shrink-0 touch-manipulation items-center justify-center rounded-lg text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:ring-white focus-visible:ring-offset-0 disabled:opacity-40 pointer-coarse:size-11';
   const playLabel = t(media.paused ? 'player.controls.play' : 'player.controls.pause');
   const nextLabel = nextTitle ? `${t('player.controls.next')} · ${nextTitle}` : t('player.controls.next');
   const privacyButton = (
@@ -1038,7 +1041,7 @@ export function VideoControls({
           </div>
         </div>
       )}
-      {(touch || (fullscreen && title)) && (
+      {(touch || (fullscreen && (title || panelTabs))) && (
         <div
           data-player-topbar=""
           inert={!show}
@@ -1056,6 +1059,7 @@ export function VideoControls({
               {title}
             </p>
           )}
+          {panelTabs && <div className={show ? 'pointer-events-auto' : 'pointer-events-none'}>{panelTabs}</div>}
           {touch && (
             <div className={cn('flex shrink-0 items-center gap-1', show ? 'pointer-events-auto' : 'pointer-events-none')}>
               {privacyButton}
@@ -1241,7 +1245,7 @@ export function VideoControls({
         className={cn(
           'absolute inset-x-0 bottom-0 bg-gradient-to-t to-transparent',
           // Touch layout, as on YouTube's mobile player: the time and buttons above, the seek bar along the bottom edge.
-          touch ? 'flex flex-col-reverse from-black/70 px-3 pt-2' : 'from-black/90 via-black/65 px-3 pb-2 pt-6 sm:px-4 sm:pb-3 sm:pt-9',
+          touch ? 'flex flex-col-reverse from-black/70 px-3 pt-2' : 'from-black/90 via-black/65 px-2 pb-2 pt-6 @lg/frame:px-4 @lg/frame:pb-3 @lg/frame:pt-9',
           show ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0',
         )}
       >
@@ -1354,7 +1358,7 @@ export function VideoControls({
             className="player-range relative h-8 w-full cursor-pointer appearance-none bg-transparent text-white outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-wait sm:h-5"
           />
         </div>
-        <div className="flex items-center gap-0 sm:gap-2">
+        <div className="flex items-center @2xl/frame:gap-2">
           {!touch && (
             <button
               type="button"
@@ -1397,7 +1401,7 @@ export function VideoControls({
                 className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white hover:bg-red-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 <SkipForward aria-hidden="true" className="size-3.5 fill-current" />
-                {t('player.controls.goLive')}
+                <span className="hidden @min-[25rem]/frame:inline">{t('player.controls.goLive')}</span>
               </button>
             ) : (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-red-500 sm:text-xs">
@@ -1406,9 +1410,9 @@ export function VideoControls({
               </span>
             )
           ) : (
-            <span className={cn('whitespace-nowrap text-[11px] tabular-nums sm:text-xs', !positionKnown && 'invisible')}>
+            <span className={cn('whitespace-nowrap text-[11px] tabular-nums @lg/frame:text-xs', !positionKnown && 'invisible')}>
               {formatDuration(Math.floor(timelineTime))}
-              <span className="hidden min-[360px]:inline">
+              <span className="hidden @min-[23rem]/frame:inline">
                 <span className="px-1 text-white/50">/</span>
                 {formatDuration(Math.floor(media.duration))}
               </span>
@@ -1421,7 +1425,7 @@ export function VideoControls({
             data-shortcut="m"
             aria-keyshortcuts="m"
             onClick={toggleMute}
-            className={cn(buttonClass, touch ? 'hidden' : 'hidden sm:flex')}
+            className={cn(buttonClass, 'hidden', !touch && '@min-[25rem]/frame:flex')}
           >
             {media.muted || media.volume === 0 ? <VolumeX aria-hidden="true" className="size-5" /> : <Volume2 aria-hidden="true" className="size-5" />}
           </button>
@@ -1441,7 +1445,7 @@ export function VideoControls({
                 videoRef.current.muted = false;
               }
             }}
-            className={cn('hidden h-1 w-16 cursor-pointer accent-white', !touch && 'sm:block')}
+            className={cn('hidden h-1 w-16 cursor-pointer accent-white', !touch && '@lg/frame:block')}
           />
           {chapterList.length > 0 && (
             <button
@@ -1461,10 +1465,10 @@ export function VideoControls({
                 setMenuOpen(false);
                 setChaptersOpen((open) => !open);
               }}
-              className="flex size-11 shrink-0 items-center justify-center rounded-lg text-xs text-white/90 hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-white sm:h-9 sm:w-auto sm:min-w-0 sm:max-w-48 sm:px-2"
+              className={cn(buttonClass, 'text-xs @xl/frame:w-auto @xl/frame:min-w-0 @xl/frame:max-w-48 @xl/frame:shrink @xl/frame:px-2')}
             >
-              <ListVideo aria-hidden="true" className="size-5 sm:hidden" />
-              <span className="hidden truncate sm:inline">{activeChapter?.title ?? t('player.controls.chapters')}</span>
+              <ListVideo aria-hidden="true" className="size-5 @xl/frame:hidden" />
+              <span className="hidden truncate @xl/frame:inline">{activeChapter?.title ?? t('player.controls.chapters')}</span>
             </button>
           )}
           <div className="ml-auto" />

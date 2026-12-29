@@ -6,13 +6,6 @@
   @media (width >= 768px) and (hover: hover) and (pointer: fine)
 );
 
-@custom-variant beside (
-  &:where([data-player-layout="beside"], [data-player-layout="beside"] *)
-);
-@custom-variant stacked (
-  &:where([data-player-layout="stacked"], [data-player-layout="stacked"] *)
-);
-
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -269,41 +262,219 @@
   }
 }
 
+.app-content:has(> .player-layout) {
+  container: player / inline-size;
+}
+
+.player-layout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.player-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  max-height: calc(100% - min(24dvh, 10rem));
+  gap: 0.625rem;
+}
+
+.player-main > .player-frame {
+  min-height: 0;
+  flex: 0 1 auto;
+  container: frame / inline-size;
+}
+
+.player-main > :not(.player-frame) {
+  flex-shrink: 0;
+}
+
+.player-main h1 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.player-panel {
+  flex: 1 1 0;
+}
+
+@media (hover: hover) and (pointer: fine), (orientation: landscape) {
+  @container player (width >= 43rem) {
+    .player-layout {
+      flex-direction: row;
+      gap: 1rem;
+    }
+
+    .player-main {
+      flex: 1;
+      max-height: none;
+      gap: 0.875rem;
+    }
+
+    .player-panel {
+      flex: 0 0 clamp(18rem, 29%, 27rem);
+    }
+  }
+}
+
+@media (height < 740px) {
+  .player-layout {
+    gap: 0.5rem;
+  }
+
+  .player-main {
+    gap: 0.375rem;
+  }
+
+  .player-credits {
+    display: none;
+  }
+}
+
+@media (height < 650px) {
+  .player-main {
+    gap: 0.25rem;
+  }
+
+  .player-main h1 {
+    -webkit-line-clamp: 1;
+    font-size: 1rem;
+    line-height: 1.25rem;
+  }
+
+  .player-statistics {
+    display: none;
+  }
+}
+
+.player-action-group {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.player-action-group > button {
+  position: relative;
+  min-width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0;
+}
+
+.player-action-group > button:first-child {
+  border-start-start-radius: inherit;
+  border-end-start-radius: inherit;
+}
+
+.player-action-group > button:last-child {
+  border-start-end-radius: inherit;
+  border-end-end-radius: inherit;
+}
+
+.player-action-group > button + button::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  height: 55%;
+  border-inline-start: 1px solid var(--border);
+}
+
+.player-action-group > button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--primary) 15%, transparent);
+  color: var(--primary);
+}
+
+.player-action-group > button[aria-pressed="true"]:hover {
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
+}
+
+.player-action-overlay {
+  --border: rgb(255 255 255 / 25%);
+  background: rgb(0 0 0 / 55%);
+  color: white;
+}
+
+.player-action-overlay > button:hover {
+  background: rgb(255 255 255 / 15%);
+  color: white;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .player-action-group > button {
+    height: 2.375rem;
+  }
+}
+
+@container information (width < 20rem) {
+  .player-action-group > button {
+    min-width: 2.5rem;
+  }
+}
+
 .player-frame :is(button, input, summary):focus,
 .player-frame :is(button, input, summary):focus-visible {
   outline: none;
   box-shadow: none;
 }
 
-.player-frame:fullscreen,
-.player-frame.player-immersive {
+.player-action-group > button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+  box-shadow: none;
+}
+
+.player-layout:is(:fullscreen, .player-immersive) {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
   width: 100vw;
   height: 100dvh;
-  min-height: 100dvh;
-  max-width: none;
+  background: black;
+}
+
+.player-layout:is(:fullscreen, .player-immersive) .player-main {
+  flex: 1;
   max-height: none;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
+}
+
+.player-layout:is(:fullscreen, .player-immersive)
+  .player-main
+  > :not(.player-frame) {
+  display: none;
+}
+
+.player-layout:is(:fullscreen, .player-immersive) .player-frame {
+  flex: 1;
   aspect-ratio: auto;
   border-radius: 0;
 }
 
-/* A phone held sideways: the frame covers the window, above the page and its navigation bar. */
-.player-frame.player-immersive {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
+.player-layout:is(:fullscreen, .player-immersive) .player-panel {
+  position: absolute;
+  inset: max(0.5rem, env(safe-area-inset-top))
+    max(0.5rem, env(safe-area-inset-right))
+    max(0.5rem, env(safe-area-inset-bottom)) auto;
+  width: min(25rem, calc(100% - 1rem));
+  z-index: 40;
+  box-shadow: 0 4px 32px rgb(0 0 0 / 40%);
 }
 
-.player-frame:is(:fullscreen, .player-immersive) [data-player-controls] {
+.player-layout:is(:fullscreen, .player-immersive) [data-player-controls] {
   padding-left: max(1rem, env(safe-area-inset-left));
   padding-right: max(1rem, env(safe-area-inset-right));
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-.player-frame:is(:fullscreen, .player-immersive) [data-player-topbar] {
+.player-layout:is(:fullscreen, .player-immersive) [data-player-topbar] {
   padding-top: max(0.25rem, env(safe-area-inset-top));
   padding-right: max(0.5rem, env(safe-area-inset-right));
 }
