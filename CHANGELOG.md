@@ -58,6 +58,38 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.7.0](https://github.com/KevinBonnoron/viyu/compare/v0.6.0...v0.7.0) (2026-12-29)
+
+
+### Features
+
+* **client:** add a compact, collapsible continue watching row ([73a1fae](https://github.com/KevinBonnoron/viyu/commit/73a1fae65e3b59473ca8593c4e427584194483c1))
+* **client:** give phones their own filter controls ([9b86838](https://github.com/KevinBonnoron/viyu/commit/9b86838ff7f0925a4ff2c19aea25292deaa29563))
+* **client:** share the compact subscriptions layout across pages ([d0d7124](https://github.com/KevinBonnoron/viyu/commit/d0d7124c0a5ace78c99ee589b1c7044f52c3d978))
+* **client:** streamline subscription filters and show scoped tab totals ([c970eca](https://github.com/KevinBonnoron/viyu/commit/c970ecaf152ec435078a3e1bade84c0017e509a5))
+* **comments:** keep comments on the server ([c63e252](https://github.com/KevinBonnoron/viyu/commit/c63e2522154c95bec5072b2bacab690ad37611c0))
+* **feed:** keep the feed of each account ready ([eebafd5](https://github.com/KevinBonnoron/viyu/commit/eebafd5eedf2fccba33060ae3718346682e72e4c))
+* **player:** group video actions and scroll panels independently of playback ([1267505](https://github.com/KevinBonnoron/viyu/commit/126750507fe66d2441ac42c0ec3dccb16d651593))
+* **player:** open videos from what is stored and retry on the server ([a7f2d63](https://github.com/KevinBonnoron/viyu/commit/a7f2d637ccaa508e96c1fdd18832d16e31b17646))
+* **subscriptions:** follow the channels whether or not anybody is there ([81b2e9d](https://github.com/KevinBonnoron/viyu/commit/81b2e9ded7954d3ada82a76e3ce7097151420bfb))
+
+
+### Bug Fixes
+
+* **chat:** keep loading while a Twitch chat is out of reach ([372ba4e](https://github.com/KevinBonnoron/viyu/commit/372ba4ea35a4a3aa94bffa1a4f4c4a4f15c5a8b3))
+* **client:** keep Commands and Search at the same size ([8c7cc72](https://github.com/KevinBonnoron/viyu/commit/8c7cc7242120b5e89b956e61f98c638fb093a6fb))
+* **client:** keep Continue watching to one row ([db56ce5](https://github.com/KevinBonnoron/viyu/commit/db56ce5341649bf3d1cb8da8fe648f2d9e5deabd))
+* **client:** refresh the video count when loaded rows change ([1cf4133](https://github.com/KevinBonnoron/viyu/commit/1cf41333ca66458d71e99e5db6be8b7fa71116ff))
+
+
+### Performance Improvements
+
+* **player:** open videos sooner and show where they resume ([d6aac60](https://github.com/KevinBonnoron/viyu/commit/d6aac609f6eb4a77fc8cde6cd921828df566a9b8))
+* **player:** resume at once after a page reload ([397574f](https://github.com/KevinBonnoron/viyu/commit/397574f0e8b13dd947b7511dd3b9dac7f200a528))
+* **subscriptions:** show the page sooner ([61b0c00](https://github.com/KevinBonnoron/viyu/commit/61b0c00b3e206b5c6a193293f257dcac0e6da2bd))
+* **subscriptions:** show the subscriptions at once, and again when coming back from a video ([2574114](https://github.com/KevinBonnoron/viyu/commit/2574114167ac60d2e40c9bd5b7818ec795746058))
+* **youtube:** open dubbed videos sooner ([f9b633a](https://github.com/KevinBonnoron/viyu/commit/f9b633a1878607f779548dd1ba2a4d97dc253115))
+
 ## [0.6.0](https://github.com/KevinBonnoron/viyu/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
