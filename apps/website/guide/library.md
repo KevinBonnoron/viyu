@@ -77,11 +77,13 @@ The palette does not open over another modal form or confirmation.
 
 ## Subscriptions
 
-**Subscriptions** shows the newest videos of the channels you follow. Above the channel avatars, collection chips (**All**,
-each collection with its count of new videos, **Unclassified**) narrow the avatars, the timeline and the series tab to one
-collection; the last chip, **Organize**, opens the collections screen (**Create collections** while there are none). Channel
-avatars toggle a filter; selecting a channel narrows the timeline and the search field filters titles. The sidebar counts
-your subscriptions.
+**Subscriptions** opens on the newest videos of the channels you follow. **Videos** and **Series** show the totals for
+your selection. The sidebar counts subscriptions, and the numbers on collections count new videos.
+
+Choose a collection, then open **Channels** to search within it. The selected channel replaces the **Channels** button.
+Use **×** to return to the whole collection. Changing collections clears the channel selection.
+Use the magnifying glass to search titles, or **Filters** to pick a platform or change the order, then **Apply**.
+Videos can also be sorted by view count. Remove an active filter with its **×**.
 
 - The server follows your channels whether or not anybody has Viyu open: it looks for new videos every 15 minutes and for
   streams every few minutes. YouTube's public feeds can themselves be 15 minutes late. What is stored shows immediately and
@@ -92,14 +94,14 @@ your subscriptions.
   Later listings can still discover a new stream.
 - Your **Feed** is kept ready too: it is renewed every half hour, and a few seconds after you like a video or follow a
   channel. An account that did not come for a week finds its last feed, renewed in the background.
-- **Continue watching** also tops the **Videos** tab, below the platform filter: the unfinished videos of the channels you follow, narrowed by the
-  selected channels and platform. Older eligible videos are still found when recent history belongs to other channels.
-  It is hidden while you search.
+- **Continue watching** also tops the **Videos** tab: the unfinished videos of the channels you follow, narrowed by the
+  selected collection and platform. Select the heading to collapse or reopen it. The row is hidden during a search or
+  when a single channel or creator is selected. Those videos then appear in the list.
 - Exact publication dates come from the platform or, for YouTube, the channel's public RSS feed. Missing dates are never
   invented, and videos with unknown dates sort last.
 - **Same creator on several platforms**: Viyu links matching channels automatically, and the filter shows one creator with
-  platform badges. Selecting a creator shows a bar to rename it or **Separate** its channels; selecting a lone channel
-  offers **Group with…** a channel of another platform. Suggested duplicate groups appear above the timeline.
+  platform badges. After selecting a creator, reopen the channel picker and expand **Organize** to rename it or **Separate**
+  its channels. For a single channel, use **Group with…**. Suggested duplicate groups are also under **Organize**.
 - **Collections** sort your channels by theme. A channel can be in several collections (a creator doing two
   different things), or in none: **Unclassified** collects channels you subscribed to but did not file yet.
   A creator group is always filed as a whole.
@@ -107,7 +109,7 @@ your subscriptions.
   filed and opens the collections to tick (or **New collection…**). Right after subscribing anywhere, the snackbar offers
   **File**. To reverse a change made in a filing or sorting dialog, toggle the collection again in the picker; those dialogs
   do not show an Undo snackbar.
-- **Sorting unclassified channels**: when some exist, a banner on **Subscriptions** offers **Sort**. One channel at a time,
+- **Sorting unclassified channels**: open **Channels → Organize → Sort**. One channel at a time,
   tick its collections (keys 1 to 9), then **Next** (Enter) or **Skip** to leave it unclassified.
 - **Organize collections** (`/collections`) lists the collections: create, edit (name, icon), reorder by dragging, choose
   the notifications of all their channels, or delete them (their channels stay subscribed). Clicking a collection opens

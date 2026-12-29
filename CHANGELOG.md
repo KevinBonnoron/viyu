@@ -9,7 +9,8 @@
 * Keep the feed of each account ready on the server, including the home feed of connected sources: it shows at once instead of searching the platforms on every visit.
 * Prepare the videos likely to be opened next while the server is idle: the first ones of **Continue watching**, the one the mouse rests on and the next episode.
 * Search the history by video title or channel name; the search is kept in the page address with the collection filter.
-* Give phones their own subscription controls: collections and channels swipe from edge to edge, search and sort order are buttons beside the tabs, and platforms show only their icon. The feed, search, history and channel pages use the same compact controls.
+* Keep subscriptions compact: browse collections, search channels within a collection, and see video and series totals beside the tabs. **Filters** holds platform and sort options, including most popular videos. Collapse **Continue watching** to make more room for new videos.
+* Use compact controls on phones in the feed, search, history and channel pages.
 
 ### Fixed
 
