@@ -72,6 +72,8 @@ export const fr = {
   'player.details': 'Détails de la vidéo',
   'player.description.title': 'Description',
   'player.panel.close': 'Fermer le panneau',
+  'player.panel.pin': 'Épingler à côté de la vidéo',
+  'player.panel.unpin': 'Superposer à la vidéo',
   'player.panel.indicator': '{label} : {count} nouveaux',
   'series.position': '{position} sur {count}',
   'series.playSeason': 'Lire la saison',
