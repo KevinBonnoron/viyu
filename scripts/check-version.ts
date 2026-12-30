@@ -1,7 +1,4 @@
-// The VERSION file is the single version source: release-please bumps it in its release pull request, the Android
-// build derives versionName/versionCode from it (apps/android/app/build.gradle) and CI labels the Docker image with
-// it. This script checks that it is a plain MAJOR.MINOR.PATCH version; release.yml checks a release tag against
-// it before building.
+// Candidates use their tag at build time; VERSION always tracks the stable release.
 const version = (await Bun.file(new URL('../VERSION', import.meta.url)).text()).trim();
 
 if (!/^\d+\.\d+\.\d+$/.test(version)) {

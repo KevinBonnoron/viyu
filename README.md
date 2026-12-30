@@ -114,6 +114,15 @@ The image runs one non-root process (UID/GID `1000:1000`) with yt-dlp, FFmpeg an
 `PB_SUPERUSER_*` only create the first dashboard superuser when none exists and may be removed afterwards. Passwords
 change later in the dashboard or with `viyu superuser upsert EMAIL PASSWORD`.
 
+### Release candidates
+
+To test upcoming changes, replace `:latest` with `:rc` in Compose, then run `docker compose pull viyu` and
+`docker compose up -d`. Pin a specific build with a tag such as `ghcr.io/kevinbonnoron/viyu:0.8.0-rc.2`.
+Matching server, desktop and Android downloads are marked **Pre-release** on [GitHub](https://github.com/KevinBonnoron/viyu/releases).
+
+Use a separate data volume or [back up the data](#data-and-backups) first. A candidate may migrate the database;
+switching back to `:latest` can require restoring the pre-upgrade backup.
+
 ### Development (Nix devshell)
 
 Every command runs inside the devshell, which provides Go, Bun, Task, yt-dlp, FFmpeg, Deno, the GTK/WebKit libraries for the
@@ -290,10 +299,13 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 - **Pull request** → `.github/workflows/ci.yml`: lint, tests and the builds that could break, only for the changed paths.
   It publishes nothing.
 - **Push to `main`** → `.github/workflows/release-please.yml` only: it keeps a release pull request up to date with the
-  next version in `VERSION` and the `CHANGELOG.md` entry. Merging that pull request creates the tag (`v<version>`) and
-  the GitHub release, and starts `release.yml` on the tag (a tag pushed with the workflow's own token would start
-  nothing by itself).
-- **Tag** → `.github/workflows/release.yml`: builds and publishes without testing again (the pull requests did): the
+  next version in `VERSION` and the `CHANGELOG.md` entry. Each merged runtime change (`feat`, `fix`, `perf`, `revert`
+  or a breaking `!` commit) gets a [release candidate](#release-candidates) for the version proposed by that PR.
+  Numbering starts at `rc.1` for each target. Documentation and routine maintenance do not publish candidates.
+  Merging the release PR creates the stable tag (`v<version>`) and GitHub release.
+- **Candidate tag** (`vX.Y.Z-rc.N`) → `release.yml` publishes a GitHub pre-release with the same binaries as stable
+  and Docker images for amd64 and arm64 tagged `X.Y.Z-rc.N`. Only the newest candidate moves `rc`.
+- **Stable tag** → `.github/workflows/release.yml`: builds and publishes without testing again (the pull requests did): the
   Docker image for amd64 and arm64 on native runners (`X.Y.Z`, `X.Y`, `X` from 1.0, and `latest` for the latest
   release), the server and desktop binaries and the APK attached to the GitHub release (see
   [Native clients](#native-clients)), and the user guide on GitHub Pages. A tag pushed by hand starts it too and gets a
@@ -303,8 +315,8 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 
 Never edit `VERSION` by hand: release-please owns it.
 
-The `VERSION` file is the version source: Android and the Docker image label derive from it.
-`task version:check` verifies that it is `MAJOR.MINOR.PATCH`; a release run checks that its tag is exactly `v<version>`.
+`task version:check` verifies that `VERSION` is `MAJOR.MINOR.PATCH`. Stable tags must match it exactly.
+Candidates target a newer version without changing the file. The APK and Docker image label use the tag version.
 
 A lefthook pre-commit hook (Biome, gofmt) is installed by the devshell; skip it once with `LEFTHOOK=0`.
 Dependabot opens one pull request a week that updates Go, Bun (each app), Docker, GitHub Actions and Gradle together

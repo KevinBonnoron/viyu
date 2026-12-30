@@ -4,6 +4,7 @@ The commands, the compose file and the full table of environment variables live 
 place:
 
 - [Quick start with Docker](https://github.com/KevinBonnoron/viyu#docker)
+- [Testing release candidates and reverting safely](https://github.com/KevinBonnoron/viyu#release-candidates)
 - [Configuration](https://github.com/KevinBonnoron/viyu#configuration)
 - [Data and backups](https://github.com/KevinBonnoron/viyu#data-and-backups)
 - [Development setup](https://github.com/KevinBonnoron/viyu#development-nix-devshell)

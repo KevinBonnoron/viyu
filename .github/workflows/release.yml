@@ -1,7 +1,8 @@
 name: Release
 
 # Builds and publishes a release from its tag: the Docker image for amd64 and arm64 (each on a native
-# runner), the server and desktop binaries and the Android APK attached to the GitHub release, and the docs.
+# runner), the server and desktop binaries and the Android APK attached to the GitHub release. Only stable
+# releases publish documentation and move the stable image tags.
 # The code was checked by the CI of its pull requests, so nothing is tested again. release-please.yml starts
 # it on the tag it creates (a tag pushed with the workflow's token triggers no workflow by itself); a tag
 # pushed by hand starts it too.
@@ -42,6 +43,7 @@ jobs:
       version: ${{ steps.resolve.outputs.version }}
       release: ${{ steps.resolve.outputs.release }}
       latest: ${{ steps.resolve.outputs.latest }}
+      channel: ${{ steps.resolve.outputs.channel }}
       image: ${{ steps.resolve.outputs.image }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,25 +62,28 @@ jobs:
           else
             tag="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)" release=false
           fi
-          version="" latest=false
+          source scripts/release.sh
+          version="" latest=false channel=""
           if [[ -z "$tag" ]]; then
             echo "No release yet: nothing to refresh."
           else
-            version="$(git show "$tag:VERSION" | tr -d '[:space:]')"
-            if [[ "$tag" != "v$version" ]]; then
-              echo "Tag $tag does not match VERSION $version."
-              exit 1
-            fi
+            base="$(git show "$tag:VERSION" | tr -d '[:space:]')"
+            channel=$(release_channel "$tag" "$base") || { echo "Invalid tag $tag for VERSION $base"; exit 1; }
+            version=${tag#v}
             if [[ "$release" == true ]] && ! gh release view "$tag" >/dev/null 2>&1; then
-              gh release create "$tag" --verify-tag --generate-notes --title "$tag"
+              flags=()
+              if [[ "$channel" == rc ]]; then
+                flags=(--prerelease --latest=false --notes-start-tag "v$base")
+              fi
+              gh release create "$tag" --verify-tag --generate-notes --title "$tag" "${flags[@]}"
             fi
-            # `latest` follows the latest release: rebuilding an older tag does not move it back.
-            if [[ "$(gh release view --json tagName --jq .tagName)" == "$tag" ]]; then latest=true; fi
+            if [[ "$channel" == stable && "$(gh release view --json tagName --jq .tagName)" == "$tag" ]]; then latest=true; fi
           fi
           {
             echo "tag=$tag"
             echo "version=$version"
             echo "release=$release"
+            echo "channel=$channel"
             echo "latest=$latest"
             echo "image=$REGISTRY/${GITHUB_REPOSITORY,,}"
           } | tee -a "$GITHUB_OUTPUT"
@@ -183,14 +188,20 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Tags both architectures as one image: X.Y.Z and X.Y, X from 1.0 on, and latest for the latest release.
   image:
     name: Docker image
     needs: [target, docker]
     runs-on: ubuntu-24.04
+    concurrency:
+      group: publish-image-${{ needs.target.outputs.channel }}
+      queue: max
     permissions:
+      contents: read
       packages: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: digest-*
@@ -208,13 +219,18 @@ jobs:
           IMAGE: ${{ needs.target.outputs.image }}
           VERSION: ${{ needs.target.outputs.version }}
           LATEST: ${{ needs.target.outputs.latest }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          IFS=. read -r major minor _ <<< "$VERSION"
-          tags=(-t "$IMAGE:$VERSION" -t "$IMAGE:$major.$minor")
-          # Before 1.0 a minor version may break: a bare major tag would promise what 0.x does not.
-          if [[ "$major" != 0 ]]; then tags+=(-t "$IMAGE:$major"); fi
-          if [[ "$LATEST" == true ]]; then tags+=(-t "$IMAGE:latest"); fi
+          source "$GITHUB_WORKSPACE/scripts/release.sh"
+          # Builds finish out of order. Only the newest candidate may move the rolling tag.
+          if [[ "$VERSION" == *-rc.* ]]; then
+            refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/"; "")')
+            if [[ "$(latest_candidate "$refs")" == "v$VERSION" ]]; then LATEST=true; fi
+          fi
+          read -ra aliases <<< "$(image_tags "$VERSION" "$LATEST")"
+          tags=()
+          for alias in "${aliases[@]}"; do tags+=(-t "$IMAGE:$alias"); done
           sources=()
           for digest in *; do sources+=("$IMAGE@sha256:$digest"); done
           docker buildx imagetools create "${tags[@]}" "${sources[@]}"
@@ -407,8 +423,9 @@ jobs:
             <key>CFBundleExecutable</key><string>viyu-desktop</string>
             <key>CFBundleIconFile</key><string>viyu</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>CFBundleShortVersionString</key><string>$VERSION</string>
-            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>CFBundleShortVersionString</key><string>${VERSION%%-*}</string>
+            <key>CFBundleVersion</key><string>${VERSION%%-*}</string>
+            <key>CFBundleGetInfoString</key><string>Viyu $VERSION</string>
             <key>LSMinimumSystemVersion</key><string>13.0</string>
             <key>NSHighResolutionCapable</key><true/>
             <key>NSAppTransportSecurity</key>
@@ -425,7 +442,7 @@ jobs:
           TAG: ${{ needs.target.outputs.tag }}
         run: gh release upload "$TAG" bin/viyu-desktop-macos-universal.zip --clobber
 
-  # The debug-signed Android APK (versionName/versionCode from VERSION), attached to the GitHub release.
+  # The debug-signed Android APK, attached to the GitHub release.
   android:
     name: Android APK
     needs: [target, ui]
@@ -463,9 +480,11 @@ jobs:
         run: bun run --cwd apps/client cap:sync:android
       - name: Build debug APK
         working-directory: apps/android
+        env:
+          VERSION: ${{ needs.target.outputs.version }}
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug -PviyuVersion="$VERSION"
       - name: Attach it to the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -480,7 +499,7 @@ jobs:
   docs:
     name: Docs build
     needs: target
-    if: needs.target.outputs.release == 'true'
+    if: needs.target.outputs.release == 'true' && needs.target.outputs.channel == 'stable'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

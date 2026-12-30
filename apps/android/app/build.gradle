@@ -9,15 +9,18 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
-// The repository's VERSION file (MAJOR.MINOR.PATCH) is the single version source.
-// versionCode = MAJOR * 10000 + MINOR * 100 + PATCH, so it increases monotonically with the version; Android
-// requires at least 1, which the 0.0.0 baseline before the first release gets.
-def appVersion = rootProject.file('../../VERSION').text.trim()
-def versionParts = appVersion.tokenize('.-')
-if (versionParts.size() < 3 || !versionParts.take(3).every { it ==~ /\d+/ }) {
-    throw new GradleException("VERSION '${appVersion}' must start with MAJOR.MINOR.PATCH")
+def appVersion = providers.gradleProperty('viyuVersion').getOrElse(rootProject.file('../../VERSION').text.trim())
+def parts = appVersion =~ /^(\d+)\.(\d{1,2})\.(\d{1,2})(?:-rc\.([1-9]\d{0,2}))?$/
+if (!parts.matches()) {
+    throw new GradleException("Invalid Android version '${appVersion}'")
 }
-def appVersionCode = Math.max(1, versionParts[0].toInteger() * 10000 + versionParts[1].toInteger() * 100 + versionParts[2].toInteger())
+// Reserve 1–999 for candidates; the stable APK must upgrade every candidate of the same version.
+def baseCode = parts[0][1].toLong() * 10000 + parts[0][2].toInteger() * 100 + parts[0][3].toInteger()
+def code = baseCode * 1000 + (parts[0][4]?.toInteger() ?: 1000)
+if (code > 2100000000) {
+    throw new GradleException("Android versionCode exceeds the Play Store limit")
+}
+def appVersionCode = code.toInteger()
 
 android {
     namespace = "com.viyu.app"
