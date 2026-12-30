@@ -1,6 +1,7 @@
-import { X } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Pin, X } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { OPEN_OVERLAY } from '@/features/video/utils/player-keys';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { selectSection, sidePanelStorageKey } from '@/lib/side-panel';
 import { local } from '@/lib/storage';
@@ -28,15 +29,32 @@ export interface SidePanelSection {
 /** Counts above this are shown as "99+", and not tracked any further, so a busy chat does not re-render the panel for every message. */
 const INDICATOR_LIMIT = 99;
 
+function usePanelPreference(key: string) {
+  const [choice, setChoice] = useState<{ key: string; value: string } | null>(null);
+  const stored = useMemo(() => local.readString(key), [key]);
+  const save = useCallback(
+    (value: string) => {
+      setChoice({ key, value });
+      local.writeString(key, value);
+    },
+    [key],
+  );
+  return [choice?.key === key ? choice.value : stored, save] as const;
+}
+
 export function useSidePanel(sections: SidePanelSection[], context: string, preferred: string | undefined, fullscreen: boolean) {
   const { t } = useI18n();
   const panelId = useId();
-  const [choice, setChoice] = useState<{ context: string; id: string } | null>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const key = sidePanelStorageKey(context);
+  const [stored, saveSection] = usePanelPreference(key);
+  const [placement, savePlacement] = usePanelPreference(`${key}:placement`);
+  const pinned = placement === 'pinned';
+  const pinLabel = t(pinned ? 'player.panel.unpin' : 'player.panel.pin');
   const [mounted, setMounted] = useState<ReadonlySet<string>>(new Set());
   const [indicators, setIndicators] = useState<Record<string, number>>({});
   const reporters = useRef(new Map<string, (count: number) => void>());
   const [overlay, setOverlay] = useState('');
-  const stored = choice?.context === context ? choice.id : local.readString(sidePanelStorageKey(context));
   const selected = fullscreen
     ? overlay
     : selectSection(
@@ -70,14 +88,45 @@ export function useSidePanel(sections: SidePanelSection[], context: string, pref
     }
   }, [selected]);
 
-  const choose = (id: string) => {
-    if (fullscreen) {
-      setOverlay(id);
+  const choose = fullscreen ? setOverlay : saveSection;
+  const open = !!current;
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!open || fullscreen || pinned || !panel) {
       return;
     }
-    setChoice({ context, id });
-    local.writeString(sidePanelStorageKey(context), id);
-  };
+    const dismiss = (event: MouseEvent | KeyboardEvent) => {
+      if (event instanceof KeyboardEvent && (event.key !== 'Escape' || event.defaultPrevented || document.querySelector(OPEN_OVERLAY))) {
+        return;
+      }
+      if (getComputedStyle(panel).position !== 'absolute') {
+        return;
+      }
+      if (event instanceof KeyboardEvent) {
+        event.preventDefault();
+        panel.parentElement?.querySelector<HTMLButtonElement>('[data-player-tabs] [aria-pressed="true"]')?.focus({ preventScroll: true });
+      } else {
+        const target = event.target;
+        if (!(target instanceof Element) || panel.contains(target) || target.closest('[data-player-tabs], dialog')) {
+          return;
+        }
+        if (target.closest('[data-player-controls]') && !target.closest('[aria-expanded]')) {
+          return;
+        }
+        // The frame handles playback in capture phase. A dismissal must not also pause the video.
+        if (target.matches('.player-frame, .player-frame > video')) {
+          event.stopPropagation();
+        }
+      }
+      saveSection('');
+    };
+    document.addEventListener('click', dismiss, true);
+    document.addEventListener('keydown', dismiss);
+    return () => {
+      document.removeEventListener('click', dismiss, true);
+      document.removeEventListener('keydown', dismiss);
+    };
+  }, [open, fullscreen, pinned, saveSection]);
 
   // A section's letter toggles it, exactly like its tab does; the hint shows in the tab's tooltip.
   useShortcuts(
@@ -126,6 +175,8 @@ export function useSidePanel(sections: SidePanelSection[], context: string, pref
   const panel = (current || mounted.size > 0) && (
     <section
       id={panelId}
+      ref={panelRef}
+      data-pinned={pinned}
       aria-label={current?.label}
       hidden={!current}
       className={cn('player-panel min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border bg-card', current ? 'flex' : 'hidden')}
@@ -135,6 +186,20 @@ export function useSidePanel(sections: SidePanelSection[], context: string, pref
         <h2 className="min-w-0 truncate text-base font-medium">{current?.label}</h2>
         <span className="flex shrink-0 items-center gap-2">
           {current?.badge}
+          {!fullscreen && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="player-panel-pin size-9 rounded-full aria-pressed:bg-primary/15 aria-pressed:text-primary"
+              aria-label={pinLabel}
+              title={pinLabel}
+              aria-pressed={pinned}
+              onClick={() => savePlacement(pinned ? 'floating' : 'pinned')}
+            >
+              <Pin aria-hidden="true" className={cn('size-4', !pinned && 'rotate-45')} />
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"

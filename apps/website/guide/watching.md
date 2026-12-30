@@ -60,8 +60,10 @@ has nothing or is unreachable, playback is unaffected.
 The first group of buttons lets you share and react. The second opens the **series** or **playlist**, **description**
 (timestamps seek), **comments** or **chat**, and **recommendations**. Hover over a button for its name and available shortcut.
 Select the highlighted button again or use the close button to collapse the panel.
-The panel opens on the right on desktop and below the video on phones and narrow windows. Only the panel content scrolls. Switch sections
-without losing your place in each one.
+On desktop, the panel floats over the right side of the video without resizing it. Click outside the panel or press `Escape`
+to dismiss it. **Pin beside the video** puts the panel in a separate column; select the pin again to float it. Viyu remembers
+this choice separately for streams, series and playlists, and standalone videos. Phones and narrow windows keep the panel
+below the video. Only the panel content scrolls. Switch sections without losing your place in each one.
 
 Live chat and the episode list open by default. Viyu remembers your choice separately for streams, series episodes and
 plain videos. Full screen starts with the panel closed: reveal the playback controls and use the buttons at the top

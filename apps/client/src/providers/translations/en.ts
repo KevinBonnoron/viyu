@@ -71,6 +71,8 @@ export const en = {
   'player.details': 'Video details',
   'player.description.title': 'Description',
   'player.panel.close': 'Close panel',
+  'player.panel.pin': 'Pin beside the video',
+  'player.panel.unpin': 'Float over the video',
   'player.panel.indicator': '{label}: {count} new',
   'series.position': '{position} of {count}',
   'series.playSeason': 'Play season',
