@@ -1,4 +1,4 @@
-import type { AdminUser, AdminUserInput, AdminUsersPage } from '@/types';
+import type { AdminUser, AdminUserInput, AdminUsersPage, OIDCEndpoints, OIDCInput, OIDCSettings } from '@/types';
 import { request } from './api';
 import { path } from './api-request';
 
@@ -7,6 +7,10 @@ interface Aborts {
 }
 
 export const adminApi = {
+  getOIDC: ({ signal }: Aborts = {}) => request<OIDCSettings>('/admin/oidc', { signal, cache: 'no-store' }),
+  discoverOIDC: (issuer: string) => request<OIDCEndpoints>('/admin/oidc/discover', { method: 'POST', body: { issuer } }),
+  saveOIDC: (name: string, input: OIDCInput) => request<OIDCSettings>(path`/admin/oidc/${name}`, { method: 'PATCH', body: input }),
+  removeOIDC: (name: string) => request<OIDCSettings>(path`/admin/oidc/${name}`, { method: 'DELETE' }),
   getSeriesOCR: ({ signal }: Aborts = {}) => request<{ enabled: boolean }>('/admin/series-ocr', { signal, cache: 'no-store' }),
   setSeriesOCR: (enabled: boolean) => request<{ enabled: boolean }>('/admin/series-ocr', { method: 'PATCH', body: { enabled } }),
   getRegistration: ({ signal }: Aborts = {}) => request<{ enabled: boolean }>('/admin/registration', { signal, cache: 'no-store' }),

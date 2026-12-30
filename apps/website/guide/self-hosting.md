@@ -38,14 +38,20 @@ accounts from Administration → Users.
 2. Register a confidential client with your identity provider. Add that exact redirect URI and enable the
    authorization code flow with PKCE and the `openid`, `email` and `profile` scopes. The user info endpoint must
    return a stable `sub`, `email` and `email_verified: true`. Only verify addresses after proving ownership.
-3. Open **PocketBase** from the Viyu settings page and sign in as a dashboard superuser. Edit the **users** collection,
-   open **Options → OAuth2**, enable it and add **OIDC**. Choose a display name, enter the client ID and secret,
-   leave PKCE enabled and copy the authorization, token and user info URLs from the provider's OpenID configuration.
-4. Save the provider and collection. In a private browser window, open Viyu and select the provider.
+3. In Viyu, choose **Add provider**. Enter the exact issuer URL or the URL of its `.well-known/openid-configuration`
+   document and choose **Load configuration**. Review the authorization, token and user info URLs. If discovery is
+   unavailable, choose **Enter URLs manually** and copy the three HTTPS URLs from your provider.
+4. Choose the name to show on the sign-in page, enter the client ID and secret, then choose **Save and enable**.
+   In a private browser window, open Viyu and select the provider.
    Allow pop-ups and make sure your reverse proxy streams `/api/realtime` without buffering. Desktop and Android use
    the system browser; return to the app after authorizing. Keep password sign-in enabled until you have tested access.
 
-The first sign-in links an existing account by verified email. If that account was unverified, PocketBase resets its
+If the issuer, token or user info host resolves to a private LAN address, set `VIYU_OIDC_PRIVATE_HOSTS=id.example.org:443`
+on the Viyu server and restart it. List the exact `host:port` pairs separated by commas. HTTPS and a trusted certificate
+are still required. Loopback and link-local addresses are always blocked.
+
+Only add providers you trust to verify addresses, including those of administrators. The first sign-in links an
+existing account by verified email. If that account was unverified, PocketBase resets its
 old password for security. With public registration off, create the account in **Administration → Users** first.
 With registration on, a new account starts as an ordinary user. Signing out of Viyu does not sign you out of the provider.
 

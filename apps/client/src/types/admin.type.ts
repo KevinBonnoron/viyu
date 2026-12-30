@@ -1,5 +1,26 @@
 export type AdminRole = 'user' | 'admin';
 
+export interface OIDCEndpoints {
+  authURL: string;
+  tokenURL: string;
+  userInfoURL: string;
+}
+
+export interface OIDCProvider extends OIDCEndpoints {
+  name: string;
+  displayName: string;
+  clientId: string;
+  hasSecret: boolean;
+}
+
+export type OIDCInput = Omit<OIDCProvider, 'name' | 'hasSecret'> & { clientSecret?: string };
+
+export interface OIDCSettings {
+  enabled: boolean;
+  passwordEnabled: boolean;
+  providers: OIDCProvider[];
+}
+
 export interface AdminUser {
   id: string;
   name: string;

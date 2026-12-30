@@ -1,12 +1,9 @@
-import { ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { useLoginMethods } from '@/hooks/useLoginMethods';
 import { adminApi } from '@/lib/admin-api';
 import { ApiError } from '@/lib/api-error';
-import { apiUrl } from '@/lib/pocketbase';
-import { isStandaloneClient } from '@/lib/server';
 import { useI18n } from '@/providers/i18n-provider';
+import { AdminOIDC } from './admin-oidc';
 
 export function AdminGlobalSettings({ retryAdmin }: { retryAdmin: () => void }) {
   const { t } = useI18n();
@@ -85,7 +82,7 @@ export function AdminGlobalSettings({ retryAdmin }: { retryAdmin: () => void }) 
             disabled={!!pending}
             onChange={() => void toggle('registration')}
           />
-          <OIDCSettings />
+          <AdminOIDC retryAdmin={retryAdmin} />
           <SettingToggle
             id="ocr"
             title={t('admin.ocrTitle')}
@@ -102,39 +99,6 @@ export function AdminGlobalSettings({ retryAdmin }: { retryAdmin: () => void }) 
         </p>
       )}
     </section>
-  );
-}
-
-function OIDCSettings() {
-  const { t } = useI18n();
-  const methods = useLoginMethods();
-  const dashboard = apiUrl('/_/');
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-4 p-5">
-      <div className="min-w-0 max-w-2xl space-y-1 text-sm">
-        <h3 className="font-medium">OpenID Connect (OIDC)</h3>
-        {methods && (
-          <p className="break-words">
-            {methods.providers.length ? t('admin.oidcEnabled', { providers: methods.providers.map((p) => p.displayName).join(', ') }) : t('admin.oidcDisabled')}
-          </p>
-        )}
-        {methods === null && <p role="alert">{t('auth.login.methodsUnavailable')}</p>}
-        <p className="text-muted-foreground">{t('admin.oidcDescription')}</p>
-        <p className="text-muted-foreground">
-          {t('admin.oidcRedirect')} <code className="select-all break-all text-foreground">{apiUrl('/api/oauth2-redirect')}</code>
-        </p>
-      </div>
-      {isStandaloneClient ? (
-        <code className="select-all break-all text-sm">{dashboard}</code>
-      ) : (
-        <Button asChild size="sm" variant="outline">
-          <a href={dashboard} target="_blank" rel="noopener noreferrer">
-            {t('admin.oidcDashboard')}
-            <ExternalLink aria-hidden="true" />
-          </a>
-        </Button>
-      )}
-    </div>
   );
 }
 

@@ -169,6 +169,40 @@ func TestSafeClientRevalidatesEveryRedirectTarget(t *testing.T) {
 	}
 }
 
+func TestOAuth2PrivateExceptionRequiresExactHostPortAndPrivateIP(t *testing.T) {
+	t.Parallel()
+	server, _ := loopbackServer(t)
+	network := &fakeNetwork{target: server.Listener.Addr().String()}
+	options := oauth2Options("internal.example:8443, Private.Test:443, 127.0.0.1:443, 169.254.169.254:443")
+	options.lookup, options.dial = network.options().lookup, network.options().dial
+	for _, blocked := range []string{"private.test:8443", "10.0.0.5:443", "127.0.0.1:443", "169.254.169.254:443"} {
+		if conn, err := options.safeDial(t.Context(), "tcp", blocked); err == nil {
+			conn.Close()
+			t.Fatalf("unexpected connection to %s", blocked)
+		}
+	}
+	conn, err := options.safeDial(t.Context(), "tcp", "private.test:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	if dials := network.dials(); len(dials) != 1 || dials[0] != "10.0.0.5:443" {
+		t.Fatalf("unexpected destinations: %v", dials)
+	}
+}
+
+func TestOAuth2RejectsRedirectsThatCouldForwardCredentials(t *testing.T) {
+	t.Parallel()
+	client := OAuth2("private.test:443")
+	from := httptest.NewRequest(http.MethodPost, "https://public.test/token", nil)
+	for _, target := range []string{"https://private.test/token", "https://public.test:8443/token", "http://public.test/token"} {
+		to := httptest.NewRequest(http.MethodPost, target, nil)
+		if err := client.CheckRedirect(to, []*http.Request{from}); err == nil {
+			t.Fatalf("allowed redirect to %s", target)
+		}
+	}
+}
+
 func TestSafeClientBoundsRedirectsAndPorts(t *testing.T) {
 	var port string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
