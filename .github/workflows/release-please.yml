@@ -24,46 +24,48 @@ jobs:
       pull-requests: write
       actions: write
     steps:
-      - id: release
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Validate the pending release merge
+        id: stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source scripts/release.sh
+          merged=$(validated_release origin/main)
+          echo "merge=$merged" >> "$GITHUB_OUTPUT"
+      - name: Publish the validated stable release
+        id: release
+        if: steps.stable.outputs.merge != ''
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
       - name: Start the release build
         if: steps.release.outputs.release_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.release.outputs.release_created != 'true'
+      - name: Maintain the release PR
+        if: ${{ !cancelled() }}
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          fetch-depth: 0
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
       - name: Tag and build a release candidate
-        if: steps.release.outputs.release_created != 'true'
+        if: steps.stable.outputs.merge != github.sha
         env:
           GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before }}
         run: |
           set -euo pipefail
           source scripts/release.sh
-          subjects=$(git log --format=%s "$BEFORE..$GITHUB_SHA" -- apps/{server,client,desktop,android} docker .dockerignore go.work go.work.sum ':!*.md')
-          if ! releasable "$subjects"; then exit 0; fi
-          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.base.ref == "main" and .merged_at) | .number')
-          if [[ -z "$merged" ]]; then exit 0; fi
-
-          # A rerun after tag creation must dispatch the same commit, not allocate a second RC.
-          tag=$(latest_candidate "$(git tag --points-at "$GITHUB_SHA")")
-          if [[ -z "$tag" ]]; then
-            head=$(gh pr list --base main --head release-please--branches--main --label 'autorelease: pending' \
-              --json headRefOid,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .headRefOid')
-            if [[ -z "$head" ]]; then
-              echo "No pending version from release-please."
-              exit 0
-            fi
-            version=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$head")
-            tag=$(next_candidate "$version" "$(git tag -l 'v*-rc.*')")
-            release_channel "$tag" "$(cat VERSION)"
-            git push origin "$GITHUB_SHA:refs/tags/$tag"
-          fi
+          tag=$(candidate_for_push "$BEFORE" "$GITHUB_SHA")
+          if [[ -z "$tag" ]]; then exit 0; fi
+          git push origin "$GITHUB_SHA:refs/tags/$tag"
           gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
