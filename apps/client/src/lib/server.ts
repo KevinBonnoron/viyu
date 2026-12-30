@@ -4,6 +4,7 @@ import { LocalAuthStore } from 'pocketbase';
 import { clearPlaybackPositions, clearUserPlaybackPositions } from '@/features/video/utils/playback-position';
 import { pb, setApiBase } from '@/lib/pocketbase';
 import { normalizeServerUrl, ServerConfigError } from '@/lib/server-url';
+import { local } from '@/lib/storage';
 
 export const isStandaloneClient = Capacitor.isNativePlatform() || import.meta.env.VITE_CLIENT_TARGET === 'desktop';
 const SERVER_KEY = 'viyu-server-url';
@@ -51,11 +52,7 @@ export function clearRemoteSession(): void {
     clearUserPlaybackPositions(userId);
   }
   if (currentBase) {
-    try {
-      localStorage.removeItem(sessionKey('pocketbase_auth', currentBase));
-    } catch {
-      // Logout still clears the live session when browser storage is disabled.
-    }
+    local.remove(sessionKey('pocketbase_auth', currentBase));
   }
 }
 

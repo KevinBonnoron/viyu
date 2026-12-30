@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { resumeStart } from '@/features/video/utils/playback-checkpoint';
 import { playbackPositionKey } from '@/features/video/utils/playback-position';
 import { useVideoHistory } from '@/hooks/useVideoStatuses';
+import { isStoredObject, local } from '@/lib/storage';
 import { useAuth } from '@/providers/auth-provider';
 import type { VideoResult, WatchHistoryRecord } from '@/types';
 
@@ -34,19 +35,17 @@ export function useResumePosition({ videoId, startAt, video }: { videoId: string
     }
     initialRow.current = row;
     let position = Math.max(0, row?.position || 0);
-    try {
-      const saved = JSON.parse(localStorage.getItem(playbackPositionKey(user.id, videoId)) ?? 'null');
-      if (
-        saved &&
-        Number.isFinite(saved.position) &&
-        saved.position >= 0 &&
-        Number.isFinite(saved.savedAt) &&
-        saved.savedAt > (Date.parse(row?.watched_at ?? '') || 0)
-      ) {
-        position = saved.position;
-      }
-    } catch {
-      // Server history remains available if local storage is unavailable or invalid.
+    const saved = local.readJSON(playbackPositionKey(user.id, videoId));
+    if (
+      isStoredObject(saved) &&
+      typeof saved.position === 'number' &&
+      Number.isFinite(saved.position) &&
+      saved.position >= 0 &&
+      typeof saved.savedAt === 'number' &&
+      Number.isFinite(saved.savedAt) &&
+      saved.savedAt > (Date.parse(row?.watched_at ?? '') || 0)
+    ) {
+      position = saved.position;
     }
     position = resumeStart(position, video.duration || row?.expand?.video?.duration || 0);
     if (startAt != null) {

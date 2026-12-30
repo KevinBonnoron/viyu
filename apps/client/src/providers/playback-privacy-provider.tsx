@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, type RefObject, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { session } from '@/lib/storage';
 
 const storageKey = 'viyu.private-playback';
 type PlaybackPrivacy = {
@@ -10,24 +11,14 @@ type PlaybackPrivacy = {
 const PlaybackPrivacyContext = createContext<PlaybackPrivacy | null>(null);
 
 export function PlaybackPrivacyProvider({ children }: { children: ReactNode }) {
-  const [privatePlayback, updatePrivatePlayback] = useState(() => {
-    try {
-      return sessionStorage.getItem(storageKey) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [privatePlayback, updatePrivatePlayback] = useState(() => session.readBoolean(storageKey));
   const privatePlaybackRef = useRef(privatePlayback);
   const privacyVersion = useRef(0);
   const setPrivatePlayback = useCallback((enabled: boolean) => {
     privatePlaybackRef.current = enabled;
     privacyVersion.current++;
     updatePrivatePlayback(enabled);
-    try {
-      sessionStorage.setItem(storageKey, String(enabled));
-    } catch {
-      // The current tab can still use private playback without storage access.
-    }
+    session.writeBoolean(storageKey, enabled);
   }, []);
   const value = useMemo(() => ({ privatePlayback, privatePlaybackRef, privacyVersion, setPrivatePlayback }), [privatePlayback, setPrivatePlayback]);
   return <PlaybackPrivacyContext.Provider value={value}>{children}</PlaybackPrivacyContext.Provider>;

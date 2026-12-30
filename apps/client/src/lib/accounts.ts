@@ -2,23 +2,16 @@ import type { RecordModel } from 'pocketbase';
 import { requestInit } from './api-request';
 import { apiUrl, pb, serverBase } from './pocketbase';
 import { accountFrom, parseAccounts, type RememberedAccount, withAccount, withoutAccount } from './remembered-accounts';
+import { local } from './storage';
 
 // The list is kept per server: a native client can be pointed at another one, whose accounts are other people.
 const storageKey = () => `viyu-accounts:${serverBase()}`;
 const listeners = new Set<() => void>();
 let snapshot: { raw: string | null; accounts: RememberedAccount[] } = { raw: null, accounts: [] };
 
-function readRaw(): string | null {
-  try {
-    return localStorage.getItem(storageKey());
-  } catch {
-    return null;
-  }
-}
-
 /** The accounts this device remembers. The same array is returned until the stored list changes. */
 export function rememberedAccounts(): RememberedAccount[] {
-  const raw = readRaw();
+  const raw = local.readString(storageKey());
   if (raw !== snapshot.raw) {
     snapshot = { raw, accounts: parseAccounts(raw) };
   }
@@ -40,14 +33,10 @@ export function subscribeAccounts(listener: () => void): () => void {
 }
 
 function store(accounts: RememberedAccount[]): void {
-  try {
-    if (accounts.length === 0) {
-      localStorage.removeItem(storageKey());
-    } else {
-      localStorage.setItem(storageKey(), JSON.stringify(accounts));
-    }
-  } catch {
-    // The session still works for this page when browser storage is unavailable; the account is just not remembered.
+  if (accounts.length === 0) {
+    local.remove(storageKey());
+  } else {
+    local.writeJSON(storageKey(), accounts);
   }
   for (const listener of listeners) {
     listener();

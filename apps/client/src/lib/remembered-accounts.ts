@@ -1,3 +1,5 @@
+import { isStoredObject, parseStoredJSON } from './storage';
+
 /** An account this device remembers: enough to list it and to sign in again without a password. */
 export interface RememberedAccount {
   id: string;
@@ -23,25 +25,17 @@ export function accountFrom(token: string, record: AccountRecord): RememberedAcc
 
 /** The stored list: anything that is not a well-formed entry is dropped, and so is a second entry of one account. */
 export function parseAccounts(raw: string | null): RememberedAccount[] {
-  if (!raw) {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
+  const parsed = parseStoredJSON(raw);
   if (!Array.isArray(parsed)) {
     return [];
   }
   const seen = new Set<string>();
   const accounts: RememberedAccount[] = [];
   for (const entry of parsed) {
-    if (!entry || typeof entry !== 'object') {
+    if (!isStoredObject(entry)) {
       continue;
     }
-    const { id, email, name, avatar, token } = entry as Record<string, unknown>;
+    const { id, email, name, avatar, token } = entry;
     if (typeof id !== 'string' || !id || typeof token !== 'string' || !token || seen.has(id)) {
       continue;
     }

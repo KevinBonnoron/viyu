@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { local } from '@/lib/storage';
 import { en, type TranslationKey } from './translations/en';
 import { fr } from './translations/fr';
 
@@ -16,13 +17,9 @@ const I18nContext = createContext<I18nContextValue | undefined>(undefined);
 const LANGUAGE_KEY = 'viyu-language';
 
 function initialLanguage(): Language {
-  try {
-    const saved = localStorage.getItem(LANGUAGE_KEY);
-    if (saved === 'en' || saved === 'fr') {
-      return saved;
-    }
-  } catch {
-    // Language selection remains usable when browser storage is unavailable.
+  const saved = local.readString(LANGUAGE_KEY);
+  if (saved === 'en' || saved === 'fr') {
+    return saved;
   }
   return typeof navigator !== 'undefined' && navigator.language.toLowerCase().startsWith('fr') ? 'fr' : 'en';
 }
@@ -37,11 +34,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = language;
-    try {
-      localStorage.setItem(LANGUAGE_KEY, language);
-    } catch {
-      // Do not block rendering or language changes if storage is disabled.
-    }
+    local.writeString(LANGUAGE_KEY, language);
   }, [language]);
 
   const t = useCallback(

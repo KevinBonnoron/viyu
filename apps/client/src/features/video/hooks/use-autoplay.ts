@@ -1,4 +1,5 @@
 import { type RefObject, type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { isStoredObject, session } from '@/lib/storage';
 
 const HMR_KEY = 'viyu.hmr.playback';
 
@@ -7,16 +8,11 @@ function initialPausedIntent(videoId: string, source: string | undefined): boole
   if (!import.meta.hot) {
     return null;
   }
-  try {
-    const raw = sessionStorage.getItem(HMR_KEY);
-    sessionStorage.removeItem(HMR_KEY);
-    const saved = JSON.parse(raw ?? 'null');
-    return saved?.video === videoId && saved.source === (source ?? '') && saved.expiresAt > Date.now() && typeof saved.paused === 'boolean'
-      ? saved.paused
-      : null;
-  } catch {
+  const saved = session.readJSON(HMR_KEY);
+  if (!session.remove(HMR_KEY) || !isStoredObject(saved) || saved.video !== videoId || saved.source !== (source ?? '')) {
     return null;
   }
+  return typeof saved.expiresAt === 'number' && saved.expiresAt > Date.now() && typeof saved.paused === 'boolean' ? saved.paused : null;
 }
 
 /**
@@ -56,12 +52,7 @@ export function useAutoplay({
     const remember = () => {
       const video = videoRef.current;
       const paused = video && video.readyState > 0 ? video.paused : (pausedIntentRef.current ?? !defaultAutoplay);
-      try {
-        // Dev-only handoff, consumed once after Vite's full reload; no position.
-        sessionStorage.setItem(HMR_KEY, JSON.stringify({ video: videoId, source: source ?? '', paused, expiresAt: Date.now() + 60_000 }));
-      } catch {
-        // Fast Refresh still preserves the in-memory intent without storage.
-      }
+      session.writeJSON(HMR_KEY, { video: videoId, source: source ?? '', paused, expiresAt: Date.now() + 60_000 });
     };
     hot.on('vite:beforeFullReload', remember);
     return () => hot.off('vite:beforeFullReload', remember);

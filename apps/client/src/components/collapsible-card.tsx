@@ -1,17 +1,9 @@
 import { ChevronDown } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
+import { local } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 
 const STORAGE_PREFIX = 'viyu:card:';
-
-function storedOpen(id: string, fallback: boolean): boolean {
-  try {
-    const value = localStorage.getItem(STORAGE_PREFIX + id);
-    return value === null ? fallback : value === '1';
-  } catch {
-    return fallback;
-  }
-}
 
 /** A titled card whose body can be folded. Whether it is open is remembered per card on this device. */
 export function CollapsibleCard({
@@ -30,15 +22,11 @@ export function CollapsibleCard({
   children: ReactNode;
 }) {
   const uid = useId();
-  const [open, setOpen] = useState(() => storedOpen(id, defaultOpen));
+  const [open, setOpen] = useState(() => local.readBoolean(STORAGE_PREFIX + id, defaultOpen));
   const toggle = () => {
     const next = !open;
     setOpen(next);
-    try {
-      localStorage.setItem(STORAGE_PREFIX + id, next ? '1' : '0');
-    } catch {
-      // The card still works for this visit without storage.
-    }
+    local.writeBoolean(STORAGE_PREFIX + id, next);
   };
   return (
     <section aria-labelledby={`${uid}-title`} className="overflow-hidden rounded-2xl border bg-card">

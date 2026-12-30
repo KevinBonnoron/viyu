@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { Button } from '@/components/ui/button';
 import { useShortcuts } from '@/hooks/useShortcuts';
 import { selectSection, sidePanelStorageKey } from '@/lib/side-panel';
+import { local } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/providers/i18n-provider';
 
@@ -27,14 +28,6 @@ export interface SidePanelSection {
 /** Counts above this are shown as "99+", and not tracked any further, so a busy chat does not re-render the panel for every message. */
 const INDICATOR_LIMIT = 99;
 
-function storedChoice(context: string): string | null {
-  try {
-    return localStorage.getItem(sidePanelStorageKey(context));
-  } catch {
-    return null;
-  }
-}
-
 export function useSidePanel(sections: SidePanelSection[], context: string, preferred: string | undefined, fullscreen: boolean) {
   const { t } = useI18n();
   const panelId = useId();
@@ -43,7 +36,7 @@ export function useSidePanel(sections: SidePanelSection[], context: string, pref
   const [indicators, setIndicators] = useState<Record<string, number>>({});
   const reporters = useRef(new Map<string, (count: number) => void>());
   const [overlay, setOverlay] = useState('');
-  const stored = choice?.context === context ? choice.id : storedChoice(context);
+  const stored = choice?.context === context ? choice.id : local.readString(sidePanelStorageKey(context));
   const selected = fullscreen
     ? overlay
     : selectSection(
@@ -83,11 +76,7 @@ export function useSidePanel(sections: SidePanelSection[], context: string, pref
       return;
     }
     setChoice({ context, id });
-    try {
-      localStorage.setItem(sidePanelStorageKey(context), id);
-    } catch {
-      // The choice still holds for this visit without storage.
-    }
+    local.writeString(sidePanelStorageKey(context), id);
   };
 
   // A section's letter toggles it, exactly like its tab does; the hint shows in the tab's tooltip.

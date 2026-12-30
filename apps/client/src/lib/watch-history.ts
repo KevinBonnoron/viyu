@@ -2,6 +2,7 @@ import { and, eq, queryOnce } from '@tanstack/react-db';
 import { watchHistoryCollection } from '@/collections/watch-history.collection';
 import { playbackPositionKey } from '@/features/video/utils/playback-position';
 import { isValidationFailure, SYSTEM_FIELDS } from '@/lib/collection-writes';
+import { local } from '@/lib/storage';
 import type { WatchHistoryRecord } from '@/types';
 
 /** The history row of a video for a user, read from the server through the collection; there is at most one (`(user, video)` is unique). */
@@ -79,20 +80,11 @@ async function restoreHistory(id: string, previous: Pick<WatchHistoryRecord, 'wa
 export async function removeVideoHistory(userId: string, videoId: string): Promise<Undo> {
   const existing = await findHistory(userId, videoId);
   const key = playbackPositionKey(userId, videoId);
-  let position: string | null = null;
-  try {
-    position = localStorage.getItem(key);
-  } catch {
-    position = null;
-  }
+  const position = local.readString(key);
   if (existing) {
     await watchHistoryCollection.delete(existing.id).isPersisted.promise;
   }
-  try {
-    localStorage.removeItem(key);
-  } catch {
-    // Restricted local storage must not turn a successful server deletion into a failure.
-  }
+  local.remove(key);
   return async () => {
     if (existing) {
       const {
@@ -107,11 +99,7 @@ export async function removeVideoHistory(userId: string, videoId: string): Promi
       await insertHistory(fields);
     }
     if (position !== null) {
-      try {
-        localStorage.setItem(key, position);
-      } catch {
-        // The server row is back; the local position is a convenience.
-      }
+      local.writeString(key, position);
     }
   };
 }
