@@ -32,12 +32,15 @@ jobs:
   #   deps             lockfiles, package.json, go.mod/go.sum, flake          Audit
   #   everything       .github/, flake, tooling files, or any path not      all of the above
   #                    listed here (README, LICENSE... trigger nothing)
-  #   release files    VERSION, CHANGELOG.md, .release-please-manifest.json nothing (the release pull request)
+  #   release files    VERSION, .release-please-manifest.json                Validate candidate
   #
   # Skipped jobs count as passed for the required checks.
   changes:
     name: Detect changes
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     outputs:
       client: ${{ steps.filter.outputs.client }}
       server: ${{ steps.filter.outputs.server }}
@@ -58,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           client=false server=false desktop=false android=false
-          docker=false docs=false deps=false everything=false
+          docker=false docs=false deps=false everything=false release=false
 
           # HEAD is the merge commit: its first parent is the current base tip.
           files="$(git diff --name-only HEAD^1 HEAD)"
@@ -78,7 +81,8 @@ jobs:
               apps/website/* | docs/*) docs=true ;;
               README.md | LICENSE | AGENTS.md | CLAUDE.md | .gitignore | .envrc) ;;
               # Only release-please writes these, in the release pull request; the code was checked already.
-              VERSION | CHANGELOG.md | .release-please-manifest.json) ;;
+              VERSION | .release-please-manifest.json) release=true ;;
+              CHANGELOG.md) ;;
               *) everything=true ;;
             esac
           done <<< "$files"
@@ -108,7 +112,16 @@ jobs:
             echo "go=$go"
             echo "ui=$ui"
             echo "audit=$deps"
+            echo "release=$release"
           } | tee -a "$GITHUB_OUTPUT"
+      - name: Validate candidate
+        if: github.base_ref == 'main' && steps.filter.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source scripts/release.sh
+          validate_candidate HEAD
 
   # Builds both web UIs once (server/Android: `dist`; desktop shell with
   # VITE_CLIENT_TARGET=desktop: `dist-desktop`); every downstream job consumes the artifacts.

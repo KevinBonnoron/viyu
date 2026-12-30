@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
       version: ${{ steps.resolve.outputs.version }}
@@ -70,6 +71,9 @@ jobs:
             base="$(git show "$tag:VERSION" | tr -d '[:space:]')"
             channel=$(release_channel "$tag" "$base") || { echo "Invalid tag $tag for VERSION $base"; exit 1; }
             version=${tag#v}
+            if [[ "$release" == true && "$channel" == stable ]]; then
+              validate_candidate "$GITHUB_SHA"
+            fi
             if [[ "$release" == true ]] && ! gh release view "$tag" >/dev/null 2>&1; then
               flags=()
               if [[ "$channel" == rc ]]; then

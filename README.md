@@ -306,10 +306,14 @@ Releases are automated with [release-please](https://github.com/googleapis/relea
 - **Pull request** → `.github/workflows/ci.yml`: lint, tests and the builds that could break, only for the changed paths.
   It publishes nothing.
 - **Push to `main`** → `.github/workflows/release-please.yml` only: it keeps a release pull request up to date with the
-  next version in `VERSION` and the `CHANGELOG.md` entry. Each merged runtime change (`feat`, `fix`, `perf`, `revert`
-  or a breaking `!` commit) gets a [release candidate](#release-candidates) for the version proposed by that PR.
-  Numbering starts at `rc.1` for each target. Documentation and routine maintenance do not publish candidates.
-  Merging the release PR creates the stable tag (`v<version>`) and GitHub release.
+  next version in `VERSION` and the `CHANGELOG.md` entry. While that PR is open, each merge changing application
+  code, dependencies or release build inputs gets a [release candidate](#release-candidates) for the proposed version,
+  regardless of commit type. This includes Dependabot updates to the apps, Docker and release workflow. Changes only
+  to documentation, the website, test workflows or release metadata do not qualify. Numbering starts at `rc.1` for each target.
+  The release PR and its merged commit must match the latest candidate for that version: same build inputs,
+  a successful Release workflow and a published GitHub pre-release. If publication is still in progress, rerun
+  the failed check once it finishes. The stable tag (`v<version>`) and GitHub release are created only after
+  validation of the merged commit, even if a later push triggers the check.
 - **Candidate tag** (`vX.Y.Z-rc.N`) → `release.yml` publishes a GitHub pre-release with the same binaries as stable
   and Docker images for amd64 and arm64 tagged `X.Y.Z-rc.N`. Only the newest candidate moves `rc`.
 - **Stable tag** → `.github/workflows/release.yml`: builds and publishes without testing again (the pull requests did): the
@@ -327,7 +331,7 @@ Candidates target a newer version without changing the file. The APK and Docker 
 
 A lefthook pre-commit hook (Biome, gofmt) is installed by the devshell; skip it once with `LEFTHOOK=0`.
 Dependabot opens one pull request a week that updates Go, Bun (each app), Docker, GitHub Actions and Gradle together
-(a multi-ecosystem group, `build(deps): …`).
+(a multi-ecosystem group, `build(deps): …`). These commits do not start a new release cycle on their own.
 
 OCR for series numbering needs Tesseract and Leptonica and is compiled in with the `ocr` build tag (`go build -tags ocr`).
 The Docker image builds with it and the devshell provides the libraries. Without the tag the server builds without CGO and
