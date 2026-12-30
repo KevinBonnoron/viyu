@@ -12,6 +12,11 @@ func (s *Server) registerAccount(api Routes) {
 	api.GET("/api/admin/registration", s.adminRegistration)
 	api.PATCH("/api/admin/registration", s.adminSetRegistration)
 
+	api.GET("/api/admin/oidc", s.adminOIDC)
+	api.POST("/api/admin/oidc/discover", s.adminDiscoverOIDC)
+	api.PATCH("/api/admin/oidc/{name}", s.adminSetOIDC)
+	api.DELETE("/api/admin/oidc/{name}", s.adminSetOIDC)
+
 	api.GET("/api/admin/users", s.adminListUsers)
 	api.POST("/api/admin/users", s.adminCreateUser)
 	api.PATCH("/api/admin/users/{id}", s.adminUpdateUser)

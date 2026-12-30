@@ -6,6 +6,12 @@ export function adminErrorKey(error: unknown): TranslationKey {
     return 'admin.connectionError';
   }
   switch (error.code) {
+    case 'ADMIN_OIDC_LINKED':
+      return 'admin.oidcLinked';
+    case 'ADMIN_OIDC_LAST':
+      return 'admin.oidcLast';
+    case 'ADMIN_OIDC_INACTIVE':
+      return 'admin.oidcInactive';
     case 'ADMIN_SELF_PROTECTION':
       return 'admin.selfProtection';
     case 'ADMIN_LAST_ADMIN':

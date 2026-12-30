@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"time"
 )
 
@@ -15,7 +16,8 @@ import (
 // destination address is checked when the connection is made (after name resolution, for the initial
 // request and for every redirect alike), so neither a hostname that resolves to a private address, nor
 // a redirect to one, nor a DNS answer that changes between a check and the connect can reach the
-// server's own network. Proxy environment variables are ignored: a proxy would be connected to
+// server's own network unless explicitly allowed for a private identity provider.
+// Proxy environment variables are ignored: a proxy would be connected to
 // instead of the destination and defeat the check.
 
 var errUnsafeDestination = errors.New("destination is not a public address")
@@ -74,6 +76,7 @@ type Options struct {
 	Ports []string
 	// CheckRedirect further validates each redirect target (the address is checked at connect time anyway).
 	CheckRedirect func(request *http.Request, via []*http.Request) error
+	privateHosts  map[string]bool
 
 	// lookup and dial replace the system resolver and dialer; tests use them to stay offline.
 	lookup func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -138,7 +141,7 @@ func New(options Options) *http.Client {
 	}
 }
 
-// safeDial resolves the host itself and connects only to public addresses, trying them in order.
+// Resolve and dial the vetted address directly, without a second DNS lookup.
 func (o Options) safeDial(ctx context.Context, network, address string) (net.Conn, error) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
@@ -161,7 +164,7 @@ func (o Options) safeDial(ctx context.Context, network, address string) (net.Con
 	}
 	var last error = errUnsafeDestination
 	for _, candidate := range candidates {
-		if !publicIP(candidate) {
+		if !publicIP(candidate) && !(candidate.IsPrivate() && o.privateHosts[strings.ToLower(address)]) {
 			continue
 		}
 		connection, err := o.dial(ctx, network, net.JoinHostPort(candidate.Unmap().WithZone("").String(), port))
@@ -171,6 +174,31 @@ func (o Options) safeDial(ctx context.Context, network, address string) (net.Con
 		last = err
 	}
 	return nil, last
+}
+
+// OAuth2 permits private LAN addresses only for explicitly trusted host:port pairs.
+func OAuth2(privateHosts string) *http.Client {
+	return New(oauth2Options(privateHosts))
+}
+
+func oauth2Options(privateHosts string) Options {
+	o := Options{
+		Timeout: 25 * time.Second,
+		CheckRedirect: func(request *http.Request, via []*http.Request) error {
+			// OAuth2's transport adds the bearer token even if net/http stripped it on a redirect.
+			if request.URL.Scheme != "https" || !strings.EqualFold(request.URL.Host, via[0].URL.Host) {
+				return errors.New("OAuth2 redirect outside the provider origin")
+			}
+			return nil
+		},
+	}
+	if privateHosts != "" {
+		o.privateHosts = make(map[string]bool)
+		for address := range strings.SplitSeq(privateHosts, ",") {
+			o.privateHosts[strings.ToLower(strings.TrimSpace(address))] = true
+		}
+	}
+	return o
 }
 
 // Media returns the client for the media of the streams the server proxies: no overall deadline, since a

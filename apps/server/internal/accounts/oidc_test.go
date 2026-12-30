@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -67,6 +68,30 @@ func (e *env) oidc(t *testing.T, slot string, identities map[string]string) func
 	}
 }
 
+func TestOIDCSaveFailureKeepsDiagnosticWithoutClientSecret(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	admin, _ := e.user(t, "admin@example.test", "admin")
+	in := &OIDCInput{
+		oidcIdentity: oidcIdentity{ClientID: "viyu", OIDCEndpoints: OIDCEndpoints{"https://auth.example.org/auth", "https://auth.example.org/token", "https://auth.example.org/userinfo"}},
+		DisplayName:  "Team SSO",
+		ClientSecret: "private-secret",
+	}
+	failure := errors.New("write failure")
+	e.app.OnCollectionUpdate("users").BindFunc(func(*core.CollectionEvent) error { return failure })
+	_, err := e.svc.AdminSetOIDC(admin.Id, "oidc", in)
+	safe := assertAPIError(t, err, http.StatusInternalServerError, "INTERNAL_ERROR")
+	if !errors.Is(safe, failure) || strings.Contains(safe.Message, failure.Error()) {
+		t.Fatalf("save failure was lost or exposed: %v, cause: %v", safe.Message, safe.Cause)
+	}
+	failure = fmt.Errorf("write failure: %s", in.ClientSecret)
+	_, err = e.svc.AdminSetOIDC(admin.Id, "oidc", in)
+	safe = assertAPIError(t, err, http.StatusInternalServerError, "INTERNAL_ERROR")
+	if safe.Cause == nil || !strings.Contains(safe.Cause.Error(), "write failure") || strings.Contains(safe.Cause.Error(), in.ClientSecret) {
+		t.Fatal("secret-bearing save failure must be redacted before logging")
+	}
+}
+
 func TestOIDCSignIn(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
@@ -108,6 +133,34 @@ func TestOIDCSignIn(t *testing.T) {
 	}
 	if _, err := e.app.FindAuthRecordByEmail("users", "blocked@example.test"); err == nil {
 		t.Fatal("closed signup persisted an account")
+	}
+}
+
+func TestOIDCRejectsLinkAfterProviderReplacement(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	user, _ := e.user(t, "existing@example.test", "user")
+	signIn := e.oidc(t, "oidc", map[string]string{
+		"old": `{"sub":"old-subject","email":"existing@example.test","email_verified":true}`,
+	})
+	replaced := false
+	e.app.OnRecordAuthWithOAuth2Request("users").BindFunc(func(event *core.RecordAuthWithOAuth2RequestEvent) error {
+		users, err := e.app.FindCollectionByNameOrId("users")
+		if err != nil {
+			t.Fatal(err)
+		}
+		users.OAuth2.Providers[0].ClientId = "new-client"
+		if err := e.app.Save(users); err != nil {
+			t.Fatal(err)
+		}
+		replaced = true
+		return event.Next()
+	})
+	if res := signIn("old", "", nil); !replaced || res.Code < 400 || res.Code >= 500 {
+		t.Fatalf("stale login: replaced=%v status=%d", replaced, res.Code)
+	}
+	if links, err := e.app.FindAllExternalAuthsByRecord(user); err != nil || len(links) != 0 {
+		t.Fatalf("stale identity linked after replacement: %v (%v)", links, err)
 	}
 }
 

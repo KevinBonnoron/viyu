@@ -125,9 +125,9 @@ switching back to `:latest` can require restoring the pre-upgrade backup.
 
 ### OpenID Connect (OIDC)
 
-In **Administration → Settings → OpenID Connect**, copy the redirect URL and open PocketBase as a superuser.
-[Configure your identity provider and the `users` collection](apps/website/guide/self-hosting.md#openid-connect).
-Enabled OIDC providers appear on the sign-in page. Keep password login enabled until you have tested access.
+In **Administration → Settings → OpenID Connect**, register the redirect URL with your identity provider, then
+choose **Add provider**. [Load the provider's configuration](apps/website/guide/self-hosting.md#openid-connect)
+or enter the URLs manually. Test sign-in in a private window before signing out of your administrator account.
 
 ### Development (Nix devshell)
 
@@ -155,6 +155,7 @@ Compose also reads a `.env` file next to `compose.yaml` for substitution.
 | `VIYU_UI_DIR`                                 | server             | embedded UI                                                                | Serve the web UI from this directory instead of the embedded build.                  |
 | `PB_SUPERUSER_EMAIL`, `PB_SUPERUSER_PASSWORD` | server             | unset                                                                      | Create the first dashboard superuser when both are set and none exists.              |
 | `VIYU_SOURCE_KEY_FILE`                        | server             | `<data dir>/source_connections.key`                                        | Absolute path of the key that encrypts connected-source cookies.                     |
+| `VIYU_OIDC_PRIVATE_HOSTS`                     | server             | unset                                                                      | Comma-separated `host:port` pairs allowed to reach private OIDC servers.             |
 | `VIYU_YTDLP_CONCURRENCY`                      | server             | `6`                                                                        | Maximum yt-dlp processes running at once, for requests and background jobs together. |
 | `VIYU_BACKGROUND_CONCURRENCY`                 | server             | `3`                                                                        | Maximum background jobs (listings, refreshes, dates, profiles, OCR) running at once. |
 | `VIYU_PPROF_ADDR`                             | server             | unset (off)                                                                | Private address serving the Go profiles at `/debug/pprof/`, such as `127.0.0.1:6060` |

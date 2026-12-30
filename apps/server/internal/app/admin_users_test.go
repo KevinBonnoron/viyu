@@ -68,6 +68,10 @@ func TestAdminEveryRouteRequiresAFreshAdministrator(t *testing.T) {
 		{http.MethodDelete, "/api/admin/users/missing"},
 		{http.MethodGet, "/api/admin/registration"},
 		{http.MethodPatch, "/api/admin/registration"},
+		{http.MethodGet, "/api/admin/oidc"},
+		{http.MethodPost, "/api/admin/oidc/discover"},
+		{http.MethodPatch, "/api/admin/oidc/oidc"},
+		{http.MethodDelete, "/api/admin/oidc/oidc"},
 		{http.MethodGet, "/api/admin/series-ocr"},
 		{http.MethodPatch, "/api/admin/series-ocr"},
 	} {

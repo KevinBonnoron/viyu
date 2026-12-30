@@ -6,6 +6,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"os"
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
@@ -13,18 +14,25 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 
 	"github.com/KevinBonnoron/viyu/apps/server/internal/apierr"
+	"github.com/KevinBonnoron/viyu/apps/server/internal/safehttp"
 )
 
 // Server serves the API. Build it with New and register its routes on the serve event.
 type Server struct {
 	Deps
+	oauthClient *http.Client
 	// hints holds the videos waiting to be prepared on a guess, hinting the one being prepared.
 	hints, hinting chan struct{}
 }
 
 // New builds the server over its dependencies.
 func New(deps Deps) *Server {
-	return &Server{Deps: deps, hints: make(chan struct{}, maxHints), hinting: make(chan struct{}, 1)}
+	return &Server{
+		Deps:        deps,
+		oauthClient: safehttp.OAuth2(os.Getenv("VIYU_OIDC_PRIVATE_HOSTS")),
+		hints:       make(chan struct{}, maxHints),
+		hinting:     make(chan struct{}, 1),
+	}
 }
 
 // handler is a route handler that returns its failure instead of writing it: the wrapper made by route

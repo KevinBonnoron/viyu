@@ -1,6 +1,8 @@
 package accounts
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -42,6 +44,20 @@ func RegisterAdminRoles(app *pocketbase.PocketBase) {
 	app.RootCmd.AddCommand(command)
 }
 
+type oidcLoginKey struct{}
+
+func (id oidcIdentity) checkProvider(app core.App, name string) error {
+	users, err := app.FindCollectionByNameOrId("users")
+	if err != nil {
+		return err
+	}
+	p, ok := users.OAuth2.GetProviderConfig(name)
+	if !users.OAuth2.Enabled || !ok || identityOf(p) != id {
+		return errors.New("OpenID Connect provider changed during sign-in")
+	}
+	return nil
+}
+
 func registerRoleGuards(app core.App) {
 	// Defaults apply to trusted forms/app writes as well as public signups.
 	app.OnRecordValidate("users").BindFunc(func(e *core.RecordEvent) error {
@@ -60,6 +76,23 @@ func registerRoleGuards(app core.App) {
 		// PocketBase prefers the signed-in account over an email match and createData over provider claims.
 		if e.Auth != nil || len(e.CreateData) != 0 {
 			return e.BadRequestError("Sign in with OpenID Connect without an existing session or account overrides.", nil)
+		}
+		// PocketBase exchanges the code and looks up the account before the transaction that creates the link.
+		provider, _ := e.Collection.OAuth2.GetProviderConfig(e.ProviderName)
+		id := identityOf(provider)
+		if err := id.checkProvider(e.App, e.ProviderName); err != nil {
+			return e.ForbiddenError("OpenID Connect settings changed. Sign in again.", err)
+		}
+		original := e.App
+		e.App = original.WithContext(context.WithValue(original.Context(), oidcLoginKey{}, id))
+		defer func() { e.App = original }()
+		return e.Next()
+	})
+	app.OnRecordCreate(core.CollectionNameExternalAuths).BindFunc(func(e *core.RecordEvent) error {
+		if id, ok := e.App.Context().Value(oidcLoginKey{}).(oidcIdentity); ok {
+			if err := id.checkProvider(e.App, e.Record.GetString("provider")); err != nil {
+				return err
+			}
 		}
 		return e.Next()
 	})
