@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NotificationsProvider } from '@/components/notifications';
 import { SearchDialog } from '@/components/search-dialog';
+import { local } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/providers/i18n-provider';
 import { MobileNavigation } from './mobile-navigation';
@@ -11,22 +12,10 @@ const sidebarKey = 'viyu.sidebar.collapsed';
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const { t } = useI18n();
   const [quickMode, setQuickMode] = useState<'search' | 'commands' | null>(null);
-  const [collapsed, setCollapsed] = useState(() => {
-    try {
-      return localStorage.getItem(sidebarKey) === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [collapsed, setCollapsed] = useState(() => local.readBoolean(sidebarKey));
   const toggleSidebar = () => {
-    setCollapsed((value) => {
-      try {
-        localStorage.setItem(sidebarKey, String(!value));
-      } catch {
-        // The layout remains usable when storage is unavailable.
-      }
-      return !value;
-    });
+    setCollapsed(!collapsed);
+    local.writeBoolean(sidebarKey, !collapsed);
   };
   const openCommands = () => setQuickMode('commands');
   return (

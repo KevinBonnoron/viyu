@@ -3,6 +3,7 @@ import { watchHistoryCollection } from '@/collections/watch-history.collection';
 import { nextDurationWatched, reachedWatched, sampledSeconds } from '@/features/video/utils/playback-checkpoint';
 import { playbackPositionKey } from '@/features/video/utils/playback-position';
 import { pb } from '@/lib/pocketbase';
+import { local } from '@/lib/storage';
 import { insertHistory } from '@/lib/watch-history';
 import { useAuth } from '@/providers/auth-provider';
 import { usePlaybackPrivacy } from '@/providers/playback-privacy-provider';
@@ -202,11 +203,7 @@ export function usePlaybackCheckpoint({
       }
       lastSave.current = Date.now();
       const position = ended || video.ended ? 0 : Math.max(0, video.currentTime);
-      try {
-        localStorage.setItem(playbackPositionKey(userId, videoId), JSON.stringify({ position, savedAt: Date.now() }));
-      } catch {
-        // The authenticated server save still works without local storage.
-      }
+      local.writeJSON(playbackPositionKey(userId, videoId), { position, savedAt: Date.now() });
       const checkpoint: Checkpoint = {
         watchedAt: new Date().toISOString(),
         position,

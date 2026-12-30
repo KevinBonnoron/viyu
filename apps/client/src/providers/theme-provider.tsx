@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { local } from '@/lib/storage';
 
 export type Theme = 'dark' | 'light' | 'system';
 
@@ -29,32 +30,18 @@ const initialState: ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 
-// Browser storage may be unavailable (a locked-down webview, a privacy mode): the choice then holds for the session only.
-function readStored(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStored(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // The choice still applies until the page is closed.
-  }
-}
-
 export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 'vite-ui-theme', ...props }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(() => (readStored(storageKey) as Theme) || defaultTheme);
+  const [theme, setTheme] = useState<Theme>(() => {
+    const saved = local.readString(storageKey);
+    return saved === 'light' || saved === 'dark' || saved === 'system' ? saved : defaultTheme;
+  });
   const [accent, setAccentState] = useState<Accent>(() => {
-    const stored = readStored(`${storageKey}-accent`);
+    const stored = local.readString(`${storageKey}-accent`);
     return ACCENTS.find((value) => value === stored) ?? DEFAULT_ACCENT;
   });
   const setAccent = useCallback(
     (next: Accent) => {
-      writeStored(`${storageKey}-accent`, next);
+      local.writeString(`${storageKey}-accent`, next);
       setAccentState(next);
     },
     [storageKey],
@@ -83,7 +70,7 @@ export function ThemeProvider({ children, defaultTheme = 'system', storageKey = 
   const value = {
     theme,
     setTheme: (theme: Theme) => {
-      writeStored(storageKey, theme);
+      local.writeString(storageKey, theme);
       setTheme(theme);
     },
     accent,

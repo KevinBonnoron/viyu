@@ -5,6 +5,7 @@ import { LockedLevelFailures, playbackLevel, resolution } from '@/features/video
 import { expiredResource, HlsRecovery, type StreamFailure } from '@/features/video/utils/hls-recovery';
 import { type ApiError, apiErrorFrom, isTemporary } from '@/lib/api-error';
 import { apiUrl, pb } from '@/lib/pocketbase';
+import { local } from '@/lib/storage';
 
 // The body a failed request answered with. hls.js does not hand it over (a failed response carries only the status), so it
 // is read from the request, whose body is text or, for media segments, an ArrayBuffer: reading `responseText` of the
@@ -49,12 +50,8 @@ const MAX_STARTING_BANDWIDTH = 6_000_000;
 
 /** The bandwidth the last playback measured on this device, in bits per second. */
 function measuredBandwidth(): number | undefined {
-  try {
-    const stored = Number(localStorage.getItem(BANDWIDTH_KEY));
-    return stored > 0 ? Math.min(stored, MAX_STARTING_BANDWIDTH) : undefined;
-  } catch {
-    return undefined;
-  }
+  const stored = local.readNumber(BANDWIDTH_KEY);
+  return stored !== null && stored > 0 ? Math.min(stored, MAX_STARTING_BANDWIDTH) : undefined;
 }
 
 function failureKind({ type, details }: ErrorData): StreamFailure['kind'] {
@@ -219,11 +216,7 @@ export function useHlsPlayback({
     const lockedFailures = new LockedLevelFailures();
     hls.on(Hls.Events.FRAG_BUFFERED, (_, data) => {
       lockedFailures.loaded(data.frag);
-      try {
-        localStorage.setItem(BANDWIDTH_KEY, String(Math.round(hls.bandwidthEstimate)));
-      } catch {
-        // The next playback measures the bandwidth again.
-      }
+      local.writeNumber(BANDWIDTH_KEY, Math.round(hls.bandwidthEstimate));
     });
     // Outlives the engine: a reload makes a new one for the same viewing, and an engine that failed again right after
     // would otherwise start over with every step available.
