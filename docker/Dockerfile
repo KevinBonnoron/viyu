@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # UI_BUILD selects the UI source: `frontend` builds it here, `frontend-prebuilt` reuses a CI artifact in .ci/ui.
 ARG UI_BUILD=frontend
-# Release version recorded in the image labels (release.yml passes the VERSION file).
+# Release version recorded in the image labels.
 ARG VERSION=dev
 # Explicit yt-dlp release. The weekly refresh in release.yml overrides it with the latest PyPI release
 # so a rebuilt image picks up YouTube extractor fixes; local builds stay reproducible.

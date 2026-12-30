@@ -163,6 +163,8 @@ jobs:
         run: nix develop --command biome ci .
       - name: Version consistency
         run: nix develop --command bun scripts/check-version.ts
+      - name: Release channels
+        run: bash scripts/tests/release.sh
 
   # Dependency audits, when dependencies change. They query vulnerability databases that change on
   # their own, so release.yml also runs them every week on the latest release.

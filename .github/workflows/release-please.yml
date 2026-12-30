@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: release-please
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   release-please:
@@ -35,3 +35,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.release.outputs.tag_name }}
         run: gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.release.outputs.release_created != 'true'
+        with:
+          fetch-depth: 0
+      - name: Tag and build a release candidate
+        if: steps.release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          source scripts/release.sh
+          subjects=$(git log --format=%s "$BEFORE..$GITHUB_SHA" -- apps/{server,client,desktop,android} docker .dockerignore go.work go.work.sum ':!*.md')
+          if ! releasable "$subjects"; then exit 0; fi
+          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.base.ref == "main" and .merged_at) | .number')
+          if [[ -z "$merged" ]]; then exit 0; fi
+
+          # A rerun after tag creation must dispatch the same commit, not allocate a second RC.
+          tag=$(latest_candidate "$(git tag --points-at "$GITHUB_SHA")")
+          if [[ -z "$tag" ]]; then
+            head=$(gh pr list --base main --head release-please--branches--main --label 'autorelease: pending' \
+              --json headRefOid,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .headRefOid')
+            if [[ -z "$head" ]]; then
+              echo "No pending version from release-please."
+              exit 0
+            fi
+            version=$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$head")
+            tag=$(next_candidate "$version" "$(git tag -l 'v*-rc.*')")
+            release_channel "$tag" "$(cat VERSION)"
+            git push origin "$GITHUB_SHA:refs/tags/$tag"
+          fi
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
