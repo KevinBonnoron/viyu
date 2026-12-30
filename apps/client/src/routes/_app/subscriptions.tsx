@@ -151,7 +151,7 @@ function SubscriptionsPage() {
     <div className="@container space-y-4">
       <div className="space-y-2">
         <PageTitle
-          search={{ label: t('subscriptions.search'), value: search, onChange: setSearch }}
+          search={{ label: t('subscriptions.search'), value: search, onChange: setSearch, inline: true }}
           tabs={
             <nav
               aria-label={t('nav.subscriptions')}

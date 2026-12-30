@@ -17,7 +17,7 @@ interface PageTitleProps {
   description?: ReactNode;
   tabs?: ReactNode;
   actions?: ReactNode;
-  search?: { label: string; value: string; onChange: (value: string) => void };
+  search?: { label: string; value: string; onChange: (value: string) => void; inline?: boolean };
   embedded?: boolean;
 }
 
@@ -34,13 +34,60 @@ export function PageTitle({ children, description, tabs, actions, search, embedd
     input.current?.focus();
   };
   const closeSearch = () => {
-    search?.onChange('');
-    setOpen(false);
-    toggle.current?.focus();
+    flushSync(() => {
+      search?.onChange('');
+      setOpen(false);
+    });
+    toggle.current?.focus({ preventScroll: true });
   };
+  const field = search && (
+    <div
+      id={rowId}
+      hidden={!shown}
+      className={cn(
+        'flex items-center gap-1',
+        search.inline
+          ? 'order-last w-full border-t pt-2 @3xl:relative @3xl:order-none @3xl:min-w-0 @3xl:max-w-[400px] @3xl:flex-1 @3xl:border-0 @3xl:pt-0 @3xl:motion-safe:transition-[max-width] @3xl:motion-safe:duration-200 @3xl:starting:max-w-20'
+          : 'mt-2',
+      )}
+    >
+      {search.inline && <Search aria-hidden="true" className="pointer-events-none absolute left-3 hidden size-4 text-muted-foreground @3xl:block" />}
+      <Input
+        ref={input}
+        type="search"
+        aria-label={search.label}
+        placeholder={search.label}
+        value={search.value}
+        onChange={(event) => search.onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            closeSearch();
+          }
+        }}
+        className={cn('min-w-0 flex-1', search.inline && '@3xl:h-9 @3xl:px-9 @3xl:[&::-webkit-search-cancel-button]:hidden')}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={t('search.quick.close')}
+        className={cn(search.inline && '@3xl:absolute @3xl:right-0 @3xl:size-9')}
+        onClick={closeSearch}
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </div>
+  );
   return (
     <header data-page-title="" className={cn('@container', !embedded && '-mt-3 desktop:-mt-6')}>
-      <div className={cn('flex flex-wrap items-center gap-x-1 @3xl:gap-x-2', !embedded && 'min-h-12 border-b @3xl:min-h-[60px] @3xl:flex-nowrap')}>
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-x-1 @3xl:gap-x-2',
+          !embedded && 'min-h-12 border-b @3xl:min-h-[60px] @3xl:flex-nowrap',
+          search?.inline && shown && '@max-3xl:border-b-0',
+        )}
+      >
         <h1
           data-overflow-title={typeof children === 'string' ? '' : undefined}
           className="min-w-0 text-lg font-bold leading-tight tracking-tight [overflow-wrap:anywhere] @3xl:text-2xl"
@@ -60,35 +107,15 @@ export function PageTitle({ children, description, tabs, actions, search, embedd
             aria-expanded={shown}
             aria-controls={rowId}
             onClick={shown ? closeSearch : openSearch}
-            className="aria-expanded:bg-accent aria-expanded:text-primary"
+            className={cn('aria-expanded:bg-accent aria-expanded:text-primary', search.inline && '@3xl:aria-expanded:hidden')}
           >
             <Search aria-hidden="true" className="size-[18px]" />
           </Button>
         )}
+        {search?.inline && field}
         {actions}
       </div>
-      {search && (
-        <div id={rowId} hidden={!shown} className="mt-2 flex items-center gap-1">
-          <Input
-            ref={input}
-            type="search"
-            aria-label={search.label}
-            placeholder={search.label}
-            value={search.value}
-            onChange={(event) => search.onChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                closeSearch();
-              }
-            }}
-            className="min-w-0 flex-1"
-          />
-          <Button type="button" variant="ghost" size="icon" aria-label={t('search.quick.close')} onClick={closeSearch}>
-            <X aria-hidden="true" />
-          </Button>
-        </div>
-      )}
+      {!search?.inline && field}
     </header>
   );
 }
