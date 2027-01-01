@@ -58,6 +58,23 @@
 * Keep the visible reply count as the toggle's accessible name in both states, so speech-input users can activate it by its label.
 * Align quick-search tab labels and their keyboard shortcuts on the same text baseline.
 
+## [0.8.0](https://github.com/KevinBonnoron/viyu/compare/v0.7.0...v0.8.0) (2027-01-01)
+
+
+### Features
+
+* **admin:** configure OpenID Connect providers in Viyu ([e8f851c](https://github.com/KevinBonnoron/viyu/commit/e8f851cca400d2bedaa086b927db7376e0c43501))
+* **auth:** sign in with OpenID Connect ([7f992ee](https://github.com/KevinBonnoron/viyu/commit/7f992ee32f8594e0cb6c8211a2c628bb69d9a24f))
+* **client:** float the desktop side panel over the video ([51b08f6](https://github.com/KevinBonnoron/viyu/commit/51b08f6c75d36939752bfd6edf5d6826fb8dde93))
+
+
+### Bug Fixes
+
+* **client:** expand subscriptions search inside wide headers ([f37716e](https://github.com/KevinBonnoron/viyu/commit/f37716e4c26c4cf8206a59b7c71051f90d7dfd17))
+* **series:** group numbered gameplay formats by game title ([7157976](https://github.com/KevinBonnoron/viyu/commit/71579764d3423104edcf43976ac4410c8d46b930))
+* **server:** align thumbnail OCR in development and Docker ([31a4641](https://github.com/KevinBonnoron/viyu/commit/31a4641d1359ff121233d6670b8293e5ebeda0d9)), refs [#101](https://github.com/KevinBonnoron/viyu/issues/101)
+* **server:** isolate thumbnail OCR crashes from playback ([37f9fad](https://github.com/KevinBonnoron/viyu/commit/37f9fada8b4e231a836245e1a6f361e52e21350a)), refs [#101](https://github.com/KevinBonnoron/viyu/issues/101)
+
 ## [0.7.0](https://github.com/KevinBonnoron/viyu/compare/v0.6.0...v0.7.0) (2026-12-29)
 
 
