@@ -333,9 +333,8 @@ A lefthook pre-commit hook (Biome, gofmt) is installed by the devshell; skip it 
 Dependabot opens one pull request a week that updates Go, Bun (each app), Docker, GitHub Actions and Gradle together
 (a multi-ecosystem group, `build(deps): …`). These commits do not start a new release cycle on their own.
 
-OCR for series numbering needs Tesseract and Leptonica and is compiled in with the `ocr` build tag (`go build -tags ocr`).
-The Docker image builds with it and the devshell provides the libraries. Without the tag the server builds without CGO and
-reports OCR as unavailable.
+`task dev` and Docker include thumbnail OCR by default. Administrators can turn recognition off in Settings.
+Server builds with CGO require Tesseract and Leptonica. Use `CGO_ENABLED=0` to build a standalone server without OCR.
 
 Stack: Go 1.27, PocketBase 0.43, Wails 3 (`v3.1.0`, GTK4 build), React 19 with TanStack Router/DB, Vite, Bun, VitePress.
 
@@ -354,7 +353,7 @@ Stack: Go 1.27, PocketBase 0.43, Wails 3 (`v3.1.0`, GTK4 build), React 19 with T
   - `internal/sources`: connected sessions (encrypted cookies) and per-account source activation.
   - `internal/accounts`, `subscriptions`, `feed`, `search`, `stats`, `comments`, `live`, `chat`: features.
   - `internal/jobs`: background queues and workers (catalog sync, metadata and channel profile backfills).
-  - `internal/series`: series inference and storage; `series/ocr` is compiled only with `-tags ocr`.
+  - `internal/series`: series inference, storage and thumbnail recognition.
   - `internal/migrations`: the single schema snapshot (`schema.json`); `internal/ui`: embedded UI and its headers.
 - `apps/client`: React UI shared by web, desktop and Android ([notes](apps/client/README.md)).
 - `apps/desktop`: Wails 3 shell and Linux packaging.

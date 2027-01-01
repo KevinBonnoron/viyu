@@ -31,8 +31,6 @@
         dontUnpack = true;
         installPhase = "install -Dm755 $src $out/bin/biome";
       };
-      # Tesseract and Leptonica are only linked into builds made with the `ocr` tag (`go build -tags ocr`);
-      # a default build has no CGO dependency on them.
       ocrLibs = [ tesseract pkgs.leptonica ];
       # Wails v3 builds Linux against GTK4 + WebKitGTK 6.0 by default (no `gtk3` tag).
       desktopLibs = with pkgs; [

@@ -13,5 +13,5 @@ for dist in apps/server/internal/ui/dist apps/desktop/dist; do
   mkdir -p "$dist"
   [ -e "$dist/index.html" ] || touch "$dist/index.html"
 done
-(cd apps/server && govulncheck -tags ocr ./...)
+(cd apps/server && govulncheck ./...)
 (cd apps/desktop && govulncheck ./...)

@@ -1,4 +1,4 @@
-//go:build ocr
+//go:build cgo
 
 package ocr
 
@@ -42,14 +42,18 @@ func TestTesseractWorkerCrashDoesNotStopRecognition(t *testing.T) {
 func TestTesseractReadsDrawnEpisodeLabels(t *testing.T) {
 	t.Parallel()
 	if !Available() {
-		t.Fatal("the ocr build must offer recognition")
+		t.Fatal("a server with CGO must offer thumbnail recognition")
 	}
 	engine := newTesseract()
 	t.Cleanup(engine.close)
 	r := newReader(Options{}, engine)
-	episode, err := r.recognize(context.Background(), textPNG(t, "EP07"))
+	punctuation, err := r.recognize(t.Context(), textPNG(t, "???  I"))
+	if err != nil || punctuation != 0 {
+		t.Fatalf("punctuation produced episode=%d error=%v", punctuation, err)
+	}
+	episode, err := r.recognize(t.Context(), textPNG(t, "EP07"))
 	if err != nil || episode != 7 {
-		t.Fatalf("actual Tesseract EP07 result=%d error=%v", episode, err)
+		t.Fatalf("slashed zero in EP07: result=%d error=%v", episode, err)
 	}
 	blank, err := r.recognize(context.Background(), textPNG(t, ""))
 	if err != nil || blank != 0 {
@@ -75,7 +79,7 @@ func TestTesseractReusedClientsReadLikeFreshOnes(t *testing.T) {
 	if cap(reused.idle) == 0 {
 		t.Skip(dataPathEnv + " is not set: clients are not reused")
 	}
-	for _, label := range []string{"EP07", "", "EPISODE 12", "S01E08", "EP45"} {
+	for _, label := range []string{"EP07", "???  I", "", "EPISODE 12", "S01E08", "EP45"} {
 		for name, ttf := range map[string][]byte{"bold": gobold.TTF, "italic": goitalic.TTF, "mono": gomono.TTF, "regular": goregular.TTF, "smallcaps": gosmallcaps.TTF} {
 			image, _, _, err := normalize(ctx, fontPNG(t, ttf, label))
 			if err != nil {

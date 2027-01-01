@@ -46,8 +46,6 @@ func TestAdminSeriesOCRSwitchWithAnEngine(t *testing.T) {
 	}
 }
 
-// A build without the recognition engine can read the setting and turn it off, never on. A build with the
-// engine (-tags ocr) always has one: the test then checks it reports so.
 func TestAdminSeriesOCRSwitchReportsWhatTheBuildCanDo(t *testing.T) {
 	t.Parallel()
 	app, handler := newApp(t)
