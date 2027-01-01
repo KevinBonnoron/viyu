@@ -39,11 +39,11 @@ tasks:
       - cp -R apps/client/dist/. apps/server/internal/ui/dist/
 
   server:build:
-    desc: "Build bin/viyu with the embedded UI and thumbnail OCR (-tags ocr: native Tesseract libraries required)"
+    desc: Build bin/viyu with the embedded UI and thumbnail OCR
     deps: [client:build]
     cmds:
       - mkdir -p bin
-      - cd apps/server && go build -tags ocr -trimpath -ldflags='-s -w' -o ../../bin/viyu .
+      - cd apps/server && go build -trimpath -ldflags='-s -w' -o ../../bin/viyu .
 
   # Measures the server process only: the yt-dlp stand-ins are child processes. VIYU_LOADTEST_DURATION (default 3m),
   # VIYU_LOADTEST_PROFILE (a directory for cpu/heap/allocs profiles) and VIYU_LOADTEST_REPORT (a JSON file) tune a run.
@@ -51,7 +51,7 @@ tasks:
     desc: Replay the background work of ~3,600 channels and ~100,000 videos against fake platforms; report CPU, RSS and outgoing requests
     deps: [client:build]
     cmds:
-      - cd apps/server && VIYU_LOADTEST=1 go test -tags ocr -count=1 -timeout 60m -run TestBackgroundLoad -v ./internal/loadtest/
+      - cd apps/server && VIYU_LOADTEST=1 go test -count=1 -timeout 60m -run TestBackgroundLoad -v ./internal/loadtest/
 
   # The desktop shell's UI (VITE_CLIENT_TARGET=desktop shows the server-setup screen), embedded by apps/desktop.
   desktop:ui:
@@ -109,7 +109,7 @@ tasks:
     cmds:
       - task: client:build
       - task: desktop:ui
-      - cd apps/server && go test -race -tags ocr -p 1 ./...
+      - cd apps/server && go test -race -p 1 ./...
       - cd apps/server && CGO_ENABLED=0 go build ./...
       - cd apps/desktop && go test ./...
       - bun run --cwd apps/client test
@@ -122,13 +122,13 @@ tasks:
       - task: version:check
       - biome check .
       - test -z "$(gofmt -l apps/server apps/desktop)"
-      - cd apps/server && go vet ./... && go vet -tags ocr ./...
+      - cd apps/server && go vet ./...
       - cd apps/desktop && go vet ./...
 
   audit:
     desc: Scan Go modules (govulncheck) and JavaScript dependencies (bun audit) for known vulnerabilities
     cmds:
-      - cd apps/server && govulncheck -tags ocr ./...
+      - cd apps/server && govulncheck ./...
       - cd apps/desktop && govulncheck ./...
       - cd apps/client && bun audit
       - cd apps/website && bun audit

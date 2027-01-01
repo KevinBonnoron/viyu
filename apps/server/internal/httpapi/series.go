@@ -53,9 +53,7 @@ func (s *Server) getSeries(e *core.RequestEvent) error {
 
 // ocrSetting is the answer of the recognition setting routes.
 type ocrSetting struct {
-	Enabled bool `json:"enabled"`
-	// Available tells whether this build can recognize anything: without the `ocr` build tag the setting can be
-	// read but not turned on.
+	Enabled   bool `json:"enabled"`
 	Available bool `json:"available"`
 }
 

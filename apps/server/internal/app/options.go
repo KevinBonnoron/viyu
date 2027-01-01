@@ -31,8 +31,7 @@ type Options struct {
 	Chat chat.Options
 	// MediaHTTP is the client the HLS proxy fetches media with; nil is the hardened public-Internet client.
 	MediaHTTP *http.Client
-	// OCR reads episode numbers from thumbnails; nil uses the engine compiled in (none without the `ocr` build tag).
-	OCR series.EpisodeReader
+	OCR       series.EpisodeReader
 	// OpenRetryDelays are the pauses between the attempts at reading a video somebody opened.
 	OpenRetryDelays []time.Duration
 	// CommentsRetryBase is the pause after the first failed comment lookup of a video.

@@ -1,8 +1,3 @@
-// Package ocr reads the episode number off the thumbnail of a video. Everything that is plain Go (the
-// address policy, the bounded download, the image validation and re-encoding, the interpretation of the
-// words found) is built in every configuration and unit-tested without the engine. Only the native
-// recognition engine, Tesseract, needs the `ocr` build tag (and CGO): without it New answers nil and
-// Available false, so the server runs with recognition disabled.
 package ocr
 
 import (

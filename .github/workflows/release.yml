@@ -593,6 +593,6 @@ jobs:
             mkdir -p "$dist" && touch "$dist/index.html"
           done
           nix develop --command sh -ec '
-            (cd apps/server && go build -tags ocr ./... && go test -race -tags ocr -run "^$" ./...)
+            (cd apps/server && go build ./... && go test -race -run "^$" ./...)
             (cd apps/desktop && go build ./...)
           '
