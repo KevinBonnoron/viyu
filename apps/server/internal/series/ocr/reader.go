@@ -32,8 +32,7 @@ type Options struct {
 
 // engine recognizes the words of a normalized image.
 type engine interface {
-	// recognize reads a grayscale PNG of at most engineWidth x engineHeight pixels. The native call is
-	// synchronous: cancellation is checked before and after it, not by abandoning it.
+	// recognize reads a grayscale PNG of at most engineWidth x engineHeight pixels.
 	recognize(ctx context.Context, normalized []byte) ([]Word, error)
 }
 
