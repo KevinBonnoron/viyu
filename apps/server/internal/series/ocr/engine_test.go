@@ -14,9 +14,26 @@ import (
 	"golang.org/x/image/font/gofont/gosmallcaps"
 )
 
-func (t *tesseract) close() {
-	for len(t.idle) > 0 {
-		(<-t.idle).Close()
+func TestTesseractWorkerCrashDoesNotStopRecognition(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	engine := newTesseract()
+	t.Cleanup(engine.close)
+	engine.idle = make(chan *worker, 1)
+	r := newReader(Options{}, engine)
+	if episode, err := r.recognize(ctx, textPNG(t, "EP07")); err != nil || episode != 7 {
+		t.Fatalf("initial episode=%d error=%v", episode, err)
+	}
+	w := <-engine.idle
+	engine.idle <- w
+	if err := w.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.recognize(ctx, textPNG(t, "EP08")); err != ErrRecognition {
+		t.Fatalf("lost worker returned %v", err)
+	}
+	if episode, err := r.recognize(ctx, textPNG(t, "EP07")); err != nil || episode != 7 {
+		t.Fatalf("replacement worker episode=%d error=%v", episode, err)
 	}
 }
 

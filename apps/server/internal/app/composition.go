@@ -3,6 +3,7 @@ package app
 import (
 	"cmp"
 	"context"
+	"io"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -75,6 +76,7 @@ const (
 // running is what a started application holds on to.
 type running struct {
 	group     *jobs.Group
+	ocr       io.Closer
 	analysis  *jobs.Analysis
 	platforms *platform.Registry
 }
@@ -105,6 +107,9 @@ func (c *composition) subscribed(app core.App, subscription *core.Record) {
 func (c *composition) stop() {
 	if r := c.current.Load(); r != nil {
 		r.group.Stop()
+		if r.ocr != nil {
+			_ = r.ocr.Close()
+		}
 	}
 }
 
@@ -227,7 +232,8 @@ func (c *composition) start(se *core.ServeEvent, opts Options) error {
 	repeat(delay, cmp.Or(opts.Jobs.ArrivalsEvery, arrivalsEvery), watcher.Arrivals)
 	feeds.Adopt()
 	repeat(delay, cmp.Or(opts.Jobs.FeedsEvery, feedsEvery), func(context.Context) { feeds.Sweep() })
-	c.current.Store(&running{group: group, analysis: analysis, platforms: platforms})
+	closer, _ := reader.(io.Closer)
+	c.current.Store(&running{group: group, ocr: closer, analysis: analysis, platforms: platforms})
 	return nil
 }
 
